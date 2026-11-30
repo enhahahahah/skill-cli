@@ -2,7 +2,7 @@
   {
     "case": "list",
     "exit_code": 0,
-    "elapsed_ms": 156.25,
+    "elapsed_ms": 123.7,
     "output": {
       "ok": true,
       "data": [
@@ -36,7 +36,7 @@
   {
     "case": "discover",
     "exit_code": 0,
-    "elapsed_ms": 166.25,
+    "elapsed_ms": 116.89,
     "output": {
       "ok": true,
       "data": [
@@ -66,7 +66,7 @@
   {
     "case": "search",
     "exit_code": 0,
-    "elapsed_ms": 153.32,
+    "elapsed_ms": 113.81,
     "output": {
       "ok": true,
       "data": [
@@ -81,7 +81,7 @@
   {
     "case": "bounded_search",
     "exit_code": 0,
-    "elapsed_ms": 157.5,
+    "elapsed_ms": 133.22,
     "output": {
       "ok": true,
       "data": [
@@ -101,7 +101,7 @@
   {
     "case": "describe",
     "exit_code": 0,
-    "elapsed_ms": 153.2,
+    "elapsed_ms": 113.44,
     "output": {
       "ok": true,
       "data": {
@@ -129,9 +129,133 @@
     }
   },
   {
+    "case": "mcp_dry_run",
+    "exit_code": 0,
+    "elapsed_ms": 116.13,
+    "output": {
+      "ok": true,
+      "data": {
+        "id": "demo.add",
+        "invoked": false,
+        "valid": true
+      }
+    }
+  },
+  {
+    "case": "mcp_dry_run_invalid",
+    "exit_code": 1,
+    "elapsed_ms": 119.98,
+    "output": {
+      "ok": false,
+      "error": "jsonschema validation failed with 'https://skill-cli.invalid/input-schema.json#'\n- at '/a': got string, want number",
+      "code": "INVALID_ARGUMENT",
+      "hint": "Correct arguments against describe; no tool call was sent."
+    }
+  },
+  {
+    "case": "openapi_dry_run",
+    "exit_code": 0,
+    "elapsed_ms": 130.4,
+    "output": {
+      "ok": true,
+      "data": {
+        "id": "pets.getPet",
+        "invoked": false,
+        "valid": true
+      }
+    }
+  },
+  {
+    "case": "complete_best_effort_search",
+    "exit_code": 0,
+    "elapsed_ms": 134.53,
+    "output": {
+      "ok": true,
+      "data": {
+        "items": [
+          {
+            "id": "demo.add",
+            "description": "Add two numbers",
+            "protocol": "mcp"
+          }
+        ],
+        "complete": true,
+        "failures": []
+      }
+    }
+  },
+  {
+    "case": "partial_best_effort_search",
+    "exit_code": 0,
+    "elapsed_ms": 202.92,
+    "output": {
+      "ok": true,
+      "data": {
+        "items": [
+          {
+            "id": "demo.add",
+            "description": "Add two numbers",
+            "protocol": "mcp"
+          },
+          {
+            "id": "legacy.add",
+            "description": "Add two numbers",
+            "protocol": "mcp"
+          },
+          {
+            "id": "stdio.add",
+            "description": "Add two numbers",
+            "protocol": "mcp"
+          }
+        ],
+        "complete": false,
+        "failures": [
+          {
+            "provider": "private",
+            "code": "AUTH_FAILED",
+            "hint": "Set the credential in the trusted host environment; do not put secrets in command arguments."
+          }
+        ]
+      }
+    }
+  },
+  {
+    "case": "default_search_still_reports_failure",
+    "exit_code": 1,
+    "elapsed_ms": 128.32,
+    "output": {
+      "ok": false,
+      "error": "calling \"initialize\": sending \"initialize\": rejected by transport: Post \"http://127.0.0.1:52961/mcp\": required credential environment variable is unset: SKILL_CLI_SMOKE_DELIBERATELY_MISSING",
+      "code": "AUTH_FAILED",
+      "hint": "Set the credential in the trusted host environment; do not put secrets in command arguments."
+    }
+  },
+  {
+    "case": "all_failed_best_effort_search",
+    "exit_code": 1,
+    "elapsed_ms": 130.96,
+    "output": {
+      "ok": false,
+      "data": {
+        "items": [],
+        "complete": false,
+        "failures": [
+          {
+            "provider": "private",
+            "code": "AUTH_FAILED",
+            "hint": "Set the credential in the trusted host environment; do not put secrets in command arguments."
+          }
+        ]
+      },
+      "error": "all selected providers failed discovery",
+      "code": "PROVIDER_UNAVAILABLE",
+      "hint": "Inspect data.failures; do not interpret an incomplete search as proof that an operation is unavailable."
+    }
+  },
+  {
     "case": "demo_call",
     "exit_code": 0,
-    "elapsed_ms": 175.61,
+    "elapsed_ms": 129.61,
     "output": {
       "ok": true,
       "data": {
@@ -150,7 +274,7 @@
   {
     "case": "legacy_call",
     "exit_code": 0,
-    "elapsed_ms": 165.52,
+    "elapsed_ms": 129.55,
     "output": {
       "ok": true,
       "data": {
@@ -169,7 +293,7 @@
   {
     "case": "stdio_call",
     "exit_code": 0,
-    "elapsed_ms": 189.69,
+    "elapsed_ms": 137.65,
     "output": {
       "ok": true,
       "data": {
@@ -195,7 +319,7 @@
   {
     "case": "nested_stdin",
     "exit_code": 0,
-    "elapsed_ms": 163.5,
+    "elapsed_ms": 121.68,
     "output": {
       "ok": true,
       "data": {
@@ -221,7 +345,7 @@
   {
     "case": "tool_error",
     "exit_code": 1,
-    "elapsed_ms": 158.14,
+    "elapsed_ms": 111.25,
     "output": {
       "ok": false,
       "data": {
@@ -241,7 +365,7 @@
   {
     "case": "invalid_input",
     "exit_code": 1,
-    "elapsed_ms": 163.4,
+    "elapsed_ms": 117.92,
     "output": {
       "ok": false,
       "data": {
@@ -261,7 +385,7 @@
   {
     "case": "openapi_call",
     "exit_code": 0,
-    "elapsed_ms": 172.03,
+    "elapsed_ms": 104.71,
     "output": {
       "ok": true,
       "data": {
@@ -278,7 +402,7 @@
   {
     "case": "raw_http",
     "exit_code": 0,
-    "elapsed_ms": 148.53,
+    "elapsed_ms": 106.74,
     "output": {
       "ok": true,
       "data": {
@@ -295,7 +419,7 @@
   {
     "case": "issue_search_mcp",
     "exit_code": 0,
-    "elapsed_ms": 150.53,
+    "elapsed_ms": 114.09,
     "output": {
       "ok": true,
       "data": {
@@ -321,7 +445,7 @@
   {
     "case": "issue_search_openapi",
     "exit_code": 0,
-    "elapsed_ms": 162.18,
+    "elapsed_ms": 105.04,
     "output": {
       "ok": true,
       "data": {
@@ -343,7 +467,7 @@
   {
     "case": "http_query_header_array",
     "exit_code": 0,
-    "elapsed_ms": 143.12,
+    "elapsed_ms": 105.51,
     "output": {
       "ok": true,
       "data": {
@@ -369,7 +493,7 @@
   {
     "case": "http_null",
     "exit_code": 0,
-    "elapsed_ms": 138.21,
+    "elapsed_ms": 113.52,
     "output": {
       "ok": true,
       "data": {
@@ -386,10 +510,10 @@
   {
     "case": "http_credential_override",
     "exit_code": 1,
-    "elapsed_ms": 126.9,
+    "elapsed_ms": 112.69,
     "output": {
       "ok": false,
-      "error": "credential headers must use provider environment bindings",
+      "error": "credential headers must use provider credential bindings",
       "code": "INVALID_ARGUMENT",
       "hint": "Inspect --help or describe the operation, then correct the input."
     }
@@ -397,7 +521,7 @@
   {
     "case": "unknown_provider",
     "exit_code": 1,
-    "elapsed_ms": 133.56,
+    "elapsed_ms": 102.17,
     "output": {
       "ok": false,
       "error": "unknown provider \"missing\"; run skill-cli list",
@@ -408,7 +532,7 @@
   {
     "case": "thin_gateway_list",
     "exit_code": 0,
-    "elapsed_ms": 139.26,
+    "elapsed_ms": 90.64,
     "output": {
       "ok": true,
       "data": [
@@ -442,7 +566,7 @@
   {
     "case": "gateway_call_0",
     "exit_code": 0,
-    "elapsed_ms": 152.54,
+    "elapsed_ms": 108.89,
     "output": {
       "ok": true,
       "data": {
@@ -461,7 +585,7 @@
   {
     "case": "gateway_call_1",
     "exit_code": 0,
-    "elapsed_ms": 141.17,
+    "elapsed_ms": 85.88,
     "output": {
       "ok": true,
       "data": {
@@ -480,7 +604,7 @@
   {
     "case": "gateway_call_2",
     "exit_code": 0,
-    "elapsed_ms": 134.61,
+    "elapsed_ms": 99.66,
     "output": {
       "ok": true,
       "data": {
@@ -499,7 +623,7 @@
   {
     "case": "gateway_allowlist",
     "exit_code": 1,
-    "elapsed_ms": 135.94,
+    "elapsed_ms": 90.68,
     "output": {
       "ok": false,
       "error": "gateway: operation denied by provider allowlist",
@@ -510,7 +634,7 @@
   {
     "case": "gateway_http_options",
     "exit_code": 0,
-    "elapsed_ms": 138.53,
+    "elapsed_ms": 91.18,
     "output": {
       "ok": true,
       "data": {
@@ -536,7 +660,7 @@
   {
     "case": "gateway_search_limit",
     "exit_code": 0,
-    "elapsed_ms": 140.74,
+    "elapsed_ms": 72.5,
     "output": {
       "ok": true,
       "data": [
@@ -551,6 +675,38 @@
           "protocol": "mcp"
         }
       ]
+    }
+  },
+  {
+    "case": "gateway_dry_run",
+    "exit_code": 0,
+    "elapsed_ms": 81.71,
+    "output": {
+      "ok": true,
+      "data": {
+        "id": "demo.add",
+        "invoked": false,
+        "valid": true
+      }
+    }
+  },
+  {
+    "case": "gateway_best_effort_search",
+    "exit_code": 0,
+    "elapsed_ms": 91.09,
+    "output": {
+      "ok": true,
+      "data": {
+        "complete": true,
+        "failures": [],
+        "items": [
+          {
+            "description": "Add two numbers",
+            "id": "demo.add",
+            "protocol": "mcp"
+          }
+        ]
+      }
     }
   }
 ]

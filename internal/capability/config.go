@@ -11,11 +11,13 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/wolvever/skill-cli/internal/credentials"
 	"go.yaml.in/yaml/v4"
 )
 
 type Config struct {
-	Providers map[string]ProviderConfig `json:"providers"`
+	Providers   map[string]ProviderConfig         `json:"providers"`
+	Credentials map[string]credentials.Definition `json:"credentials,omitempty"`
 }
 type ProviderConfig struct {
 	Type              string            `json:"type"`
@@ -31,6 +33,10 @@ type ProviderConfig struct {
 	Keywords          []string          `json:"keywords,omitempty"`
 	SkillFiles        []string          `json:"skill_files,omitempty"`
 	SkillDescriptions []string          `json:"skill_descriptions,omitempty"`
+	BearerCredential  string            `json:"bearer_credential,omitempty"`
+	HeaderCredentials map[string]string `json:"header_credentials,omitempty"`
+	EnvCredentials    map[string]string `json:"env_credentials,omitempty"`
+	resolver          *credentials.Resolver
 }
 
 func LoadConfig(path string) (c Config, err error) {
@@ -54,9 +60,17 @@ func LoadConfig(path string) (c Config, err error) {
 		return c, NewFault("CONFIG_ERROR", "config must be one JSON object containing providers", "Use the documented providers configuration format.", nil)
 	}
 	valid := regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
+	for name, definition := range c.Credentials {
+		if err := credentials.Validate(name, definition); err != nil {
+			return c, CredentialFault(err)
+		}
+	}
 	for name, p := range c.Providers {
 		if !valid.MatchString(name) {
 			return c, fmt.Errorf("invalid provider name %q", name)
+		}
+		if err := validateAuthBindings(p, c.Credentials); err != nil {
+			return c, err
 		}
 		for _, skillPath := range p.SkillFiles {
 			if !filepath.IsAbs(skillPath) {

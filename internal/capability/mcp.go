@@ -1,14 +1,92 @@
 package capability
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/santhosh-tekuri/jsonschema/v6"
+	"net/http"
 	"os"
 	"os/exec"
 )
 
 type mcpProvider struct{ session *mcp.ClientSession }
+
+// The SDK's HTTP transport otherwise turns these into generic connection
+// errors. Preserve actionable status codes for agents without returning bodies.
+// This client uses provisioned bearer/API keys, not automatic OAuth onboarding.
+type mcpStatusTransport struct{ next http.RoundTripper }
+
+func (t *mcpStatusTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := t.next.RoundTrip(req)
+	if err != nil {
+		return nil, err
+	}
+	code, hint := "", ""
+	switch resp.StatusCode {
+	case 401:
+		code, hint = "AUTH_FAILED", "Check auth status --check on the trusted host and verify upstream token expiry. Native OAuth login is not implemented."
+	case 403:
+		code, hint = "PERMISSION_DENIED", "Check the provider token scope and upstream access policy."
+	case 429:
+		code, hint = "RATE_LIMITED", "Respect the provider rate limit; the call has not been automatically replayed."
+	}
+	if code != "" {
+		_ = resp.Body.Close()
+		return nil, NewFault(code, http.StatusText(resp.StatusCode), hint, nil)
+	}
+	return resp, nil
+}
+
+// Validation may initialize the server and read metadata, but never calls a
+// tool. Remote schema loaders are deliberately disabled.
+func (p *mcpProvider) Validate(ctx context.Context, op string, args map[string]any) error {
+	caps, err := p.Discover(ctx)
+	if err != nil {
+		return err
+	}
+	for _, cap := range caps {
+		if cap.ID != op {
+			continue
+		}
+		raw, err := json.Marshal(cap.InputSchema)
+		if err != nil || len(raw) > 1<<20 {
+			return NewFault("SCHEMA_UNSUPPORTED", "input schema could not be validated locally", "Inspect describe and the provider schema; no tool call was sent.", nil)
+		}
+		doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
+		if err != nil {
+			return NewFault("SCHEMA_UNSUPPORTED", "input schema could not be parsed locally", "Inspect describe; no tool call was sent.", nil)
+		}
+		schema, _ := doc.(map[string]any)
+		version, _ := schema["$schema"].(string)
+		switch version {
+		case "", "http://json-schema.org/draft-07/schema#", "https://json-schema.org/draft-07/schema#", "https://json-schema.org/draft/2020-12/schema":
+		default:
+			return NewFault("SCHEMA_UNSUPPORTED", "input schema version is not supported locally", "Local validation supports draft-07 and 2020-12; no tool call was sent.", nil)
+		}
+		compiler := jsonschema.NewCompiler()
+		compiler.DefaultDraft(jsonschema.Draft2020)
+		compiler.UseLoader(jsonschema.SchemeURLLoader{})
+		const schemaURL = "https://skill-cli.invalid/input-schema.json"
+		if err := compiler.AddResource(schemaURL, doc); err != nil {
+			return NewFault("SCHEMA_UNSUPPORTED", "invalid input schema resource", "Inspect describe; no tool call was sent.", nil)
+		}
+		resolved, err := compiler.Compile(schemaURL)
+		if err != nil {
+			return NewFault("SCHEMA_UNSUPPORTED", "input schema uses an invalid or unsupported reference", "Remote schema fetching is disabled; inspect describe. No tool call was sent.", nil)
+		}
+		if args == nil {
+			args = map[string]any{}
+		}
+		if err := resolved.Validate(args); err != nil {
+			return NewFault("INVALID_ARGUMENT", err.Error(), "Correct arguments against describe; no tool call was sent.", nil)
+		}
+		return nil
+	}
+	return NewFault("NOT_FOUND", "unknown operation", "List the provider and use an exact tool ID.", nil)
+}
 
 func newMCP(ctx context.Context, c ProviderConfig, maxBytes int64) (Provider, error) {
 	client := mcp.NewClient(&mcp.Implementation{Name: "skill-cli", Version: "0.1.0"}, &mcp.ClientOptions{Capabilities: &mcp.ClientCapabilities{}, MultiRoundTrip: &mcp.MultiRoundTripOptions{Disabled: true}})
@@ -25,12 +103,20 @@ func newMCP(ctx context.Context, c ProviderConfig, maxBytes int64) (Provider, er
 			}
 			cmd.Env = append(cmd.Env, name+"="+v)
 		}
+		for name, ref := range c.EnvCredentials {
+			value, err := resolveCredential(ctx, c, ref)
+			if err != nil {
+				return nil, err
+			}
+			cmd.Env = append(cmd.Env, name+"="+value)
+		}
 		transport = &mcp.CommandTransport{Command: cmd}
 	} else {
 		h, err := httpClient(c, maxBytes)
 		if err != nil {
 			return nil, err
 		}
+		h.Transport = &mcpStatusTransport{next: h.Transport}
 		if err = validateURL(c.URL); err != nil {
 			return nil, err
 		}

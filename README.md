@@ -4,6 +4,8 @@ A Go CLI for AI agents and scripts to discover, inspect, and invoke MCP tools an
 
 **Working alpha.** Supports MCP over stdio, Streamable HTTP and legacy SSE; OpenAPI 3.0 JSON/YAML; and direct HTTP requests with query parameters, headers, and JSON bodies. An optional authenticated loopback gateway retains MCP connections and resolves provider credentials outside the calling CLI. Discovery stays small; operation schemas are requested separately. [Skillhub comparison and merge decisions](docs/skillhub-merge.md).
 
+Named credentials now support the OS keyring, environment variables and existing secret-manager commands. Agents can validate calls with `--dry-run` and request explicitly marked partial discovery with `search --best-effort`. See the [credential guide](docs/credentials.md) and [prioritized agent-calling research](docs/research/agent-calling-improvements.md).
+
 ## Try it locally
 
 Requires Go 1.25 or newer to build. The resulting executable needs no Go, Node, or Python runtime. A configured stdio server may require its own runtime.
@@ -61,8 +63,12 @@ The last two commands return the same issue-search data through MCP and OpenAPI.
 | `search <text> [--provider name] [--limit N]` | Local BM25 ranking; top 10 short candidates, no schemas |
 | `describe <provider.operation>` | One input schema and available output schema/annotations |
 | `call <provider.operation> --args JSON\|@file\|-` | Invoke once with a JSON object |
+| `call <provider.operation> --args @file --dry-run` | Validate arguments using metadata; do not invoke the operation |
 | `request <provider> <method> </path>` | HTTP request with optional `--query`, `--header`, `--body` |
 | `serve` | Persistent gateway for one trusted configuration and principal |
+| `auth set <name> --stdin\|--from-env NAME [--replace]` | Store/rotate one named OS keyring item; never print its value |
+| `auth status [name] [--check]` | Check source readiness; command sources run only with `--check` |
+| `auth delete <name>` | Delete one local OS item; does not revoke the upstream token |
 
 Operational stdout is exactly one JSON envelope. Help/version are plain text. Both protocol errors and MCP `isError` results exit **1**, preserving tool-error data when available:
 
@@ -82,6 +88,10 @@ Search ranks operation names, descriptions, argument names and configured provid
 
 Use `--` before option-like positional values. Provider names allow letters, digits, underscores, and hyphens. Operation names are preserved literally after the first dot: `docs.search.issues-v2` addresses provider `docs`, operation `search.issues-v2`, without normalization or alias collisions.
 
+By default, an unavailable provider fails a cross-provider search. `search TEXT --best-effort` instead returns `data.items`, `data.complete` and `data.failures` (provider/code/hint), so healthy providers can still be used. This opt-in mode changes the search data shape from an array to an object. If all selected providers fail, the command exits nonzero and preserves failure details. An incomplete search cannot establish that an operation is unavailable.
+
+`call ID --args @args.json --dry-run` validates MCP arguments against the discovered schema or OpenAPI arguments through the existing mapper. It returns `{"id":"provider.operation","valid":true,"invoked":false}` on success. It may initialize/start an MCP server or fetch metadata/specs; it sends no `tools/call` or API operation. Local MCP validation supports draft-07 and 2020-12, rejects external schema fetches and preserves numeric inputs. Schema validation does not prove business correctness, credential scope or authorization. Normal calls still invoke once, without an implicit validation/discovery round trip.
+
 `--timeout 30s` covers connection setup and invocation. `--max-bytes 16777216` bounds CLI input/output, HTTP response bodies, spec files, gateway payloads, and individual MCP HTTP SSE events. It is **not** a pre-allocation memory limit for SDK-decoded MCP stdio results or a limit on the number of discovered schemas. A timeout can leave an unknown execution outcome. Calls and multi-round continuations are never automatically replayed.
 
 ## Providers and credentials
@@ -99,7 +109,24 @@ Use `--` before option-like positional values. Provider names allow letters, dig
 
 Spec file paths resolve relative to the configuration file. Stdio arguments are an executable plus an argument array, without an implicit shell. Working directory is the process working directory. Environment bindings map child variable names to host variable names; other process environment variables are inherited. Use executable programs such as `node` or `python` on Windows; invoke batch scripts explicitly through a shell only when needed.
 
-Credentials are environment variable **names**, not values in configuration or command arguments. They are resolved on each HTTP request. Remote spec downloads are unauthenticated; download authenticated specs separately. HTTP redirects and cross-origin credential forwarding are refused. Explicit plaintext provider HTTP URLs are allowed; use HTTPS for remote credentials.
+Legacy environment bindings contain variable **names**, not values. Named managed sources can also be used:
+
+```json
+{
+  "credentials": {
+    "github-work": {"source":"keyring"},
+    "ci": {"source":"env","env":"SERVICE_TOKEN"}
+  },
+  "providers": {
+    "github": {"type":"http","url":"https://api.github.com","bearer_credential":"github-work"},
+    "docs": {"type":"mcp","transport":"http","url":"https://mcp.example.com/mcp","header_credentials":{"X-API-Key":"ci"}}
+  }
+}
+```
+
+With a token already in the trusted host's `GITHUB_TOKEN` environment variable, run `skill-cli auth set github-work --from-env GITHUB_TOKEN`. Use `auth status github-work --check`, then `request github GET /user` with your config. Use `--stdin` to pipe from an existing secret manager, and `--replace` for intentional rotation. Values are never printed by management commands; no plaintext storage fallback is used. See [credential management](docs/credentials.md) and [example configuration](examples/credentials.json) for command sources, stdio bindings, platform requirements and isolation limits.
+
+Secrets are resolved on each new HTTP request. Remote spec downloads are unauthenticated; download authenticated specs separately. Redirects and cross-origin credential forwarding are refused. Managed bearer/header bindings require an explicit HTTPS provider URL, with an HTTP loopback-IP exception for local fixtures. Legacy environment-only HTTP configuration remains accepted. An upstream provider or stdio server may echo/log what it receives; arbitrary response bodies are not automatically redacted.
 
 An optional nonempty `allow` list hides and denies every operation not listed, including gateway calls. Omitting it (or setting an empty list) permits all operations. Raw HTTP requests are disabled for providers with an operation allowlist so they cannot bypass it. Configure a provider URL explicitly when the API spec should not select the destination. Treat configs, specs, and stdio executables as trusted operator input.
 
@@ -148,13 +175,15 @@ skill-cli --gateway http://127.0.0.1:7331 call docs.search --args @args.json
 
 No local provider config is read in gateway mode. The foreground service lazily opens one MCP session per configured provider and retains it until shutdown. Requests share those sessions; tool catalogs are queried live, without a disk schema cache. OpenAPI documents are loaded once per provider per gateway lifetime. Restart to load config/spec changes or recover a broken MCP session; this alpha does not implement automatic reconnect, OAuth refresh, idle eviction, or multiple principals.
 
+Provider credentials may come from the gateway host's OS keyring, environment or configured secret-manager command. HTTP requests pick up source rotation; open streams and stdio process environments need a session restart to reauthenticate. Credential-management commands are local-only and cannot be called through `--gateway`. OS storage alone does not isolate secrets from another process with the same OS-user privileges.
+
 The gateway binds only to loopback, validates Host, rejects browser Origins, limits request sizes/deadlines, and authenticates every invocation. It does not itself create sandbox network isolation. Reaching a gateway in another container requires an operator-managed authenticated/TLS bridge; do not expose loopback through an unauthenticated port forward. The gateway token grants the configured capability set and is itself sensitive. This is a building block, not a production multitenant credential vault, policy engine, or sandbox escape boundary.
 
 ## OpenAPI support and current limits
 
 OpenAPI 3.0 JSON/YAML supports operation IDs (fallback: `get:/path`), path/query/header scalar parameters, JSON bodies validated against the schema, internal references, and configured/environment authentication. `describe` bundles only transitively referenced schema components. Parameter location/name collisions and body-name collisions fail explicitly. Path/operation server overrides, cookie/array/object parameters, multipart, external references, Swagger 2, and OpenAPI 3.1+ are not implemented. Unsupported parameter forms fail before invocation when supplied. `securitySchemes` do not automatically authenticate; use explicit environment bindings.
 
-GraphQL, gRPC, general JSON-RPC, semantic search, SDK/CLI generation, result storage, async tasks, prompts/resources/subscriptions, OAuth/keychain integration, cross-principal session pools, audit logging, rate limits, and approval policies remain roadmap items. Protocol-specific interfaces should own those lifecycle features rather than overloading synchronous invocation.
+GraphQL, gRPC, general JSON-RPC, semantic search, SDK/CLI generation, result storage, async tasks, prompts/resources/subscriptions, native OAuth login/refresh, cross-principal session pools, audit logging, rate limits, and approval policies remain roadmap items. Storing an already-provisioned access token is supported; it does not implement OAuth discovery/PKCE/refresh or establish full MCP authorization conformance. Protocol-specific interfaces should own those lifecycle features rather than overloading synchronous invocation.
 
 ## Development and provenance
 
@@ -166,6 +195,8 @@ go build ./cmd/skill-cli
 ```
 
 Tests exercise stdio, Streamable HTTP and legacy SSE against the official Go MCP SDK, nested JSON, session retention, tool errors, OpenAPI validation/encoding, HTTP deadlines and size limits, redirect/credential boundaries, gateway authentication/allowlists, and CLI output. CI runs on Linux, Windows, and macOS, with a Linux race check.
+
+Credential tests use isolated stores and synthetic secrets, including command failure/redaction, rotation, all three MCP transports, destination binding rejection and dry-run non-invocation. `python scripts/credential_smoke.py` exercises compiled environment-backed calls against a local fixture; add `--keyring` to create/rotate/delete one disposable OS item. CI runs that OS check on Windows only; Linux/macOS unit tests do not require unlocking a real store. Nothing contacts a provider account or reads real user tokens.
 
 The [hands-on evaluation](docs/research/evaluation.md) explains the ranking and implementation choices. Design references: [UXC](https://github.com/holon-run/uxc) for protocol adapters and compact discovery, [mcpc](https://github.com/apify/mcpc) for session lifecycle and error semantics, [MCPorter](https://github.com/openclaw/mcporter) for embedding/code generation, and [mcp-cli](https://github.com/philschmid/mcp-cli) for a small agent-facing command surface. This implementation uses the [official Go MCP SDK](https://github.com/modelcontextprotocol/go-sdk) and [kin-openapi](https://github.com/getkin/kin-openapi); it does not copy the reference projects' implementations.
 

@@ -63,6 +63,24 @@ def main():
             limited=run('bounded_search',common+['search','','--provider','demo','--limit','2'])
             assert len(limited['data'])==2
             run('describe',common+['describe','demo.add'])
+            validated=run('mcp_dry_run',common+['call','demo.add','--dry-run','--args',json.dumps({'a':2,'b':3})])
+            assert validated['data']['valid'] and not validated['data']['invoked']
+            run('mcp_dry_run_invalid',common+['call','demo.add','--dry-run','--args',json.dumps({'a':'bad','b':3})],want=1)
+            validated=run('openapi_dry_run',common+['call','pets.getPet','--dry-run','--args',json.dumps({'id':'42'})])
+            assert validated['data']['valid'] and not validated['data']['invoked']
+            best=run('complete_best_effort_search',common+['search','add','--provider','demo','--best-effort'])
+            assert best['data']['complete'] and not best['data']['failures']
+            partial=dict(config,providers=dict(config['providers']))
+            missing='SKILL_CLI_SMOKE_DELIBERATELY_MISSING';env.pop(missing,None)
+            private={'type':'mcp','transport':'http','url':base+'/mcp','bearer_env':missing}
+            partial['providers']['private']=private
+            partial_path=tmp/'partial.json';partial_path.write_text(json.dumps(partial),encoding='utf-8')
+            best=run('partial_best_effort_search',['--config',str(partial_path),'search','add','--best-effort'])
+            assert not best['data']['complete'] and best['data']['items'] and best['data']['failures'][0]['code']=='AUTH_FAILED'
+            run('default_search_still_reports_failure',['--config',str(partial_path),'search','add'],want=1)
+            partial_path.write_text(json.dumps({'providers':{'private':private}}),encoding='utf-8')
+            best=run('all_failed_best_effort_search',['--config',str(partial_path),'search','add','--best-effort'],want=1)
+            assert not best['data']['complete'] and not best['data']['items']
             for provider in ['demo','legacy','stdio']:
                 data=run(provider+'_call',common+['call',provider+'.add','--args',json.dumps({'a':2,'b':3})])
                 assert data['data']['structuredContent']['sum']==5
@@ -93,6 +111,10 @@ def main():
             raw=run('gateway_http_options',thin+http_args,stdin='[9007199254740993,true,null]')
             assert raw['data']['body']['body']==[9007199254740993,True,None]
             assert len(run('gateway_search_limit',thin+['search','','--provider','demo','--limit','2'])['data'])==2
+            validated=run('gateway_dry_run',thin+['call','demo.add','--dry-run','--args',json.dumps({'a':2,'b':3})])
+            assert validated['data']['valid'] and not validated['data']['invoked']
+            best=run('gateway_best_effort_search',thin+['search','add','--provider','demo','--best-effort'])
+            assert best['data']['complete'] and not best['data']['failures']
             destination=ROOT/'docs/research/skill-cli-smoke.json';destination.parent.mkdir(parents=True,exist_ok=True)
             destination.write_text(json.dumps(rows,indent=2),encoding='utf-8')
             print(str(len(rows))+' compiled CLI smoke cases passed')

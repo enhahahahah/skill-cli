@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/wolvever/skill-cli/internal/credentials"
 	"io"
 	"net/http"
 	"net/url"
@@ -46,14 +47,38 @@ func (t *authTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		if !ok || v == "" {
 			return nil, NewFault("AUTH_FAILED", fmt.Sprintf("required credential environment variable is unset: %s", t.cfg.BearerEnv), "Set the credential in the trusted host environment; do not put secrets in command arguments.", nil)
 		}
+		var err error
+		v, err = credentials.Normalize(v)
+		if err != nil {
+			return nil, NewFault("AUTH_FAILED", "bearer environment credential is invalid", "Use a single-line token without control characters.", nil)
+		}
 		r.Header.Set("Authorization", "Bearer "+v)
+	}
+	if t.cfg.BearerCredential != "" {
+		value, err := resolveCredential(req.Context(), t.cfg, t.cfg.BearerCredential)
+		if err != nil {
+			return nil, err
+		}
+		r.Header.Set("Authorization", "Bearer "+value)
 	}
 	for name, envName := range t.cfg.HeadersEnv {
 		v, ok := os.LookupEnv(envName)
 		if !ok || v == "" {
 			return nil, NewFault("AUTH_FAILED", fmt.Sprintf("required credential environment variable is unset: %s", envName), "Set the credential in the trusted host environment; do not put secrets in command arguments.", nil)
 		}
+		var err error
+		v, err = credentials.Normalize(v)
+		if err != nil {
+			return nil, NewFault("AUTH_FAILED", "header environment credential is invalid", "Use a single-line credential without control characters.", nil)
+		}
 		r.Header.Set(name, v)
+	}
+	for name, ref := range t.cfg.HeaderCredentials {
+		value, err := resolveCredential(req.Context(), t.cfg, ref)
+		if err != nil {
+			return nil, err
+		}
+		r.Header.Set(name, value)
 	}
 	return t.next.RoundTrip(r)
 }
@@ -113,7 +138,7 @@ func validateRequestHeaders(headers map[string]string) error {
 		}
 		switch strings.ToLower(name) {
 		case "authorization", "proxy-authorization", "cookie":
-			return InvalidArgument("credential headers must use provider environment bindings")
+			return InvalidArgument("credential headers must use provider credential bindings")
 		case "host", "content-length", "transfer-encoding", "connection", "proxy-connection", "upgrade", "te", "trailer":
 			return InvalidArgument("request cannot override HTTP routing or connection headers")
 		}
@@ -121,7 +146,7 @@ func validateRequestHeaders(headers map[string]string) error {
 	return nil
 }
 
-func requestWithOptions(ctx context.Context, c ProviderConfig, method, path string, body json.RawMessage, headers map[string]string, query map[string][]string, limit int64) (any, error) {
+func buildHTTPRequest(ctx context.Context, c ProviderConfig, method, path string, body json.RawMessage, headers map[string]string, query map[string][]string, limit int64) (*http.Request, error) {
 	if err := validateRequestHeaders(headers); err != nil {
 		return nil, err
 	}
@@ -183,6 +208,13 @@ func requestWithOptions(ctx context.Context, c ProviderConfig, method, path stri
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
+	return req, nil
+}
+func requestWithOptions(ctx context.Context, c ProviderConfig, method, path string, body json.RawMessage, headers map[string]string, query map[string][]string, limit int64) (any, error) {
+	req, err := buildHTTPRequest(ctx, c, method, path, body, headers, query, limit)
+	if err != nil {
+		return nil, err
+	}
 	client, err := httpClient(c, limit)
 	if err != nil {
 		return nil, err
@@ -209,7 +241,7 @@ func requestWithOptions(ctx context.Context, c ProviderConfig, method, path stri
 		code, hint := "UPSTREAM_ERROR", "Inspect data.status and data.body before correcting or retrying the request."
 		switch resp.StatusCode {
 		case 401:
-			code, hint = "AUTH_FAILED", "Check the provider's credential environment bindings."
+			code, hint = "AUTH_FAILED", "Run auth status --check in the trusted host; check the provider credential and upstream token expiry."
 		case 403:
 			code, hint = "PERMISSION_DENIED", "Check the upstream credential scope and provider access policy."
 		case 404:

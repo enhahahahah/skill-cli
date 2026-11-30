@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/wolvever/skill-cli/internal/credentials"
 	"sort"
 	"strings"
 	"sync"
@@ -24,14 +25,21 @@ type Provider interface {
 	Close() error
 }
 type Runtime struct {
-	config    Config
-	mu        sync.Mutex
-	providers map[string]Provider
-	maxBytes  int64
+	config      Config
+	mu          sync.Mutex
+	providers   map[string]Provider
+	maxBytes    int64
+	credentials *credentials.Resolver
 }
 
 func New(c Config, maxBytes int64) *Runtime {
-	return &Runtime{config: c, providers: map[string]Provider{}, maxBytes: maxBytes}
+	return NewWithCredentials(c, maxBytes, credentials.New(c.Credentials, nil))
+}
+func NewWithCredentials(c Config, maxBytes int64, resolver *credentials.Resolver) *Runtime {
+	if resolver == nil {
+		resolver = credentials.New(c.Credentials, nil)
+	}
+	return &Runtime{config: c, providers: map[string]Provider{}, maxBytes: maxBytes, credentials: resolver}
 }
 func (r *Runtime) Close() {
 	r.mu.Lock()
@@ -49,6 +57,10 @@ func (r *Runtime) provider(ctx context.Context, name string) (Provider, error) {
 	c, ok := r.config.Providers[name]
 	if !ok {
 		return nil, NewFault("NOT_FOUND", fmt.Sprintf("unknown provider %q; run skill-cli list", name), "Run skill-cli list to discover configured providers.", nil)
+	}
+	c.resolver = r.credentials
+	if err := validateAuthBindings(c, r.config.Credentials); err != nil {
+		return nil, err
 	}
 	var p Provider
 	var err error
@@ -82,23 +94,27 @@ func splitID(id string) (string, string, error) {
 }
 
 type Request struct {
-	Action    string              `json:"action"`
-	Target    string              `json:"target,omitempty"`
-	Query     string              `json:"query,omitempty"`
-	Args      map[string]any      `json:"args,omitempty"`
-	Method    string              `json:"method,omitempty"`
-	Path      string              `json:"path,omitempty"`
-	Limit     int                 `json:"limit,omitempty"`
-	Match     string              `json:"match,omitempty"`
-	Full      bool                `json:"full,omitempty"`
-	HTTPQuery map[string][]string `json:"httpQuery,omitempty"`
-	Headers   map[string]string   `json:"headers,omitempty"`
-	Body      json.RawMessage     `json:"body,omitempty"`
+	Action     string              `json:"action"`
+	Target     string              `json:"target,omitempty"`
+	Query      string              `json:"query,omitempty"`
+	Args       map[string]any      `json:"args,omitempty"`
+	Method     string              `json:"method,omitempty"`
+	Path       string              `json:"path,omitempty"`
+	Limit      int                 `json:"limit,omitempty"`
+	Match      string              `json:"match,omitempty"`
+	Full       bool                `json:"full,omitempty"`
+	BestEffort bool                `json:"bestEffort,omitempty"`
+	HTTPQuery  map[string][]string `json:"httpQuery,omitempty"`
+	Headers    map[string]string   `json:"headers,omitempty"`
+	Body       json.RawMessage     `json:"body,omitempty"`
 }
 
 func (r *Runtime) Execute(ctx context.Context, req Request) (any, error) {
 	if req.Limit < 0 {
 		return nil, InvalidArgument("limit must be nonnegative")
+	}
+	if req.BestEffort && req.Action != "search" {
+		return nil, InvalidArgument("bestEffort is only supported for search")
 	}
 	switch req.Action {
 	case "list", "search":
@@ -142,13 +158,24 @@ func (r *Runtime) Execute(ctx context.Context, req Request) (any, error) {
 			sort.Strings(names)
 		}
 		out := []Capability{}
+		failures := []DiscoveryFailure{}
 		for _, name := range names {
 			p, err := r.provider(ctx, name)
 			if err != nil {
+				if req.BestEffort {
+					code, hint := ErrorDetails(err)
+					failures = append(failures, DiscoveryFailure{name, code, hint})
+					continue
+				}
 				return nil, err
 			}
 			caps, err := p.Discover(ctx)
 			if err != nil {
+				if req.BestEffort {
+					code, hint := ErrorDetails(err)
+					failures = append(failures, DiscoveryFailure{name, code, hint})
+					continue
+				}
 				return nil, fmt.Errorf("%s discovery failed: %w", name, err)
 			}
 			for _, c := range caps {
@@ -179,8 +206,15 @@ func (r *Runtime) Execute(ctx context.Context, req Request) (any, error) {
 		for i := range out {
 			out[i] = compactCapability(out[i], req.Full)
 		}
+		if req.BestEffort {
+			result := DiscoveryResult{Items: out, Complete: len(failures) == 0, Failures: failures}
+			if len(failures) == len(names) && len(names) > 0 {
+				return result, NewFault("PROVIDER_UNAVAILABLE", "all selected providers failed discovery", "Inspect data.failures; do not interpret an incomplete search as proof that an operation is unavailable.", nil)
+			}
+			return result, nil
+		}
 		return out, nil
-	case "describe", "call":
+	case "describe", "call", "validate":
 		name, op, err := splitID(req.Target)
 		if err != nil {
 			return nil, err
@@ -198,6 +232,18 @@ func (r *Runtime) Execute(ctx context.Context, req Request) (any, error) {
 		}
 		if req.Action == "call" {
 			return p.Invoke(ctx, op, req.Args)
+		}
+		if req.Action == "validate" {
+			validator, ok := p.(interface {
+				Validate(context.Context, string, map[string]any) error
+			})
+			if !ok {
+				return nil, NewFault("SCHEMA_UNSUPPORTED", "provider has no argument validator", "Use describe to inspect the operation; no call was sent.", nil)
+			}
+			if err := validator.Validate(ctx, op, req.Args); err != nil {
+				return nil, err
+			}
+			return map[string]any{"id": req.Target, "valid": true, "invoked": false}, nil
 		}
 		if d, ok := p.(interface {
 			Describe(context.Context, string) (Capability, error)
@@ -219,6 +265,10 @@ func (r *Runtime) Execute(ctx context.Context, req Request) (any, error) {
 		return nil, NewFault("NOT_FOUND", fmt.Sprintf("unknown operation %q", op), "Run skill-cli list <provider> to discover exact operation IDs.", nil)
 	case "request":
 		cfg, ok := r.config.Providers[req.Target]
+		cfg.resolver = r.credentials
+		if err := validateAuthBindings(cfg, r.config.Credentials); err != nil {
+			return nil, err
+		}
 		if !ok || !(cfg.Type == "http" || cfg.Type == "openapi") {
 			return nil, InvalidArgument("request requires an http or openapi provider")
 		}
@@ -243,6 +293,17 @@ func (r *Runtime) Execute(ctx context.Context, req Request) (any, error) {
 	default:
 		return nil, InvalidArgument("unknown action")
 	}
+}
+
+type DiscoveryFailure struct {
+	Provider string `json:"provider"`
+	Code     string `json:"code"`
+	Hint     string `json:"hint"`
+}
+type DiscoveryResult struct {
+	Items    []Capability       `json:"items"`
+	Complete bool               `json:"complete"`
+	Failures []DiscoveryFailure `json:"failures"`
 }
 
 type rawProvider struct{}

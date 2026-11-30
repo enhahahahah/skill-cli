@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"github.com/spf13/cobra"
 	"github.com/wolvever/skill-cli/internal/capability"
+	"github.com/wolvever/skill-cli/internal/credentials"
 	"io"
 	"net"
 	"net/http"
@@ -25,6 +26,7 @@ type options struct {
 	config, gateway, tokenEnv string
 	timeout                   time.Duration
 	maxBytes                  int64
+	credentialStore           credentials.Store
 }
 
 func Run() int {
@@ -45,7 +47,10 @@ func Run() int {
 	return 0
 }
 func NewCommand() *cobra.Command {
-	o := &options{}
+	return newCommandWithStore(credentials.OSStore{})
+}
+func newCommandWithStore(store credentials.Store) *cobra.Command {
+	o := &options{credentialStore: store}
 	root := &cobra.Command{Use: "skill-cli", Short: "Discover, inspect and invoke MCP tools and HTTP APIs", Version: Version, SilenceUsage: true, SilenceErrors: true}
 	root.Long = `One CLI for progressive capability discovery and JSON invocation.
 
@@ -80,25 +85,33 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 	var limit int
 	var match string
 	var full bool
+	var bestEffort bool
 	search.Flags().StringVar(&provider, "provider", "", "Search only this provider")
 	search.Flags().IntVar(&limit, "limit", 10, "Maximum returned operations (0 returns all)")
 	search.Flags().StringVar(&match, "match", "ranked", "ranked (local BM25) or substring (legacy ID order)")
 	search.Flags().BoolVar(&full, "full", false, "Include complete descriptions and annotations, without schemas")
+	search.Flags().BoolVar(&bestEffort, "best-effort", false, "Return data.items plus completeness and failed-provider codes when discovery is partial")
 	search.RunE = func(c *cobra.Command, a []string) error {
-		return execute(c, o, capability.Request{Action: "search", Target: provider, Query: a[0], Limit: limit, Match: match, Full: full})
+		return execute(c, o, capability.Request{Action: "search", Target: provider, Query: a[0], Limit: limit, Match: match, Full: full, BestEffort: bestEffort})
 	}
 	describe := &cobra.Command{Use: "describe <provider.operation>", Short: "Load the input/output schema for one operation", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, a []string) error {
 		return execute(c, o, capability.Request{Action: "describe", Target: a[0]})
 	}}
 	call := &cobra.Command{Use: "call <provider.operation>", Short: "Invoke once with JSON arguments", Example: "  skill-cli call docs.search --args '{\"query\":\"MCP\"}'\n  skill-cli call docs.search --args @args.json\n  cat args.json | skill-cli call docs.search --args -", Args: cobra.ExactArgs(1)}
 	var argText string
+	var dryRun bool
 	call.Flags().StringVar(&argText, "args", "{}", "JSON object, @file, or - for stdin")
+	call.Flags().BoolVar(&dryRun, "dry-run", false, "Validate arguments using server/spec metadata without sending tools/call or the API operation")
 	call.RunE = func(c *cobra.Command, a []string) error {
 		args, err := readArgs(argText, c.InOrStdin(), o.maxBytes)
 		if err != nil {
 			return err
 		}
-		return execute(c, o, capability.Request{Action: "call", Target: a[0], Args: args})
+		action := "call"
+		if dryRun {
+			action = "validate"
+		}
+		return execute(c, o, capability.Request{Action: action, Target: a[0], Args: args})
 	}
 	request := &cobra.Command{Use: "request <provider> <method> </path>", Short: "Make an HTTP request against a configured base URL", Args: cobra.ExactArgs(3)}
 	var bodyText string
@@ -156,7 +169,7 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 		}
 		return serveGateway(c.Context(), o, listen, c.ErrOrStderr())
 	}
-	root.AddCommand(list, search, describe, call, request, serve)
+	root.AddCommand(list, search, describe, call, request, serve, authCommand(o))
 	return root
 }
 func readArgs(s string, stdin io.Reader, limit int64) (map[string]any, error) {
@@ -207,11 +220,14 @@ func execute(c *cobra.Command, o *options, req capability.Request) error {
 		var cfg capability.Config
 		cfg, err = capability.LoadConfig(o.config)
 		if err == nil {
-			r := capability.New(cfg, o.maxBytes)
+			r := capability.NewWithCredentials(cfg, o.maxBytes, credentials.New(cfg.Credentials, o.credentialStore))
 			defer r.Close()
 			data, err = r.Execute(ctx, req)
 		}
 	}
+	return printResult(c, o, data, err)
+}
+func printResult(c *cobra.Command, o *options, data any, err error) error {
 	b := capability.Encode(data, err)
 	if int64(len(b)) > o.maxBytes {
 		err = capability.NewFault("RESPONSE_TOO_LARGE", "result exceeds max-bytes; increase the limit or request a smaller result", "Request a smaller result or explicitly increase --max-bytes.", nil)
@@ -299,7 +315,7 @@ func serveGateway(ctx context.Context, o *options, listen string, logs io.Writer
 	if err != nil {
 		return err
 	}
-	runtime := capability.New(cfg, o.maxBytes)
+	runtime := capability.NewWithCredentials(cfg, o.maxBytes, credentials.New(cfg.Credentials, o.credentialStore))
 	defer runtime.Close()
 	listener, err := net.Listen("tcp", listen)
 	if err != nil {

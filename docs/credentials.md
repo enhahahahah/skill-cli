@@ -1,0 +1,94 @@
+# Credential management
+
+`skill-cli` supports named secrets from the OS keyring, environment variables, and an existing secret-manager command. Config files contain references rather than values. MCP HTTP/SSE, OpenAPI calls, raw HTTP requests and MCP stdio environment bindings can use these sources. Existing `bearer_env`, `headers_env` and `env` configuration remains supported.
+
+## Store and use a token
+
+On the trusted host, with `GITHUB_TOKEN` already supplied by your normal environment or secret manager:
+
+```sh
+skill-cli auth set github-work --from-env GITHUB_TOKEN
+```
+
+Or pipe a token directly from an existing password manager to `skill-cli auth set github-work --stdin`. Input is a single-line token, not JSON. There is no token-value argument, export command or implicit interactive prompt. Don't type a literal token into a shell command: shell history is outside the CLI's control.
+
+Create `providers.json`:
+
+```json
+{
+  "credentials": {
+    "github-work": {"source":"keyring"}
+  },
+  "providers": {
+    "github": {
+      "type":"http",
+      "url":"https://api.github.com",
+      "bearer_credential":"github-work"
+    }
+  }
+}
+```
+
+Then:
+
+```sh
+skill-cli --config providers.json auth status github-work --check
+skill-cli --config providers.json request github GET /user
+```
+
+`auth status` reports local source readiness, not whether the upstream accepts the token, its permissions, or its expiry. The second command actually contacts GitHub. A source being ready does not grant permission to perform arbitrary provider operations. MCP HTTP status 401, 403 and 429 are surfaced as `AUTH_FAILED`, `PERMISSION_DENIED` and `RATE_LIMITED`, without exposing those response bodies or automatically retrying the operation.
+
+## Sources and destination bindings
+
+```json
+{
+  "credentials": {
+    "work": {"source":"keyring"},
+    "ci": {"source":"env","env":"SERVICE_TOKEN"},
+    "vault": {"source":"command","command":["op","read","op://Engineering/Service/token"]}
+  },
+  "providers": {
+    "mcp": {
+      "type":"mcp","transport":"http","url":"https://mcp.example.com/mcp",
+      "bearer_credential":"work"
+    },
+    "api": {
+      "type":"http","url":"https://api.example.com",
+      "header_credentials":{"X-API-Key":"ci"}
+    },
+    "local": {
+      "type":"mcp","transport":"stdio","command":["node","/absolute/server.js"],
+      "env_credentials":{"API_KEY":"vault"}
+    }
+  }
+}
+```
+
+An OpenAPI provider uses the same `bearer_credential` or `header_credentials` fields, plus `spec` and an explicit `url`. A token recipient cannot be selected by a spec's servers entry. Managed HTTP bindings require HTTPS; a literal loopback IP over HTTP is allowed for local fixtures. Redirects and cross-origin forwarding are refused. Duplicate/conflicting header bindings, routing-header bindings, unknown aliases and unsupported source fields fail configuration validation. Credentials cannot be supplied or rebound through a gateway invocation request.
+
+Secret-manager commands are **trusted operator configuration**, just like stdio server executables. They run directly with an argument array and no implicit shell, inherit the host environment, receive no stdin, and must print only the token. Their output is bounded to 64 KiB plus an optional final line ending; runtime is limited to ten seconds or the remaining request deadline, plus up to one second of pipe cleanup. Stdout on failure and stderr are discarded from diagnostics. The CLI does not install or authenticate `op`, `vault`, a cloud CLI or any other external manager. The example uses [1Password's `op read`](https://www.1password.dev/cli/reference/commands/read); adapt it to your existing noninteractive setup and do not put token values in command arguments.
+
+`auth status` with no name checks the aliases declared in the selected config; it does not enumerate unrelated OS entries. Command sources return `unchecked` unless `--check` is supplied. With `--check`, the configured command is executed. An unavailable checked source produces a nonzero exit and per-source codes in `data`. A named undeclared alias is checked in the application's keyring namespace; checking it before a default config exists is supported. An explicitly supplied invalid/missing config is an error.
+
+## Rotation and removal
+
+```sh
+skill-cli auth set github-work --from-env NEW_GITHUB_TOKEN --replace
+skill-cli auth delete github-work
+```
+
+Without `--replace`, an existing keyring item is preserved. Aliases live in the OS service namespace `skill-cli` for the current OS user; use names such as `github-work` and `github-personal` to keep accounts distinct across projects. Alias names are non-secret identifiers, 1-128 characters, starting with a letter/digit and then letters, digits, dots, underscores or hyphens. Avoid multiple simultaneous writers when rotating an alias; the existence check and OS write are not a cross-process transaction.
+
+New outbound HTTP requests resolve the current source, including gateway requests. An already-open authenticated stream is not reauthenticated automatically. Stdio credentials are fixed when the server process starts, so restart the gateway/server to rotate those. No failed call is automatically replayed after rotation. Deleting an OS item removes the local copy; it does **not** revoke a token at the provider or cancel in-flight calls.
+
+## Platform and isolation limits
+
+The pinned [go-keyring v0.2.8](https://github.com/zalando/go-keyring/releases/tag/v0.2.8) adapter uses Windows Credential Manager, macOS Keychain via the system `security` command, and Linux/BSD Secret Service via D-Bus. A headless Linux image may not have a usable Secret Service. Failure is explicit; there is no plaintext-file fallback. Use an environment or command source there. An OS store can require unlocking or show an OS permission dialog; its native calls are not cancellable through the CLI request context. To avoid prompts in unattended agents, use a provisioned unlocked store or a noninteractive env/command source. See the [adapter documentation](https://github.com/zalando/go-keyring).
+
+Stored items are limited to **2,560 bytes** for predictable cross-platform behavior; env/command values can be up to **64 KiB**. Empty values, non-UTF-8 values and embedded controls are rejected. One trailing LF/CRLF from a token pipe is removed. Keyring backend details and secret-command output never appear in errors. Upstream providers and stdio servers receive their bound tokens and may echo/log their inputs; the CLI does not redact arbitrary provider response bodies or a server's own stderr.
+
+OS storage protects secrets at rest according to OS policy. It is not an isolation boundary from another process running with the same user privileges. For untrusted agent code, keep the provider config and sources on a trusted gateway host; give the agent only the gateway token. `auth` commands are local-only and are rejected with `--gateway`; the gateway exposes no credential management/export operation. The gateway token itself still uses its existing environment binding and grants the configured capability set. The gateway remains single-principal, not a multitenant credential vault.
+
+## OAuth scope
+
+An already-provisioned OAuth access token can be stored and used as a bearer credential, or an external command can supply a refreshed token. **Browser login, authorization-server discovery, PKCE, client registration, issuer/resource validation and native refresh-token rotation are not implemented.** A private server requiring an OAuth flow may therefore need a separate provider CLI or another MCP client for onboarding. Storing an access token does not establish full MCP OAuth compliance. The [current MCP authorization specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization) is the reference for that next stage.

@@ -235,6 +235,13 @@ func scalar(v any) (string, error) {
 	}
 }
 func (p *openAPIProvider) Invoke(ctx context.Context, id string, args map[string]any) (result any, err error) {
+	return p.invoke(ctx, id, args, false)
+}
+func (p *openAPIProvider) Validate(ctx context.Context, id string, args map[string]any) error {
+	_, err := p.invoke(ctx, id, args, true)
+	return err
+}
+func (p *openAPIProvider) invoke(ctx context.Context, id string, args map[string]any, dryRun bool) (result any, err error) {
 	defer func() {
 		if err != nil {
 			var fault *Fault
@@ -323,6 +330,10 @@ func (p *openAPIProvider) Invoke(ctx context.Context, id string, args map[string
 	}
 	if len(query) > 0 {
 		path += "?" + query.Encode()
+	}
+	if dryRun {
+		_, err := buildHTTPRequest(ctx, p.cfg, o.method, path, body, headers, nil, p.limit)
+		return nil, err
 	}
 	return requestWithOptions(ctx, p.cfg, o.method, path, body, headers, nil, p.limit)
 }
