@@ -58,6 +58,9 @@ func catalogClient(ctx context.Context, o *options) (*catalog.Client, error) {
 }
 
 func executeCatalog(ctx context.Context, o *options, req capability.Request) (any, error) {
+	if req.Paginate {
+		return nil, capability.InvalidArgument("HTTP/OpenAPI pagination applies to native config or local runtime gateway, not remote catalog invocation")
+	}
 	if req.Refresh {
 		return nil, capability.InvalidArgument("remote catalog metadata is revalidated on every use; --refresh is native-mode only")
 	}

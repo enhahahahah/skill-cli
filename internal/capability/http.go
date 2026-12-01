@@ -80,10 +80,23 @@ func (t *authTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	hostutil.SetRequestID(r)
 	return t.next.RoundTrip(r)
 }
-func httpClient(c ProviderConfig, _ int64) (*http.Client, error) {
+func httpClient(c ProviderConfig, limit int64) (*http.Client, error) {
+	return httpClientWithPolicy(c, limit, false)
+}
+func httpClientWithPolicy(c ProviderConfig, _ int64, oneShot bool) (*http.Client, error) {
 	transport := hostutil.Transport()
 	if c.CatalogSource != "" {
 		transport = hostutil.CatalogTransport(c.CatalogSource)
+	}
+	// A reused Go HTTP connection can transparently replay GET after a lost
+	// response. Explicit pagination promises no page replay, so each page gets
+	// a fresh connection; this setting is local to its private transport.
+	transport.DisableKeepAlives = oneShot
+	if oneShot {
+		protocols := new(http.Protocols)
+		protocols.SetHTTP1(true)
+		transport.Protocols = protocols
+		transport.ForceAttemptHTTP2 = false
 	}
 	return &http.Client{Transport: &authTransport{c, transport}, CheckRedirect: func(*http.Request, []*http.Request) error {
 		return errors.New("redirect refused; configure the final endpoint explicitly")
@@ -225,6 +238,7 @@ func executeHTTPRequest(req *http.Request, c ProviderConfig, limit int64) (any, 
 	if err != nil {
 		return nil, err
 	}
+	defer client.CloseIdleConnections()
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
@@ -234,6 +248,9 @@ func executeHTTPRequest(req *http.Request, c ProviderConfig, limit int64) (any, 
 	if err != nil {
 		return nil, err
 	}
+	return decodeHTTPResult(resp.StatusCode, resp.Header.Get("Content-Type"), b)
+}
+func decodeHTTPResult(status int, contentType string, b []byte) (HTTPResult, error) {
 	var value any
 	if len(b) > 0 {
 		decoder := json.NewDecoder(bytes.NewReader(b))
@@ -242,10 +259,10 @@ func executeHTTPRequest(req *http.Request, c ProviderConfig, limit int64) (any, 
 			value = string(b)
 		}
 	}
-	result := HTTPResult{Status: resp.StatusCode, ContentType: resp.Header.Get("Content-Type"), Body: value}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+	result := HTTPResult{Status: status, ContentType: contentType, Body: value}
+	if status < 200 || status >= 300 {
 		code, hint := "UPSTREAM_ERROR", "Inspect data.status and data.body before correcting or retrying the request."
-		switch resp.StatusCode {
+		switch status {
 		case 401:
 			code, hint = "AUTH_FAILED", "Run auth status --check in the trusted host; check the provider credential and upstream token expiry."
 		case 403:
@@ -255,7 +272,7 @@ func executeHTTPRequest(req *http.Request, c ProviderConfig, limit int64) (any, 
 		case 429:
 			code, hint = "RATE_LIMITED", "Respect the provider's rate limit before making another request."
 		}
-		return result, NewFault(code, fmt.Sprintf("HTTP %d", resp.StatusCode), hint, nil)
+		return result, NewFault(code, fmt.Sprintf("HTTP %d", status), hint, nil)
 	}
 	return result, nil
 }
