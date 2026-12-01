@@ -372,6 +372,36 @@ skill-cli --config examples/demo.json request rest POST /echo --body '@body.json
 
 OpenAPI 操作使用 operationId，缺省时回退成 `get:/path`。JSON 请求体放在参数对象的 body 字段，以 describe 为准。HTTP 的 body 文件可为任意单个 JSON 值；重复 query 会保留同名值。认证头不能通过单次 header 覆盖，配置了操作白名单的提供方禁用原始 HTTP 请求以防绕过。
 
+### OpenAPI 参数与请求体格式
+
+支持 OpenAPI 3.0.x、3.1.x 的 JSON/YAML；3.1 使用 kin-openapi 的 JSON Schema 2020-12 校验模式，实际检查 `const`、联合类型、`prefixItems`、布尔 schema、数值边界、`unevaluatedProperties` 和 `$ref` 同级约束。校验失败不调用上游，错误不回显请求体。`format` 不增加额外的自定义格式校验器。
+
+| 位置 / 内容类型 | 支持格式 | 示例传输结果 |
+|---|---|---|
+| query / form | 标量、标量数组、平面对象；支持 explode | `tag=a&tag=b`；`tag=a,b`；`state=ok` |
+| query / deepObject | 平面对象，要求 explode=true | `filter[city]=北京`（实际 URL 会编码） |
+| path / simple | 标量、标量数组、平面对象 | `/items/a,b`；对象为 `a,1,b,2` 或 `a=1,b=2` |
+| header / simple | 标量、标量数组、平面对象 | `X-Shape: a=1,b=2` |
+| application/json | `body` 字段为规范声明的任意 JSON 值 | 对象、数组、字符串等，以 describe 为准 |
+| multipart/form-data | `body` 为平面对象，值为标量或标量数组 | 数组产生多个同名文本 part；不读取本地文件 |
+
+以下命令同时适用于 Bash 和 PowerShell。假定自己的 OpenAPI 已声明 `api.find` 有 `tag` 数组与 `filter` 对象参数；`api.submit` 有 multipart body。这些是参数格式示例，需要替换为实际提供方和操作名：
+
+```bash
+skill-cli describe api.find
+skill-cli call api.find 'tag=["a,b","x y"]' 'filter={"city":"北京"}' --dry-run
+skill-cli call api.find 'tag=["a,b","x y"]' 'filter={"city":"北京"}'
+skill-cli describe api.submit
+skill-cli call api.submit 'body={"title":"你好","tags":["one","two"]}' --dry-run
+skill-cli call api.submit 'body={"title":"你好","tags":["one","two"]}'
+```
+
+复杂内容建议保存在 UTF-8 参数文件中，再执行 `skill-cli call api.submit --args @args.json`。multipart 参数文件同样使用 `{"body":{"title":"你好","tags":["one","two"]}}`。同时声明 JSON 和 multipart 时优先选择 JSON；multipart 总大小（包括边界与 part 头）受 `--max-bytes` 限制。字段名和值始终作为内联文本，文件路径不会被读取。
+
+数组顺序保留，对象键按稳定顺序输出。URL 中每个元素先编码再加入分隔符，例如数组元素 `a,b` 会编码为 `a%2Cb`，不会被当成两个元素。多个参数展开为同一个查询键时报错。Header 不进行百分号解码，因此含逗号或等号的 header 元素会被拒绝，避免改变含义。
+
+不支持的格式会在调用前明确报错：Swagger 2、OpenAPI 3.2+、外部 `$ref`、自定义文档 schema dialect、cookie 参数、`allowReserved`、参数 `content`、matrix/label/spaceDelimited/pipeDelimited 样式、嵌套 URL/header 数组或对象、multipart 二进制文件和 `encoding` 覆盖。Cookie 等认证信息继续由配置中的 headers 和可信凭据绑定管理，不能通过工具参数覆盖。规范中的 `securitySchemes` 不会自动创建凭据。
+
 ## 6. 凭据与 OAuth
 
 ### 选择 headers 或 env
@@ -877,7 +907,7 @@ skill-cli 是一个 Go 程序。一次性 CLI 在本进程完成配置、发现�
 | capability/discovery.go | 并发发现、匿名元数据缓存、TTL/通知失效 | 自写 Go；JSON 字节与内存 map |
 | capability/search.go | 分词、字段权重、BM25、拼写近似回退 | 自写 Go，仅标准库；没有 Bleve、Lucene、SQLite FTS 或向量库 |
 | capability/mcp.go | stdio、Streamable HTTP、SSE；工具发现与调用 | modelcontextprotocol/go-sdk v1.8.0 |
-| capability/openapi.go | 解析 OpenAPI 3.0，映射操作与参数到 HTTP | getkin/kin-openapi v0.153.0 |
+| capability/openapi.go | 解析 OpenAPI 3.0/3.1，映射操作与参数到 HTTP | getkin/kin-openapi v0.153.0 |
 | capability/http.go | 请求构建、凭据注入、目标校验、重定向限制 | Go net/http |
 | capability/plan.go + mcp.go | 参数验证、契约摘要、受保护调用 | santhosh-tekuri/jsonschema/v6 v6.0.3；Go SHA-256 |
 | capability/bindings.go + internal/credentials | headers/env 模板；OS/env/command 凭据解析 | zalando/go-keyring v0.2.8 |
@@ -967,7 +997,7 @@ Windows 设置通常位于 `%APPDATA%\skill-cli\settings.json`，OAuth 锁通常
 
 ## 14. 支持范围
 
-支持 MCP stdio/HTTP/旧版 SSE 的工具调用，OpenAPI 3.0 JSON/YAML 的标量路径/查询/请求头参数、JSON body 和内部引用，以及直接 HTTP。不支持 Swagger 2、OpenAPI 3.1+、multipart、cookie 参数、外部引用和数组/对象形式的 URL/请求头参数。
+支持 MCP stdio/HTTP/旧版 SSE 的工具调用、OpenAPI 3.0.x/3.1.x JSON/YAML、内部引用、JSON body，以及直接 HTTP。OpenAPI 支持 query form 数组/平面对象、query deepObject 平面对象、path/header simple 数组/平面对象和有大小限制的 multipart 内联文本字段。Swagger 2、OpenAPI 3.2+、外部引用、cookie 参数、二进制文件上传和复杂 URL 序列化暂不支持，详细限制见 OpenAPI 与 HTTP 章节。
 
 GraphQL、gRPC、通用 JSON-RPC、SDK 生成及 MCP 资源/提示词/任务/订阅命令未暴露。OAuth 不支持设备授权、企业扩展、操作者提供的客户端密钥、撤销、代理/私网授权服务器。搜索、schema 校验和契约摘要都不能证明业务意图或权限。
 

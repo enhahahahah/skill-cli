@@ -292,6 +292,60 @@ skill-cli --config examples/demo.json request rest GET /issues --query query=log
 skill-cli --config examples/demo.json request rest POST /echo --body '@body.json' --header X-Mode=demo
 </code></pre>
 <p>OpenAPI 操作使用 operationId，缺省时回退成 <code>get:/path</code>。JSON 请求体放在参数对象的 body 字段，以 describe 为准。HTTP 的 body 文件可为任意单个 JSON 值；重复 query 会保留同名值。认证头不能通过单次 header 覆盖，配置了操作白名单的提供方禁用原始 HTTP 请求以防绕过。</p>
+<h3 id="openapi">OpenAPI 参数与请求体格式</h3>
+<p>支持 OpenAPI 3.0.x、3.1.x 的 JSON/YAML；3.1 使用 kin-openapi 的 JSON Schema 2020-12 校验模式，实际检查 <code>const</code>、联合类型、<code>prefixItems</code>、布尔 schema、数值边界、<code>unevaluatedProperties</code> 和 <code>$ref</code> 同级约束。校验失败不调用上游，错误不回显请求体。<code>format</code> 不增加额外的自定义格式校验器。</p>
+<table>
+<thead>
+<tr>
+<th>位置 / 内容类型</th>
+<th>支持格式</th>
+<th>示例传输结果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>query / form</td>
+<td>标量、标量数组、平面对象；支持 explode</td>
+<td><code>tag=a&amp;tag=b</code>；<code>tag=a,b</code>；<code>state=ok</code></td>
+</tr>
+<tr>
+<td>query / deepObject</td>
+<td>平面对象，要求 explode=true</td>
+<td><code>filter[city]=北京</code>（实际 URL 会编码）</td>
+</tr>
+<tr>
+<td>path / simple</td>
+<td>标量、标量数组、平面对象</td>
+<td><code>/items/a,b</code>；对象为 <code>a,1,b,2</code> 或 <code>a=1,b=2</code></td>
+</tr>
+<tr>
+<td>header / simple</td>
+<td>标量、标量数组、平面对象</td>
+<td><code>X-Shape: a=1,b=2</code></td>
+</tr>
+<tr>
+<td>application/json</td>
+<td><code>body</code> 字段为规范声明的任意 JSON 值</td>
+<td>对象、数组、字符串等，以 describe 为准</td>
+</tr>
+<tr>
+<td>multipart/form-data</td>
+<td><code>body</code> 为平面对象，值为标量或标量数组</td>
+<td>数组产生多个同名文本 part；不读取本地文件</td>
+</tr>
+</tbody>
+</table>
+<p>以下命令同时适用于 Bash 和 PowerShell。假定自己的 OpenAPI 已声明 <code>api.find</code> 有 <code>tag</code> 数组与 <code>filter</code> 对象参数；<code>api.submit</code> 有 multipart body。这些是参数格式示例，需要替换为实际提供方和操作名：</p>
+<pre><code class="language-bash">skill-cli describe api.find
+skill-cli call api.find 'tag=[&quot;a,b&quot;,&quot;x y&quot;]' 'filter={&quot;city&quot;:&quot;北京&quot;}' --dry-run
+skill-cli call api.find 'tag=[&quot;a,b&quot;,&quot;x y&quot;]' 'filter={&quot;city&quot;:&quot;北京&quot;}'
+skill-cli describe api.submit
+skill-cli call api.submit 'body={&quot;title&quot;:&quot;你好&quot;,&quot;tags&quot;:[&quot;one&quot;,&quot;two&quot;]}' --dry-run
+skill-cli call api.submit 'body={&quot;title&quot;:&quot;你好&quot;,&quot;tags&quot;:[&quot;one&quot;,&quot;two&quot;]}'
+</code></pre>
+<p>复杂内容建议保存在 UTF-8 参数文件中，再执行 <code>skill-cli call api.submit --args @args.json</code>。multipart 参数文件同样使用 <code>{"body":{"title":"你好","tags":["one","two"]}}</code>。同时声明 JSON 和 multipart 时优先选择 JSON；multipart 总大小（包括边界与 part 头）受 <code>--max-bytes</code> 限制。字段名和值始终作为内联文本，文件路径不会被读取。</p>
+<p>数组顺序保留，对象键按稳定顺序输出。URL 中每个元素先编码再加入分隔符，例如数组元素 <code>a,b</code> 会编码为 <code>a%2Cb</code>，不会被当成两个元素。多个参数展开为同一个查询键时报错。Header 不进行百分号解码，因此含逗号或等号的 header 元素会被拒绝，避免改变含义。</p>
+<p>不支持的格式会在调用前明确报错：Swagger 2、OpenAPI 3.2+、外部 <code>$ref</code>、自定义文档 schema dialect、cookie 参数、<code>allowReserved</code>、参数 <code>content</code>、matrix/label/spaceDelimited/pipeDelimited 样式、嵌套 URL/header 数组或对象、multipart 二进制文件和 <code>encoding</code> 覆盖。Cookie 等认证信息继续由配置中的 headers 和可信凭据绑定管理，不能通过工具参数覆盖。规范中的 <code>securitySchemes</code> 不会自动创建凭据。</p>
 </section><section id="section-6-oauth"><h2 id="6-oauth">6. 凭据与 OAuth</h2>
 <h3 id="headers-env">选择 headers 或 env</h3>
 <table>
@@ -960,7 +1014,7 @@ skill-cli upgrade --version v0.2.0
 </tr>
 <tr>
 <td>capability/openapi.go</td>
-<td>解析 OpenAPI 3.0，映射操作与参数到 HTTP</td>
+<td>解析 OpenAPI 3.0/3.1，映射操作与参数到 HTTP</td>
 <td>getkin/kin-openapi v0.153.0</td>
 </tr>
 <tr>
@@ -1190,7 +1244,7 @@ skill-cli upgrade --version v0.2.0
 <p>使用 --gateway 时，agent 端只需要网关令牌，提供方凭据留在可信宿主。网关验证回环监听、Host、Origin、请求体限制与访问令牌，令牌比较使用常量时间比较；服务仍是单身份，不是多租户权限系统。若 agent 能直接读取宿主同一用户的环境或凭据库，应先由 OS/容器边界隔离，不能只依靠 CLI。</p>
 <p>源码入口：<a href="https://github.com/wolvever/skill-cli/blob/main/internal/credentials/credentials.go">凭据存储与错误处理</a>、<a href="https://github.com/wolvever/skill-cli/blob/main/internal/capability/bindings.go">模板解析</a>、<a href="https://github.com/wolvever/skill-cli/blob/main/internal/oauthclient/store.go">OAuth 分块与锁</a>、<a href="https://github.com/wolvever/skill-cli/blob/main/internal/cli/cli.go">网关限制</a>。</p>
 </section><section id="section-14"><h2 id="14">14. 支持范围</h2>
-<p>支持 MCP stdio/HTTP/旧版 SSE 的工具调用，OpenAPI 3.0 JSON/YAML 的标量路径/查询/请求头参数、JSON body 和内部引用，以及直接 HTTP。不支持 Swagger 2、OpenAPI 3.1+、multipart、cookie 参数、外部引用和数组/对象形式的 URL/请求头参数。</p>
+<p>支持 MCP stdio/HTTP/旧版 SSE 的工具调用、OpenAPI 3.0.x/3.1.x JSON/YAML、内部引用、JSON body，以及直接 HTTP。OpenAPI 支持 query form 数组/平面对象、query deepObject 平面对象、path/header simple 数组/平面对象和有大小限制的 multipart 内联文本字段。Swagger 2、OpenAPI 3.2+、外部引用、cookie 参数、二进制文件上传和复杂 URL 序列化暂不支持，详细限制见 OpenAPI 与 HTTP 章节。</p>
 <p>GraphQL、gRPC、通用 JSON-RPC、SDK 生成及 MCP 资源/提示词/任务/订阅命令未暴露。OAuth 不支持设备授权、企业扩展、操作者提供的客户端密钥、撤销、代理/私网授权服务器。搜索、schema 校验和契约摘要都不能证明业务意图或权限。</p>
 <p>更多：<a href="expert-guide.html">HTML 手册</a>、<a href="architecture.html">技术设计与交互图 HTML</a>、<a href="https://github.com/wolvever/skill-cli/blob/main/docs/technical-design.zh-CN.md">技术设计 Markdown</a>、<a href="https://github.com/wolvever/skill-cli/blob/main/docs/oauth.md">OAuth</a>、<a href="https://github.com/wolvever/skill-cli/blob/main/docs/credentials.md">凭据</a>、<a href="https://github.com/wolvever/skill-cli/blob/main/docs/public-mcp-walkthrough.md">公共服务</a>、<a href="https://github.com/wolvever/skill-cli/blob/main/docs/../benchmarks/DISCOVERY-RESULTS.md">历史实验</a>。</p></section></main><footer>skill-cli 中文使用手册 · 示例域名与程序路径按实际部署替换。页面无外部字体、图片或脚本，可离线阅读。</footer></div><div id="status" role="status" aria-live="polite"></div><script>
 let timer;function tell(t){document.getElementById('status').textContent=t;clearTimeout(timer);timer=setTimeout(()=>document.getElementById('status').textContent='',2000)}

@@ -216,6 +216,10 @@ func requestWithOptions(ctx context.Context, c ProviderConfig, method, path stri
 	if err != nil {
 		return nil, err
 	}
+	return executeHTTPRequest(req, c, limit)
+}
+
+func executeHTTPRequest(req *http.Request, c ProviderConfig, limit int64) (any, error) {
 	client, err := httpClient(c, limit)
 	if err != nil {
 		return nil, err

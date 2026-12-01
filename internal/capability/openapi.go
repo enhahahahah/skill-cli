@@ -1,11 +1,14 @@
 package capability
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/getkin/kin-openapi/openapi3"
+	"io"
+	"mime/multipart"
 	"net"
 	"net/http"
 	"net/url"
@@ -20,10 +23,11 @@ type operation struct {
 	params       openapi3.Parameters
 }
 type openAPIProvider struct {
-	cfg         ProviderConfig
-	ops         map[string]operation
-	limit       int64
-	definitions openapi3.Schemas
+	cfg            ProviderConfig
+	ops            map[string]operation
+	limit          int64
+	definitions    openapi3.Schemas
+	jsonSchema2020 bool
 }
 
 func newOpenAPI(ctx context.Context, c ProviderConfig, limit int64) (Provider, error) {
@@ -66,8 +70,11 @@ func newOpenAPI(ctx context.Context, c ProviderConfig, limit int64) (Provider, e
 	if err != nil {
 		return nil, err
 	}
-	if doc.OpenAPI == "" || !strings.HasPrefix(doc.OpenAPI, "3.0") {
-		return nil, errors.New("only OpenAPI 3.0 JSON/YAML is currently supported")
+	if !strings.HasPrefix(doc.OpenAPI, "3.0.") && !strings.HasPrefix(doc.OpenAPI, "3.1.") {
+		return nil, errors.New("only OpenAPI 3.0.x and 3.1.x JSON/YAML are supported")
+	}
+	if doc.JSONSchemaDialect != "" && doc.JSONSchemaDialect != "https://spec.openapis.org/oas/3.1/dialect/base" && doc.JSONSchemaDialect != "https://json-schema.org/draft/2020-12/schema" {
+		return nil, errors.New("unsupported OpenAPI JSON Schema dialect")
 	}
 	if c.URL == "" {
 		if len(doc.Servers) == 0 {
@@ -89,7 +96,7 @@ func newOpenAPI(ctx context.Context, c ProviderConfig, limit int64) (Provider, e
 	if err = validateURL(c.URL); err != nil {
 		return nil, err
 	}
-	p := &openAPIProvider{cfg: c, ops: map[string]operation{}, limit: limit}
+	p := &openAPIProvider{cfg: c, ops: map[string]operation{}, limit: limit, jsonSchema2020: strings.HasPrefix(doc.OpenAPI, "3.1.")}
 	if doc.Components != nil {
 		p.definitions = doc.Components.Schemas
 	}
@@ -155,7 +162,7 @@ func schemaFor(o operation, definitions openapi3.Schemas) map[string]any {
 		}
 	}
 	if b := o.op.RequestBody; b != nil && b.Value != nil {
-		if media := b.Value.Content.Get("application/json"); media != nil {
+		if media, _ := requestMedia(b.Value.Content); media != nil {
 			props["body"] = media.Schema
 			if b.Value.Required {
 				required = append(required, "body")
@@ -266,7 +273,8 @@ func (p *openAPIProvider) invoke(ctx context.Context, id string, args map[string
 		return nil, errors.New("operation-level servers are unsupported; configure a separate provider")
 	}
 	path := o.path
-	query := url.Values{}
+	query := []string{}
+	queryOwners := map[string]string{}
 	known := map[string]bool{"body": true}
 	// Per-call non-secret headers use the same request builder as configured headers.
 	headers := map[string]string{}
@@ -284,26 +292,34 @@ func (p *openAPIProvider) invoke(ctx context.Context, id string, args map[string
 			continue
 		}
 		if v.Schema != nil && v.Schema.Value != nil {
-			if err := v.Schema.Value.VisitJSON(value); err != nil {
+			if err := p.validateSchema(v.Schema.Value, value); err != nil {
 				return nil, fmt.Errorf("invalid argument %s: %w", v.Name, err)
 			}
 		}
-		s, err := scalar(value)
+		serialized, err := serializeParameter(v, value)
 		if err != nil {
 			return nil, err
 		}
 		switch v.In {
 		case "path":
-			path = strings.ReplaceAll(path, "{"+v.Name+"}", url.PathEscape(s))
+			path = strings.ReplaceAll(path, "{"+v.Name+"}", serialized)
 		case "query":
-			query.Set(v.Name, s)
-		case "header":
-			if strings.EqualFold(v.Name, "Authorization") || strings.EqualFold(v.Name, "Host") {
-				return nil, errors.New("set authentication through provider environment bindings")
+			// Distinct parameters must not claim the same exploded query key.
+			keys, err := url.ParseQuery(serialized)
+			if err != nil {
+				return nil, err
 			}
-			headers[v.Name] = s
-		default:
-			return nil, fmt.Errorf("unsupported parameter location: %s", v.In)
+			for key := range keys {
+				if owner, exists := queryOwners[key]; exists && owner != v.Name {
+					return nil, fmt.Errorf("query parameter collision: %s", key)
+				}
+				queryOwners[key] = v.Name
+			}
+			if serialized != "" {
+				query = append(query, serialized)
+			}
+		case "header":
+			headers[v.Name] = serialized
 		}
 	}
 	for key := range args {
@@ -312,22 +328,27 @@ func (p *openAPIProvider) invoke(ctx context.Context, id string, args map[string
 		}
 	}
 	var body json.RawMessage
+	contentType := "application/json"
 	if b := o.op.RequestBody; b != nil && b.Value != nil {
 		value, exists := args["body"]
 		if b.Value.Required && !exists {
 			return nil, errors.New("missing required argument: body")
 		}
 		if exists {
-			media := b.Value.Content.Get("application/json")
+			media, kind := requestMedia(b.Value.Content)
 			if media == nil {
-				return nil, errors.New("only application/json bodies are supported")
+				return nil, errors.New("only application/json and inline multipart/form-data bodies are supported")
 			}
 			if media.Schema != nil && media.Schema.Value != nil {
-				if err := media.Schema.Value.VisitJSON(value); err != nil {
+				if err := p.validateSchema(media.Schema.Value, value); err != nil {
 					return nil, fmt.Errorf("invalid body: %w", err)
 				}
 			}
-			body, err = json.Marshal(value)
+			if kind == "multipart/form-data" {
+				body, contentType, err = encodeMultipart(media, value, p.limit)
+			} else {
+				body, err = json.Marshal(value)
+			}
 			if err != nil {
 				return nil, err
 			}
@@ -336,11 +357,102 @@ func (p *openAPIProvider) invoke(ctx context.Context, id string, args map[string
 		return nil, errors.New("operation has no request body")
 	}
 	if len(query) > 0 {
-		path += "?" + query.Encode()
+		path += "?" + strings.Join(query, "&")
 	}
-	if dryRun {
-		_, err := buildHTTPRequest(ctx, p.cfg, o.method, path, body, headers, nil, p.limit)
+	if contentType == "application/json" {
+		if dryRun {
+			_, err := buildHTTPRequest(ctx, p.cfg, o.method, path, body, headers, nil, p.limit)
+			return nil, err
+		}
+		return requestWithOptions(ctx, p.cfg, o.method, path, body, headers, nil, p.limit)
+	}
+	req, err := buildHTTPRequest(ctx, p.cfg, o.method, path, nil, headers, nil, p.limit)
+	if err != nil {
 		return nil, err
 	}
-	return requestWithOptions(ctx, p.cfg, o.method, path, body, headers, nil, p.limit)
+	req.Body = io.NopCloser(bytes.NewReader(body))
+	req.ContentLength = int64(len(body))
+	req.Header.Set("Content-Type", contentType)
+	if dryRun {
+		return nil, nil
+	}
+	return executeHTTPRequest(req, p.cfg, p.limit)
+}
+
+// OpenAPI 3.1 uses JSON Schema 2020-12; the legacy VisitJSON mode intentionally
+// ignores newer assertions. Keep the choice attached to the source document.
+func (p *openAPIProvider) validateSchema(schema *openapi3.Schema, value any) error {
+	var options []openapi3.SchemaValidationOption
+	if p.jsonSchema2020 {
+		options = append(options, openapi3.EnableJSONSchema2020())
+	}
+	if err := schema.VisitJSON(value, options...); err != nil {
+		// Validation libraries can print the complete input, including secrets.
+		return errors.New("value does not satisfy its OpenAPI schema; run describe")
+	}
+	return nil
+}
+
+func requestMedia(content openapi3.Content) (*openapi3.MediaType, string) {
+	for _, kind := range []string{"application/json", "multipart/form-data"} {
+		if media := content.Get(kind); media != nil {
+			return media, kind
+		}
+	}
+	return nil, ""
+}
+
+// Inline text parts only. Values never become filesystem paths and encoding
+// overrides/files are rejected instead of guessing what bytes the agent meant.
+func encodeMultipart(media *openapi3.MediaType, value any, limit int64) (json.RawMessage, string, error) {
+	fields, ok := value.(map[string]any)
+	if !ok {
+		return nil, "", errors.New("multipart body must be a flat JSON object")
+	}
+	if len(media.Encoding) > 0 {
+		return nil, "", errors.New("multipart encoding overrides are unsupported")
+	}
+	var buffer bytes.Buffer
+	writer := multipart.NewWriter(&buffer)
+	keys := make([]string, 0, len(fields))
+	for key := range fields {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		if strings.ContainsAny(key, "\r\n") {
+			return nil, "", errors.New("multipart field name contains control characters")
+		}
+		if media.Schema != nil && media.Schema.Value != nil {
+			if property := media.Schema.Value.Properties[key]; property != nil && property.Value != nil && property.Value.Format == "binary" {
+				return nil, "", errors.New("multipart binary files are unsupported; use an explicit upload client")
+			}
+		}
+		values, ok := fields[key].([]any)
+		if !ok {
+			values = []any{fields[key]}
+		}
+		for _, value := range values {
+			text, err := scalar(value)
+			if err != nil {
+				return nil, "", errors.New("multipart values must be scalars or arrays of scalars")
+			}
+			if int64(buffer.Len()+len(text)) > limit {
+				return nil, "", errors.New("multipart body exceeds max-bytes")
+			}
+			if err = writer.WriteField(key, text); err != nil {
+				return nil, "", err
+			}
+			if int64(buffer.Len()) > limit {
+				return nil, "", errors.New("multipart body exceeds max-bytes")
+			}
+		}
+	}
+	if err := writer.Close(); err != nil {
+		return nil, "", err
+	}
+	if int64(buffer.Len()) > limit {
+		return nil, "", errors.New("multipart body exceeds max-bytes")
+	}
+	return buffer.Bytes(), writer.FormDataContentType(), nil
 }
