@@ -480,6 +480,46 @@ skill-cli --config swagger-config.json call swagger.getPet --string id=42
 
 不支持的格式会在调用前明确报错：Swagger formData、tsv/未知 collectionFormat、OpenAPI 3.2+、外部 `$ref`、自定义文档 schema dialect、cookie 参数、`allowReserved`、参数 `content`、matrix/label 样式、嵌套 URL/header 数组或对象、multipart 二进制文件和 `encoding` 覆盖。Cookie 等认证信息继续由配置中的 headers 和可信凭据绑定管理，不能通过工具参数覆盖。规范中的 `securitySchemes` 不会自动创建凭据。
 
+### 选择字段、写文件与结果句柄
+
+默认只向 stdout 输出一个 JSON envelope，不把业务结果保存到磁盘。native、本机 `--gateway` 和远端 `--catalog` 都可以在执行结束后使用同一组输出选项；这些选项不改变上游调用次数或权限。
+
+启动演示服务并选择 examples/demo.json 后，以下命令在 Bash 与 PowerShell 中相同：
+
+```bash
+skill-cli call demo.add a=2 b=3 --select /structuredContent/sum
+skill-cli --pretty call demo.add a=2 b=3 --select /structuredContent/sum
+skill-cli call demo.add a=2 b=3 --output-file sum.json
+skill-cli call demo.add a=2 b=3 --output-file sum.json --overwrite
+skill-cli call demo.add a=2 b=3 --select /structuredContent/sum --store-result
+skill-cli result list
+```
+
+`--select` 是相对于 envelope.data 的 JSON Pointer。例如 `/structuredContent/sum` 只返回和；`/body/name` 适用于 HTTP JSON body 的 name 字段；`/rows/0/id` 读取数组的第一项。重复 `--select` 时，data 为“指针 → 值”的对象。键中的 `/` 写成 `~1`，`~` 写成 `~0`；数组索引必须是规范的非负整数。缺失字段明确失败，存在且为 null 的字段保留 null。最多 32 个不同路径、每项 512 字节、深度 32、总长 4,096 字节；不执行脚本、jq、表达式或通配符。
+
+筛选只改变 data，不会把工具错误变成成功：原来的 ok:false、code/error/hint 和非零退出状态仍然有效。MCP 的 content 文本不会被自动再次解析为 JSON；优先使用工具提供的 structuredContent。
+
+`--output-file` 将筛选后的完整 envelope 原子写入指定文件，stdout 改为保存回执。父目录必须已经存在；默认拒绝覆盖，只有显式 `--overwrite` 才替换普通文件，符号链接目标会被拒绝。`--pretty` 也作用于保存的 JSON；格式化后的文件（含结尾换行）仍受 max-bytes 限制，先计算缩进膨胀再分配输出。文件采用私有权限；Windows 使用当前用户的受保护 ACL，Unix 使用 0600。文件系统不支持安全原子发布时明确失败，不降级为分段写目标文件。
+
+`--store-result` 与 `--output-file` 互斥。它保存筛选后的完整 envelope，返回不含服务端路径的 `data.ref`，例如 `result_0123456789abcdef0123456789abcdef`。复制实际返回的 ref 到下列命令；此处的 ref 仅用于展示格式：
+
+```bash
+skill-cli result get result_0123456789abcdef0123456789abcdef
+skill-cli result get result_0123456789abcdef0123456789abcdef --select /structuredContent/sum
+skill-cli result delete result_0123456789abcdef0123456789abcdef
+```
+
+get 恢复原始 envelope；保存的是工具错误时，get 也返回 ok:false 和非零退出。句柄不是 URL、文件路径或可跨账号使用的授权令牌。结果按 OS 用户和当前 profile 的不可变身份隔离，不会因同名 profile 重建而自动转移。它们是本地副本，之后撤销服务端授权不会自动撤销已经保存的文件。
+
+默认保留 24 小时，可用 `--result-ttl 1h` 设置 1 秒至 7 天；默认每 profile 配额 256 MiB，可用 `--result-quota` 指定字节上限（最多 1 GiB）。配额计入记录头、载荷和遗留的普通临时文件，最多 4,096 项；超额不淘汰尚未过期的结果。TTL 依据本机时钟，过期结果立即拒绝读取，在后续 list/get/store 操作中清理，不运行后台清理进程。清理只遍历当前被访问的 profile 分区；删除或重建 profile 后留下的旧 ID 文件不会被新 profile 自动清理，需要操作者按本地目录进行维护。配额是每个分区的限制，不是整个 results 根目录的总量上限，TTL 也不保证到时立刻擦除磁盘文件。list 只读取元数据，不加载完整载荷；get 才校验完整载荷的长度、SHA-256 和 envelope。损坏的记录头由 corrupt_refs 报告；遗留普通文件大小由 unmanaged_bytes 报告并计入配额。
+
+默认目录为 `<UserCacheDir>/skill-cli/results/<profile-hash>/`；设置 `SKILL_CLI_HOME` 时为其 `results/<profile-hash>/`。目录是 0700/当前用户私有 ACL，存储不加密，当前 OS 用户和管理员仍可能读取。元数据只有随机 ref、大小、时间和完整性摘要，不保存提供方地址、参数或凭据标签；但结果载荷可能包含上游返回的敏感内容，显式保存前应了解其内容。
+
+`--max-bytes` 仍限制输入、上游响应和筛选前的缓冲 envelope。`--max-output-bytes` 限制筛选后整个 stdout JSON（含格式化和结尾换行），0 表示沿用 max-bytes；有效输出预算至少 256 字节。若 max-bytes 小于 256，须显式设置至少 256 的输出预算。预算过小时只返回有界错误回执，不把大载荷重新塞回 stdout。当前实现仍在内存中缓冲 JSON；筛选节省的是发送给模型的内容，不是上游带宽或峰值内存，不宣称支持 100 MB 流式结果落盘。
+
+已知的路径、私有文件暂存能力、损坏元数据及最低配额问题会在业务调用前检查。未知结果大小、磁盘故障或其他写入者造成的竞争仍可能在调用后发生。此时返回 ok:false，保留可用的原始失败状态，并标出 invocation_attempted/outcome；invocation_attempted 只表示曾尝试 call/request 命令，不证明请求一定到达上游。不要为重新取得输出而重复执行修改操作，应先查询实际业务状态。
+
+
 ## 6. 凭据与 OAuth
 
 ### 选择 headers 或 env
