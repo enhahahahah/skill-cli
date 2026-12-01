@@ -11,6 +11,7 @@ import (
 	"io"
 	"mime/multipart"
 	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"sort"
@@ -251,7 +252,17 @@ func (p *openAPIProvider) Validate(ctx context.Context, id string, args map[stri
 	_, err := p.invoke(ctx, id, args, true)
 	return err
 }
-func (p *openAPIProvider) invoke(ctx context.Context, id string, args map[string]any, dryRun bool) (result any, err error) {
+func (p *openAPIProvider) invoke(ctx context.Context, id string, args map[string]any, dryRun bool) (any, error) {
+	req, err := p.prepareRequest(ctx, id, args)
+	if err != nil {
+		return nil, err
+	}
+	if dryRun {
+		return nil, nil
+	}
+	return executeHTTPRequest(req, p.cfg, p.limit)
+}
+func (p *openAPIProvider) prepareRequest(ctx context.Context, id string, args map[string]any) (result *http.Request, err error) {
 	defer func() {
 		if err != nil {
 			var fault *Fault
@@ -356,11 +367,7 @@ func (p *openAPIProvider) invoke(ctx context.Context, id string, args map[string
 		path += "?" + strings.Join(query, "&")
 	}
 	if contentType == "application/json" {
-		if dryRun {
-			_, err := buildHTTPRequest(ctx, p.cfg, o.method, path, body, headers, nil, p.limit)
-			return nil, err
-		}
-		return requestWithOptions(ctx, p.cfg, o.method, path, body, headers, nil, p.limit)
+		return buildHTTPRequest(ctx, p.cfg, o.method, path, body, headers, nil, p.limit)
 	}
 	req, err := buildHTTPRequest(ctx, p.cfg, o.method, path, nil, headers, nil, p.limit)
 	if err != nil {
@@ -369,10 +376,7 @@ func (p *openAPIProvider) invoke(ctx context.Context, id string, args map[string
 	req.Body = io.NopCloser(bytes.NewReader(body))
 	req.ContentLength = int64(len(body))
 	req.Header.Set("Content-Type", contentType)
-	if dryRun {
-		return nil, nil
-	}
-	return executeHTTPRequest(req, p.cfg, p.limit)
+	return req, nil
 }
 
 // OpenAPI 3.1 uses JSON Schema 2020-12; the legacy VisitJSON mode intentionally

@@ -81,12 +81,30 @@ func (t *authTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	hostutil.SetRequestID(r)
 	return t.next.RoundTrip(r)
 }
-func httpClient(c ProviderConfig, _ int64) (*http.Client, error) {
-	var transport http.RoundTripper = hostutil.Transport()
+func httpClient(c ProviderConfig, limit int64) (*http.Client, error) {
+	return httpClientWithPolicy(c, limit, false)
+}
+func httpClientWithPolicy(c ProviderConfig, _ int64, oneShot bool) (*http.Client, error) {
+	raw := hostutil.Transport()
 	if c.CatalogSource != "" {
-		transport = hostutil.CatalogTransport(c.CatalogSource)
+		raw = hostutil.CatalogTransport(c.CatalogSource)
 	}
+	// Pagination uses a fresh HTTP/1 connection per page to prevent net/http's
+	// transparent replay after a response is lost on a reused connection.
+	if oneShot {
+		raw.DisableKeepAlives = true
+		protocols := new(http.Protocols)
+		protocols.SetHTTP1(true)
+		raw.Protocols = protocols
+		raw.ForceAttemptHTTP2 = false
+	}
+	var transport http.RoundTripper = raw
 	if c.OAuth != nil {
+		// OAuth resources are MCP sessions; pagination only accepts HTTP/OpenAPI.
+		// Refuse this combination rather than replacing its no-replay transport.
+		if oneShot {
+			return nil, InvalidArgument("OAuth resource pagination is unsupported")
+		}
 		if c.CatalogSource != "" && c.OAuth.Network != nil {
 			return nil, InvalidArgument("catalog OAuth network policy is forbidden")
 		}
@@ -236,6 +254,7 @@ func executeHTTPRequest(req *http.Request, c ProviderConfig, limit int64) (any, 
 	if err != nil {
 		return nil, err
 	}
+	defer client.CloseIdleConnections()
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
@@ -245,6 +264,9 @@ func executeHTTPRequest(req *http.Request, c ProviderConfig, limit int64) (any, 
 	if err != nil {
 		return nil, err
 	}
+	return decodeHTTPResult(resp.StatusCode, resp.Header.Get("Content-Type"), b)
+}
+func decodeHTTPResult(status int, contentType string, b []byte) (HTTPResult, error) {
 	var value any
 	if len(b) > 0 {
 		decoder := json.NewDecoder(bytes.NewReader(b))
@@ -253,10 +275,10 @@ func executeHTTPRequest(req *http.Request, c ProviderConfig, limit int64) (any, 
 			value = string(b)
 		}
 	}
-	result := HTTPResult{Status: resp.StatusCode, ContentType: resp.Header.Get("Content-Type"), Body: value}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+	result := HTTPResult{Status: status, ContentType: contentType, Body: value}
+	if status < 200 || status >= 300 {
 		code, hint := "UPSTREAM_ERROR", "Inspect data.status and data.body before correcting or retrying the request."
-		switch resp.StatusCode {
+		switch status {
 		case 401:
 			code, hint = "AUTH_FAILED", "Run auth status --check in the trusted host; check the provider credential and upstream token expiry."
 		case 403:
@@ -266,7 +288,7 @@ func executeHTTPRequest(req *http.Request, c ProviderConfig, limit int64) (any, 
 		case 429:
 			code, hint = "RATE_LIMITED", "Respect the provider's rate limit before making another request."
 		}
-		return result, NewFault(code, fmt.Sprintf("HTTP %d", resp.StatusCode), hint, nil)
+		return result, NewFault(code, fmt.Sprintf("HTTP %d", status), hint, nil)
 	}
 	return result, nil
 }

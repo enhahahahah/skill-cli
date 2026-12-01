@@ -10,12 +10,13 @@ import (
 )
 
 type CallPlan struct {
-	Target       string         `json:"target"`
-	Args         map[string]any `json:"args"`
-	ContractHash string         `json:"contractHash"`
-	Contract     Capability     `json:"contract"`
-	Valid        bool           `json:"valid"`
-	Invoked      bool           `json:"invoked"`
+	Pagination   *PaginationLimits `json:"pagination,omitempty"`
+	Target       string            `json:"target"`
+	Args         map[string]any    `json:"args"`
+	ContractHash string            `json:"contractHash"`
+	Contract     Capability        `json:"contract"`
+	Valid        bool              `json:"valid"`
+	Invoked      bool              `json:"invoked"`
 }
 
 func validContractHash(value string) bool {

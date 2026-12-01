@@ -519,6 +519,82 @@ get 恢复原始 envelope；保存的是工具错误时，get 也返回 ok:false
 
 已知的路径、私有文件暂存能力、损坏元数据及最低配额问题会在业务调用前检查。未知结果大小、磁盘故障或其他写入者造成的竞争仍可能在调用后发生。此时返回 ok:false，保留可用的原始失败状态，并标出 invocation_attempted/outcome；invocation_attempted 只表示曾尝试 call/request 命令，不证明请求一定到达上游。不要为重新取得输出而重复执行修改操作，应先查询实际业务状态。
 
+### 显式读取多页结果
+
+`--paginate` 只用于已配置分页映射的 HTTP/OpenAPI **GET**，默认仍只请求一页；不会从 MCP 工具注解或 API 返回值猜测分页。下面的配置和本机演示可以直接运行。
+
+**Bash：**
+
+```bash
+# 终端一：启动本机演示服务
+go run ./examples/demo-server --listen 127.0.0.1:8080
+# 终端二：分别体验 HTTP cursor、HTTP Link、OpenAPI
+skill-cli --config examples/pagination.json request records GET /paged-records --paginate
+skill-cli --config examples/pagination.json request records GET /linked-records --paginate
+skill-cli --config examples/pagination.json call recordsapi.listRecords --paginate
+skill-cli --config examples/pagination.json plan recordsapi.listRecords --paginate --max-pages 3
+skill-cli --config examples/pagination.json call recordsapi.listRecords --paginate --dry-run
+```
+
+**PowerShell：**
+
+```powershell
+# 终端一：启动本机演示服务
+go run ./examples/demo-server --listen 127.0.0.1:8080
+# 终端二
+skill-cli --config examples/pagination.json request records GET /paged-records --paginate
+skill-cli --config examples/pagination.json request records GET /linked-records --paginate
+skill-cli --config examples/pagination.json call recordsapi.listRecords --paginate
+skill-cli --config examples/pagination.json plan recordsapi.listRecords --paginate --max-pages 3
+skill-cli --config examples/pagination.json call recordsapi.listRecords --paginate --dry-run
+```
+
+完整读取会在 `data` 中返回 `items`、`pages`、`bytes`、`complete:true`。演示服务有 5 条记录，每页 2 条，共读取 3 页。普通单页调用的输出格式保持不变；`plan` 和 `--dry-run` 只验证分页策略与参数，不发送业务请求。`plan` 显示选定的分页预算，契约摘要仍用于检查提供方配置与操作 schema 的变化。
+
+`examples/pagination.json` 使用以下映射格式。HTTP 的键为精确的 `GET /path`（不含查询参数），OpenAPI 的键为操作 ID：
+
+```json
+{
+  "providers": {
+    "records": {
+      "type": "http",
+      "url": "http://127.0.0.1:8080",
+      "pagination": {
+        "GET /paged-records": {
+          "mode": "cursor",
+          "items_pointer": "/items",
+          "cursor_pointer": "/next_cursor",
+          "parameter": "cursor"
+        },
+        "GET /linked-records": {
+          "mode": "link",
+          "items_pointer": "",
+          "parameter": "page"
+        }
+      }
+    }
+  }
+}
+```
+
+指针相对于每页的 HTTP **响应正文**，使用 RFC6901，例如 `/data/items`；空的 `items_pointer` 选择根数组。cursor 模式要求 cursor 指针存在，值为字符串或数字，只有明确的 null 或空字符串表示结束；缺失或其他类型返回错误。Link 模式读取 `rel="next"`，没有 next 关系表示结束，多个 next 关系会报错。
+
+| 预算 | 默认值 | 可设置范围 |
+|---|---|---|
+| `--max-pages` | 10 | 1–100 |
+| `--max-items` | 1,000 | 1–100,000 |
+| `--max-bytes` | 16 MiB | 与原有输入/响应限制相同；分页时也是累计响应正文预算 |
+
+页数和条数预算仅在 `--paginate` 时可设置。所有页面共用一次命令的总超时；每页使用独立的 HTTP/1 连接，避免 Go 传输层在连接失效或 HTTP/2 流重置时自动重放 GET。服务端失败、断连或取消不会重试任何页面。为了检测字节溢出，读取器最多额外探测一个字节，超限页不加入结果。
+
+```bash
+# 此例故意只读一页，返回部分结果并以非零状态退出
+skill-cli --config examples/pagination.json call recordsapi.listRecords --paginate --max-pages 1
+```
+
+当还有下一页却达到预算，或后续页面失败时，返回已收集的 `items`、`complete:false` 和 `reason`，同时 `ok:false`、非零退出。达到条数预算时可能只保留当前页的前几条记录；不能把部分结果当作完整集合。上游 401/403/429 等错误保留其错误码，并在 `page_error` 中保留失败页的 HTTP 状态与响应。返回的分页汇总不承诺提供自动续传位置。
+
+下一页严格保留首次请求的协议、主机、端口和编码后的路径，只能更改映射中指定的一个查询参数，其他查询值和原始编码保留。Link 跳转到其他端点、增加签名/认证参数、改变过滤条件、携带用户信息或片段都会被拒绝；重复 cursor/页面也会停止。OpenAPI 分页参数必须是明确声明的 string/integer/number 查询参数，每个下一页值仍需通过参数 schema。分页不支持 POST、GET 请求体、MCP、远端插件目录调用或猜测 offset 规则；本机 `--gateway` 可使用同一 Runtime 分页能力。
 
 ## 6. 凭据与 OAuth
 

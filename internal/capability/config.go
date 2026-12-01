@@ -27,24 +27,25 @@ type Config struct {
 	SearchAliases map[string][]string               `json:"search_aliases,omitempty"`
 }
 type ProviderConfig struct {
-	Type              string              `json:"type"`
-	Transport         string              `json:"transport,omitempty"`
-	Command           []string            `json:"command,omitempty"`
-	URL               string              `json:"url,omitempty"`
-	Spec              string              `json:"spec,omitempty"`
-	Headers           map[string]string   `json:"headers,omitempty"`
-	Env               map[string]string   `json:"env,omitempty"`
-	Allow             []string            `json:"allow,omitempty"`
-	Description       string              `json:"description,omitempty"`
-	Keywords          []string            `json:"keywords,omitempty"`
-	SkillFiles        []string            `json:"skill_files,omitempty"`
-	SkillDescriptions []string            `json:"skill_descriptions,omitempty"`
-	BearerCredential  string              `json:"bearer_credential,omitempty"`
-	HeaderCredentials map[string]string   `json:"header_credentials,omitempty"`
-	EnvCredentials    map[string]string   `json:"env_credentials,omitempty"`
-	OAuth             *oauthclient.Config `json:"oauth,omitempty"`
-	OAuthProfile      string              `json:"-"`
-	CatalogSource     string              `json:"catalog_source,omitempty"`
+	Pagination        map[string]PaginationRule `json:"pagination,omitempty"`
+	Type              string                    `json:"type"`
+	Transport         string                    `json:"transport,omitempty"`
+	Command           []string                  `json:"command,omitempty"`
+	URL               string                    `json:"url,omitempty"`
+	Spec              string                    `json:"spec,omitempty"`
+	Headers           map[string]string         `json:"headers,omitempty"`
+	Env               map[string]string         `json:"env,omitempty"`
+	Allow             []string                  `json:"allow,omitempty"`
+	Description       string                    `json:"description,omitempty"`
+	Keywords          []string                  `json:"keywords,omitempty"`
+	SkillFiles        []string                  `json:"skill_files,omitempty"`
+	SkillDescriptions []string                  `json:"skill_descriptions,omitempty"`
+	BearerCredential  string                    `json:"bearer_credential,omitempty"`
+	HeaderCredentials map[string]string         `json:"header_credentials,omitempty"`
+	EnvCredentials    map[string]string         `json:"env_credentials,omitempty"`
+	OAuth             *oauthclient.Config       `json:"oauth,omitempty"`
+	OAuthProfile      string                    `json:"-"`
+	CatalogSource     string                    `json:"catalog_source,omitempty"`
 	sourceAccess      *hostutil.SourceAccess
 	oauthManager      *oauthclient.Manager
 	resolver          *credentials.Resolver
@@ -111,6 +112,9 @@ func LoadConfigContext(ctx context.Context, path string) (c Config, err error) {
 	}
 	for name, p := range c.Providers {
 		p.sourceAccess = hostutil.SourceAccessFromContext(ctx)
+		if err := validatePaginationConfig(p); err != nil {
+			return c, fmt.Errorf("%s: %w", name, err)
+		}
 		if remote {
 			p.CatalogSource = path
 		}
