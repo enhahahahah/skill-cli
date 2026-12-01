@@ -1,0 +1,22 @@
+swagger: "2.0"
+info:
+  title: Demo pet API, Swagger 2.0
+  version: "1.0"
+produces:
+  - application/json
+paths:
+  /pets/{id}:
+    get:
+      operationId: getPet
+      summary: Retrieve a demo pet by ID
+      parameters:
+        - in: path
+          name: id
+          required: true
+          type: string
+        - in: query
+          name: verbose
+          type: boolean
+      responses:
+        "200":
+          description: Pet details

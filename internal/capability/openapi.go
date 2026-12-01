@@ -63,21 +63,19 @@ func newOpenAPI(ctx context.Context, c ProviderConfig, limit int64) (Provider, e
 	if err != nil {
 		return nil, err
 	}
-	loader := openapi3.NewLoader()
-	loader.Context = ctx
 	// External refs are disabled to avoid hidden filesystem/network reads. Internal $refs work.
-	doc, err := loader.LoadFromData(data)
+	doc, err := loadOpenAPIDocument(ctx, data)
 	if err != nil {
 		return nil, err
 	}
 	if !strings.HasPrefix(doc.OpenAPI, "3.0.") && !strings.HasPrefix(doc.OpenAPI, "3.1.") {
-		return nil, errors.New("only OpenAPI 3.0.x and 3.1.x JSON/YAML are supported")
+		return nil, errors.New("only OpenAPI 3.0.x/3.1.x and normalized Swagger 2.0 JSON/YAML are supported")
 	}
 	if doc.JSONSchemaDialect != "" && doc.JSONSchemaDialect != "https://spec.openapis.org/oas/3.1/dialect/base" && doc.JSONSchemaDialect != "https://json-schema.org/draft/2020-12/schema" {
 		return nil, errors.New("unsupported OpenAPI JSON Schema dialect")
 	}
 	if c.URL == "" {
-		if len(doc.Servers) == 0 {
+		if len(doc.Servers) == 0 || doc.Servers[0] == nil {
 			return nil, errors.New("set provider url or supply an OpenAPI servers entry")
 		}
 		u, err := url.Parse(doc.Servers[0].URL)

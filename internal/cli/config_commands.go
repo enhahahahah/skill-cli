@@ -181,7 +181,7 @@ func unifiedImportCommand(o *options) *cobra.Command {
 	}}
 	cmd.Flags().StringVarP(&kind, "type", "t", "", "mcp or openapi; accepts -type=mcp, --type=mcp or -t mcp")
 	cmd.Flags().StringVar(&endpoint, "url", "", "Pinned MCP/API endpoint")
-	cmd.Flags().StringVar(&spec, "spec", "", "Local/HTTPS OpenAPI 3.0/3.1 spec")
+	cmd.Flags().StringVar(&spec, "spec", "", "Local/HTTPS OpenAPI 3.0/3.1 or Swagger 2.0 spec")
 	cmd.Flags().StringVar(&transport, "transport", "http", "MCP transport: http or sse")
 	cmd.Flags().StringVar(&out, "out", "", "Local configuration file to create/update")
 	cmd.Flags().BoolVar(&replace, "replace", false, "Intentionally replace an existing provider")
@@ -323,7 +323,7 @@ func importCommand(o *options, openapi bool) *cobra.Command {
 	cmd.Flags().StringVar(&out, "out", "", "Local configuration file to create/update")
 	cmd.Flags().BoolVar(&replace, "replace", false, "Intentionally replace this provider, preserving credential bindings")
 	if openapi {
-		cmd.Flags().StringVar(&spec, "spec", "", "Local/HTTPS OpenAPI 3.0/3.1 spec; downloaded and validated before publishing")
+		cmd.Flags().StringVar(&spec, "spec", "", "Local/HTTPS OpenAPI 3.0/3.1 or Swagger 2.0 spec; downloaded and validated before publishing")
 	} else {
 		cmd.Flags().StringVar(&transport, "transport", "http", "http or sse")
 	}

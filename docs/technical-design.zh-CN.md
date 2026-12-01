@@ -531,3 +531,10 @@ Windows 保留旧路径备份，使用改名与恢复步骤；Unix 备份旧内�
 显式 auth logout --revoke 实施 RFC7009：重取元数据并验证存储会话的 issuer/resource，撤销 refresh 和 access token 后才删除 OS 会话。无撤销端点、认证方法不兼容、重定向、网络/上游错误均明确失败，保留本地数据；部分远端撤销不会回滚，也不会自动重放业务调用。普通 logout 不增加远端请求。撤销端点成功只表示接受请求，不证明其他授权全部失效。
 
 协议参考：[RFC8628](https://www.rfc-editor.org/rfc/rfc8628)、[RFC7009](https://www.rfc-editor.org/rfc/rfc7009)。
+## OpenAPI 与 Swagger 输入兼容
+
+OpenAPI 3.0/3.1 JSON/YAML 继续由 kin-openapi 解析。Swagger 2.0 先通过 openapi2.UnmarshalFromData 与 openapi2conv.ToV3WithLoader 规范化到 3.0.3，再走相同的发现、describe 内部引用打包、schema 校验、请求构造、dry-run 和凭据检查；不新增依赖或另一条执行路径。版本头拒绝同时出现 swagger/openapi，所有 loader 禁用外部引用。来源下载不发送 provider 密钥。服务地址来自显式配置或规范 server/Swagger host+basePath，继续执行既有目标约束；规范 securityDefinitions 不自动认证。
+
+转换前将 Swagger query 数组省略的 collectionFormat 显式设为 csv，防止转换器默认 form/explode 改变原意；支持 csv/multi/ssv/pipes，拒绝 tsv/未知值，非 query 数组只支持 csv。Swagger formData 明确拒绝，可迁移到已有 OpenAPI multipart 内联文本接口。内部 definitions/parameters 引用保留并在转换器内解析，外部网络/文件引用不读取。
+
+query spaceDelimited/pipeDelimited 仅接受标量数组、explode=false。每个元素先独立 QueryEscape，再加入结构分隔符 %20 或 |；例如 pipe 元素 a|b 编码 a%7Cb，分隔符本身为 |，避免整串最后编码造成边界混淆。保持元素顺序和空数组 values=；嵌套值、对象/标量误用和跨参数 query 键冲突均在发送前失败。URL/header 其余序列化与认证头保护不变；dry-run 复用同一路径，零业务调用。该兼容范围不等于完整 Swagger/OpenAPI 符合性。
