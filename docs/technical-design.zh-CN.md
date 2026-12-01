@@ -570,3 +570,26 @@ TTL 默认24小时、范围1秒至7天，按本机时钟在被访问分区中惰
 本机 invoke 在 Host、Origin、方法与令牌检查通过后，接收合法的 32 位十六进制诊断 request ID，否则生成新的 ID；通过 context 传入协议适配器，并在响应头返回同一 ID。日志只保留受限动作名、稳定错误码、耗时和诊断 ID，不记录参数、目标或错误原文。
 
 Runtime 按有限动作名统计并发数、错误、总 / 最大耗时及固定八桶直方图。目录缓存按内部查找统计全局命中 / 未命中 / 绕过（并发复查可能使一次操作产生多次计数）、当前序列化字节与条目数；不增加按租户、凭据或工具名的高基数标签。快照在锁内复制，调用者不能修改内部计数。延迟桶为互斥区间，所有已完成请求之和等于桶计数之和，不把桶统计伪装成精确 P95/P99。进程退出或 Runtime 换代后统计重新开始；持久审计、聚合和多租户监控由独立网关负责。
+## 网关调用协议：身份、审批、去重与限流
+
+本仓库实现 CLI 客户端和可验证的协议契约，[OpenAPI 契约](gateway-protocol.openapi.json) 供独立网关项目对接。外部接口保持三个：`GET /api/v1/skills?q=...`、`GET /api/v1/skills/{skill_id}`、`POST /api/v1/skills/{skill_id}/invoke`。不新增 CLI 内的生产租户服务、凭据代理或审批服务。
+
+![一次调用与网关确认](assets/gateway-invocation-contract.svg)
+
+| 字段或头 | 契约 |
+|---|---|
+| Authorization: Bearer | 系统凭据库引用或可信进程提供的临时环境变量；服务端据此确定租户、主体与权限 |
+| X-Skill-Invocation-ID | `inv_` + 32 位小写十六进制；每次真实调用生成，也允许用户显式复用；不同于诊断 request ID |
+| X-Skill-Approval-Token | 外部签发的秘密证明，仅经显式系统凭据引用发送给 invoke；不得写入缓存、日志或输出 |
+| 响应 X-Skill-Invocation-ID + X-Skill-Deduplication | 必须匹配本次 ID 且状态为 recorded/replayed 才确认去重；不匹配为协议错误，无确认记为 not_confirmed |
+| 响应 X-Skill-Approval-Request-ID | 非秘密审批引用，仅接受 1–128 位字母、数字、下划线和连字符 |
+| 响应 Retry-After | 解析秒数或 HTTP 日期，0–86400 秒；客户端不等待或自动重试 |
+
+invoke JSON 请求体仍是 `operation`、`revision`、`arguments`。成功响应仍为 `ok:true,data:{revision,result}`，结构化业务失败可返回 `ok:false,code,data`。HTTP 状态、调用 ID、去重确认、审批引用、限流秒数输出到独立的 `meta.gateway`，不改变业务 `data` 的形状；结果筛选、文件导出与句柄保留这些元数据。
+
+服务端必须在同一身份上下文中，把调用 ID 绑定 skill、operation、revision、规范化参数摘要；相同 ID 不同输入应拒绝。审批证明还应绑定这些字段、有效期和授权范围。网关持久化幂等记录、定义保留期限、验证版本策略并记录审计；客户端既不代替这些检查，也不把 recorded 理解为业务成功。`replayed` 表示网关返回已记录结果，不表示 CLI 再执行一次。
+
+临时令牌在每次创建客户端时解析，客户端存活期间不更换认证上下文；目录缓存按网关 URL 与令牌摘要隔离，避免带着旧身份缓存切换主体。CLI 不自动请求或刷新独立网关的令牌。供应商 MCP OAuth 的刷新仍由原有 OAuth 模块负责。
+
+权限和版本检查先于业务调用。409 REVISION_CHANGED 按契约表示未执行，CLI 重新读取定义供检查但不自动重放。超时、断网、5xx 与缺少去重确认都不能推断业务未执行。白名单元数据及结构化结果会脱敏本次网关令牌与审批证明；上游原始错误正文和任意提示不直接回显。持久审计与多租户强隔离属于独立网关的职责。
+

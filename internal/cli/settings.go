@@ -18,6 +18,7 @@ import (
 )
 
 type settings struct {
+	CatalogTokenEnv   string `json:"catalog_token_env,omitempty"`
 	ConfigSource      string `json:"config_source,omitempty"`
 	CatalogSource     string `json:"catalog_source,omitempty"`
 	CatalogCredential string `json:"catalog_credential,omitempty"`

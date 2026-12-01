@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"github.com/spf13/cobra"
 	"github.com/wolvever/skill-cli/internal/capability"
+	"github.com/wolvever/skill-cli/internal/catalog"
 	"github.com/wolvever/skill-cli/internal/credentials"
 	"github.com/wolvever/skill-cli/internal/hostutil"
 	"io"
@@ -24,6 +25,8 @@ import (
 var Version = "0.1.0-dev"
 
 type options struct {
+	catalogTokenEnv                                   string
+	invocationID, approvalCredential                  string
 	profile, profileID                                string
 	outputFile                                        string
 	selectPaths                                       []string
@@ -75,6 +78,7 @@ Failures exit 1, including MCP isError results. Help and version are plain text.
 Calls are never automatically replayed. A timeout may have an unknown outcome.`
 	root.PersistentFlags().StringVar(&o.profile, "profile", "", "Use a named profile instead of the saved active profile")
 	root.PersistentFlags().StringVar(&o.catalogURL, "catalog", "", "Remote skill collection URL, e.g. https://gateway.example.com/api/v1/skills")
+	root.PersistentFlags().StringVar(&o.catalogTokenEnv, "catalog-token-env", "", "Environment variable containing a temporary gateway token; exclusive with catalog-credential")
 	root.PersistentFlags().StringVar(&o.catalogCredential, "catalog-credential", "", "OS keyring alias for the gateway bearer token")
 	root.PersistentFlags().StringVar(&o.config, "config", "skill-cli.json", "Local/HTTPS provider configuration; overrides the saved source")
 	root.PersistentFlags().StringVar(&o.proxy, "proxy", "", "HTTP(S) proxy override; credentials in the URL are not accepted")
@@ -121,8 +125,12 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 		if !c.Flags().Changed("catalog") && !c.Flags().Changed("config") && o.gateway == "" {
 			o.catalogURL = s.CatalogSource
 		}
-		if !c.Flags().Changed("catalog-credential") && o.catalogURL != "" && strings.TrimRight(o.catalogURL, "/") == strings.TrimRight(s.CatalogSource, "/") {
+		if !c.Flags().Changed("catalog-credential") && !c.Flags().Changed("catalog-token-env") && o.catalogURL != "" && strings.TrimRight(o.catalogURL, "/") == strings.TrimRight(s.CatalogSource, "/") {
 			o.catalogCredential = s.CatalogCredential
+			o.catalogTokenEnv = s.CatalogTokenEnv
+		}
+		if o.catalogTokenEnv != "" && (o.catalogCredential != "" || !credentials.ValidEnv(o.catalogTokenEnv)) {
+			return capability.InvalidArgument("choose exactly one catalog-credential or valid catalog-token-env")
 		}
 		if o.catalogURL != "" && (o.gateway != "" || c.Flags().Changed("config")) {
 			return capability.InvalidArgument("--catalog cannot combine with --gateway or explicit --config")
@@ -141,6 +149,12 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 		}
 		if o.catalogTTL < 0 || o.providerTimeout < 0 || o.discoveryConcurrency < 1 || o.discoveryConcurrency > 32 || o.catalogMaxBytes < 1 || o.catalogMaxBytes > 1<<30 {
 			return capability.InvalidArgument("catalog TTL/provider timeout must be nonnegative; discovery concurrency 1-32; catalog max bytes 1-1073741824")
+		}
+		if (o.invocationID != "" || o.approvalCredential != "") && (o.catalogURL == "" || c.Name() != "call") {
+			return capability.InvalidArgument("invocation-id and approval-credential require a remote catalog call")
+		}
+		if o.invocationID != "" && !catalog.ValidInvocationID(o.invocationID) {
+			return capability.InvalidArgument("invocation-id must be inv_ followed by32 lowercase hex digits")
 		}
 		return preflightOutput(c.Context(), o)
 	}
@@ -193,6 +207,8 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 	}}
 	describe.Flags().BoolVar(&describeRefresh, "refresh", false, "Bypass catalog cache; reload an OpenAPI spec")
 	call := &cobra.Command{Use: "call <provider.operation> [key=value ...]", Short: "Invoke once with simple key=value or JSON arguments", Example: "  skill-cli call demo.add a=2 b=3\n  skill-cli call docs.search query=login limit=2\n  skill-cli call demo.number_string --string value=1234\n  skill-cli call docs.search --args @args.json", Args: cobra.MinimumNArgs(1)}
+	call.Flags().StringVar(&o.invocationID, "invocation-id", "", "Remote catalog invocation ID (inv_ plus32 hex); reuse only for an identical explicit retry")
+	call.Flags().StringVar(&o.approvalCredential, "approval-credential", "", "OS keyring alias for an externally issued gateway approval token")
 	var argText string
 	var callStrings []string
 	var dryRun bool
@@ -422,17 +438,21 @@ func remote(ctx context.Context, o *options, r capability.Request) (any, error) 
 	if err = decoder.Decode(&e); err != nil || decoder.Decode(new(any)) != io.EOF {
 		return nil, errors.New("gateway returned invalid JSON")
 	}
+	var data any = e.Data
+	if e.Meta != nil {
+		data = capability.WithMetadata{Data: e.Data, Meta: e.Meta}
+	}
 	if !e.OK {
 		code := e.Code
 		if code == "" {
 			code = "UPSTREAM_ERROR"
 		}
-		return e.Data, capability.NewFault(code, fmt.Sprintf("gateway: %s", e.Error), e.Hint, nil)
+		return data, capability.NewFault(code, fmt.Sprintf("gateway: %s", e.Error), e.Hint, nil)
 	}
 	if resp.StatusCode != 200 {
 		return nil, fmt.Errorf("gateway HTTP %d", resp.StatusCode)
 	}
-	return e.Data, nil
+	return data, nil
 }
 func serveGateway(ctx context.Context, o *options, listen string, logs io.Writer) error {
 	host, _, err := net.SplitHostPort(listen)
