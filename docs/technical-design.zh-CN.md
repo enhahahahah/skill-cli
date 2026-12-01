@@ -227,6 +227,16 @@ skill-cli call github.get_me
 
 auth login、auth set、auth status 等管理命令可直接使用凭据/OAuth 模块，不必经过业务调用 Runtime。直接运行 CLI 时，Runtime 随命令结束而关闭；serve 模式将同一个 Runtime 保留在可信宿主上，以复用连接与会话。
 
+### 本机会话恢复与 Runtime 重载
+
+MCP 会话由带引用计数的 managedProvider 管理。目录读取遇到 SDK 的 ErrConnectionClosed、ErrSessionMissing 等类型化传输错误时，只退休当前匹配的 Provider 实例，清空该代目录，再单次重建与重读；总时限不延长。初次连接失败不由 Runtime 重试。SDK 的一次 Connect 内可能包含协议协商及旧版 initialize 回退，这不属于业务调用重放。认证、限流、业务错误和取消不触发重连。业务 Invoke 断连只退休实例并返回 CONNECTION_LOST，绝不自动再次发送 tools/call。
+
+退休实例停止接收新任务；已经持有租约的调用继续完成，最后一个租约释放后才关闭会话。迟到的旧错误不能删除新实例。describe/plan 将 MCP 目录与会话代号绑定；期间发生切换则返回 CONTRACT_CHANGED，不把旧 schema 与新会话组合执行。Runtime.Close 取消其派生的请求上下文，避免嵌入调用方使用无限期 context 时阻塞关闭。
+
+本机执行网关可用独立管理令牌启用 POST /v1/admin/reload，客户端命令为 skill-cli --gateway URL gateway reload。该接口不属于远端插件目录的三个 API。Host、Origin、方法、管理令牌和仅含空对象的请求体全部通过检查后，才读取启动时固定的配置来源；不接受来源覆盖。业务令牌无权重载，管理令牌不得与业务令牌相同。远端配置继续执行原有不可启动本机程序或定义宿主凭据的规则。
+
+重载按序构造候选 Runtime 并原子替换指针。每个入站请求持有一代 Runtime 租约，新请求取得新代，旧代在其请求全部结束后关闭。旧会话、凭据解析器和目录缓存不迁入新代。配置解析失败保持当前代；成功只表示配置已验证，连接仍惰性建立。正常重载不取消旧请求；网关关闭先执行有期限的 HTTP drain，再取消各代 Runtime。代理、监听参数和管理/业务令牌不热更新，SIGHUP 与自动文件监听不在本实现范围。
+
 ## 4. 第一阶段只提供三个接口
 
 | 方法与路径 | 用途 |
