@@ -29,7 +29,19 @@ const releaseRepo = "wolvever/skill-cli"
 var releaseTag = regexp.MustCompile(`^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
 
 func versionInfo() map[string]string {
-	return map[string]string{"version": effectiveVersion(), "os": runtime.GOOS, "arch": runtime.GOARCH, "repository": releaseRepo}
+	info := map[string]string{"version": effectiveVersion(), "os": runtime.GOOS, "arch": runtime.GOARCH, "repository": releaseRepo}
+	method := "unknown"
+	if target, err := os.Executable(); err == nil {
+		if resolved, err := filepath.EvalSymlinks(target); err == nil {
+			version, sum := buildModuleIdentity()
+			method = detectInstallMethod(resolved, version, sum, buildDistribution)
+		}
+	}
+	info["installation_method"] = method
+	if buildDistribution != "" {
+		info["distribution"] = buildDistribution
+	}
+	return info
 }
 
 type release struct {
@@ -77,7 +89,8 @@ func newUpdater() (*updater, error) {
 		}
 		return releaseURL(r.URL.String())
 	}}
-	return &updater{client: h, api: "https://api.github.com/repos/" + releaseRepo + "/releases", validateURL: releaseURL, target: target, goos: runtime.GOOS, arch: runtime.GOARCH, current: effectiveVersion(), method: detectInstallMethod(target, buildModuleVersion()), validateBinary: validateReleaseBinary, probe: probeReleaseBinary}, nil
+	moduleVersion, moduleSum := buildModuleIdentity()
+	return &updater{client: h, api: "https://api.github.com/repos/" + releaseRepo + "/releases", validateURL: releaseURL, target: target, goos: runtime.GOOS, arch: runtime.GOARCH, current: effectiveVersion(), method: detectInstallMethod(target, moduleVersion, moduleSum, buildDistribution), validateBinary: validateReleaseBinary, probe: probeReleaseBinary}, nil
 }
 func (u *updater) get(ctx context.Context, raw string, limit int64) ([]byte, error) {
 	if e := u.validateURL(raw); e != nil {

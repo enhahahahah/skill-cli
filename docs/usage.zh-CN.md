@@ -6,7 +6,9 @@ skill-cli 为智能体与脚本提供统一工具入口：通过配置加载 MCP
 
 ## 1. 安装与版本
 
-构建需要 Git 和 Go 1.25+。生成的程序不需要 Go 运行时；stdio 提供方可能需要自己的 Node/Python 环境。
+可以从 [GitHub Releases](https://github.com/wolvever/skill-cli/releases) 下载匹配系统和架构的程序与 checksums.txt，核对 SHA-256 后安装。完整下载、校验与用户目录安装命令见[二进制安装与升级](install.zh-CN.md)，包含 Bash 和 PowerShell；独立发行包不需要 Go。
+
+以下是源码构建方式，需要 Git 和 Go 1.25+。生成的程序不需要 Go 运行时；stdio 提供方可能需要自己的 Node/Python 环境。
 
 ### Bash
 
@@ -28,7 +30,7 @@ $env:PATH = "$(Join-Path $PWD 'bin');$env:PATH"
 skill-cli version
 ```
 
-已有仓库直接构建，不必重复克隆。PATH 设置仅影响当前终端。`version` 返回 JSON 版本、平台和架构；`--version` 返回纯文本。
+已有仓库直接构建，不必重复克隆。PATH 设置仅影响当前终端。`version` 返回 JSON 版本、平台、架构与 installation_method；官方独立包和普通源码构建为 standalone，版本化 go install 为 go。`--version` 返回纯文本。
 
 ## 2. 快速开始
 

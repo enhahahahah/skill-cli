@@ -4,7 +4,8 @@
 <p>skill-cli 为智能体与脚本提供统一工具入口：通过配置加载 MCP、OpenAPI 和 HTTP 服务，按需搜索、检查、调用。插件目录独立发布，通用 skill 保持稳定，CLI 通过配置同步和自身升级取得更新。</p>
 <p>本文按安装、配置、搜索、调用、认证、升级组织，包含 Bash 与 PowerShell 示例。快速开始使用本地演示服务；<code>example.com</code> 地址表示需要替换的部署模板。</p>
 <details class="toc" open><summary>本页目录</summary><nav aria-label="本页目录"><a href="#1">1. 安装与版本</a><a href="#2">2. 快速开始</a><a href="#3">3. 设置配置</a><a href="#4">4. 搜索与检查</a><a href="#5">5. 调用方式</a><a href="#6-oauth">6. 凭据与 OAuth</a><a href="#7">7. 参数验证与契约检查</a><a href="#8">8. 代理设置</a><a href="#9">9. 常驻网关与缓存</a><a href="#10">10. 自身升级</a><a href="#11">11. 输出与故障排查</a><a href="#12">12. 插件发布架构与安全边界</a><a href="#13-skill-cli">13. skill-cli 内部设计</a><a href="#14">14. 支持范围</a></nav></details></section><section id="section-1"><h2 id="1">1. 安装与版本</h2>
-<p>构建需要 Git 和 Go 1.25+。生成的程序不需要 Go 运行时；stdio 提供方可能需要自己的 Node/Python 环境。</p>
+<p>可以从 <a href="https://github.com/wolvever/skill-cli/releases">GitHub Releases</a> 下载匹配系统和架构的程序与 checksums.txt，核对 SHA-256 后安装。完整下载、校验与用户目录安装命令见<a href="https://github.com/wolvever/skill-cli/blob/main/docs/install.zh-CN.md">二进制安装与升级</a>，包含 Bash 和 PowerShell；独立发行包不需要 Go。</p>
+<p>以下是源码构建方式，需要 Git 和 Go 1.25+。生成的程序不需要 Go 运行时；stdio 提供方可能需要自己的 Node/Python 环境。</p>
 <h3 id="bash">Bash</h3>
 <pre><code class="language-bash">git clone https://github.com/wolvever/skill-cli.git
 cd skill-cli
@@ -19,7 +20,7 @@ go build -o bin/skill-cli.exe ./cmd/skill-cli
 $env:PATH = &quot;$(Join-Path $PWD 'bin');$env:PATH&quot;
 skill-cli version
 </code></pre>
-<p>已有仓库直接构建，不必重复克隆。PATH 设置仅影响当前终端。<code>version</code> 返回 JSON 版本、平台和架构；<code>--version</code> 返回纯文本。</p>
+<p>已有仓库直接构建，不必重复克隆。PATH 设置仅影响当前终端。<code>version</code> 返回 JSON 版本、平台、架构与 installation_method；官方独立包和普通源码构建为 standalone，版本化 go install 为 go。<code>--version</code> 返回纯文本。</p>
 </section><section id="section-2"><h2 id="2">2. 快速开始</h2>
 <p>终端 A 启动本地服务，Bash 与 PowerShell 命令相同：</p>
 <pre><code class="language-bash">go run ./examples/demo-server --listen 127.0.0.1:8080
