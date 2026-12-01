@@ -55,6 +55,14 @@ func (r *Runtime) contractHash(name string, cap Capability) (string, error) {
 	return "sha256:" + hex.EncodeToString(sum[:]), nil
 }
 func (r *Runtime) inspectOperation(ctx context.Context, name, op string, refresh bool) (Provider, Capability, error) {
+	var session Provider
+	if r.config.Providers[name].Type == "mcp" {
+		var err error
+		session, err = r.provider(ctx, name)
+		if err != nil {
+			return nil, Capability{}, err
+		}
+	}
 	caps, err := r.catalog(ctx, name, refresh)
 	if err != nil {
 		return nil, Capability{}, err
@@ -63,7 +71,15 @@ func (r *Runtime) inspectOperation(ctx context.Context, name, op string, refresh
 	if err != nil {
 		return nil, Capability{}, err
 	}
-	if describe, ok := p.(interface {
+	if session != nil && session != p {
+		return nil, Capability{}, NewFault("CONTRACT_CHANGED", "MCP session changed during inspection", "Inspect or plan again before invoking. No business operation was sent.", nil)
+	}
+	underlying, release, err := providerLease(p)
+	if err != nil {
+		return nil, Capability{}, err
+	}
+	defer release()
+	if describe, ok := underlying.(interface {
 		Describe(context.Context, string) (Capability, error)
 	}); ok {
 		cap, err := describe.Describe(ctx, op)
@@ -79,10 +95,15 @@ func (r *Runtime) inspectOperation(ctx context.Context, name, op string, refresh
 	return nil, Capability{}, NewFault("NOT_FOUND", "unknown operation", "List the provider and use an exact operation ID.", nil)
 }
 func validateContract(ctx context.Context, p Provider, op string, cap Capability, args map[string]any) error {
-	if _, ok := p.(*mcpProvider); ok {
+	underlying, release, err := providerLease(p)
+	if err != nil {
+		return err
+	}
+	defer release()
+	if _, ok := underlying.(*mcpProvider); ok {
 		return validateMCPSchema(cap.InputSchema, args)
 	}
-	if validator, ok := p.(interface {
+	if validator, ok := underlying.(interface {
 		Validate(context.Context, string, map[string]any) error
 	}); ok {
 		return validator.Validate(ctx, op, args)
