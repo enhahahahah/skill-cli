@@ -6,9 +6,13 @@ import (
 	"strings"
 )
 
+// buildDistribution is set to "standalone" only by the official release build.
+// It is provenance metadata, not a security boundary or a version override.
+var buildDistribution string
+
 // Installation ownership determines whether replacing this executable is safe.
 // Never silently modify a package manager's inventory or invoke an installer.
-func detectInstallMethod(target, moduleVersion string) string {
+func detectInstallMethod(target, moduleVersion, moduleSum, distribution string) string {
 	p := strings.ToLower(filepath.ToSlash(target))
 	p = strings.ReplaceAll(p, "\\", "/")
 	for _, entry := range []struct{ marker, method string }{
@@ -20,19 +24,28 @@ func detectInstallMethod(target, moduleVersion string) string {
 			return entry.method
 		}
 	}
-	if moduleVersion != "" && moduleVersion != "(devel)" {
+	if distribution == "standalone" {
+		return "standalone"
+	}
+	if distribution != "" {
+		return "unknown"
+	}
+	// Go 1.24+ source builds may carry an automatic VCS version, but have
+	// no module checksum. Version alone does not establish go-install ownership.
+	if moduleVersion != "" && moduleVersion != "(devel)" && moduleSum != "" {
 		return "go"
 	}
 	return "standalone"
 }
 
-func buildModuleVersion() string {
+func buildModuleIdentity() (string, string) {
 	info, ok := debug.ReadBuildInfo()
 	if ok && info.Main.Path == "github.com/wolvever/skill-cli" {
-		return info.Main.Version
+		return info.Main.Version, info.Main.Sum
 	}
-	return ""
+	return "", ""
 }
+func buildModuleVersion() string { version, _ := buildModuleIdentity(); return version }
 
 func effectiveVersion() string {
 	if Version == "0.1.0-dev" {
