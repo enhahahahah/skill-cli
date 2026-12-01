@@ -421,7 +421,7 @@ Swagger 2.0 使用同一导入命令，不需要更换 provider 类型。先启�
 ```bash
 skill-cli import swagger -type=openapi --spec examples/swagger2.yaml --url http://127.0.0.1:8080 --out swagger-config.json
 skill-cli --config swagger-config.json describe swagger.getPet
-skill-cli --config swagger-config.json call swagger.getPet id=42
+skill-cli --config swagger-config.json call swagger.getPet --string id=42
 ```
 
 转换使用已有 kin-openapi 的 openapi2/openapi2conv，不额外安装工具。Swagger 的 definitions、全局参数内部引用和 JSON body 统一转换后再校验。query 数组的 collectionFormat 支持 csv（未填写也按 csv）、multi、ssv、pipes；非 query 数组仅支持 csv。Swagger formData 不做隐式转换，请使用 OpenAPI 的 multipart 定义。外部引用仍被拒绝；securityDefinitions 只描述鉴权要求，不自动读凭据、登录或发送密钥。`--url` 明确指定服务地址时，调用继续绑定到这个地址。
