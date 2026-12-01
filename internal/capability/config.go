@@ -45,6 +45,7 @@ type ProviderConfig struct {
 	OAuth             *oauthclient.Config `json:"oauth,omitempty"`
 	OAuthProfile      string              `json:"-"`
 	CatalogSource     string              `json:"catalog_source,omitempty"`
+	sourceAccess      *hostutil.SourceAccess
 	oauthManager      *oauthclient.Manager
 	resolver          *credentials.Resolver
 	onToolsChanged    func()
@@ -64,6 +65,12 @@ func LoadConfigContext(ctx context.Context, path string) (c Config, err error) {
 	}()
 	var b []byte
 	remote := isHTTP(path)
+	privateSource := remote && hostutil.HasSourceBinding(ctx, path)
+	defer func() {
+		if err != nil && privateSource {
+			err = NewFault("CONFIG_ERROR", "private configuration download or validation failed", "Check the source binding and configuration; private response details are omitted.", nil)
+		}
+	}()
 	if remote {
 		ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 		defer cancel()
@@ -103,12 +110,13 @@ func LoadConfigContext(ctx context.Context, path string) (c Config, err error) {
 		}
 	}
 	for name, p := range c.Providers {
+		p.sourceAccess = hostutil.SourceAccessFromContext(ctx)
 		if remote {
 			p.CatalogSource = path
 		}
 		if p.CatalogSource != "" {
-			if p.OAuth != nil && p.OAuth.ClientSecretCredential != "" {
-				return c, fmt.Errorf("catalog providers cannot bind local OAuth client secrets")
+			if p.OAuth != nil && (p.OAuth.ClientSecretCredential != "" || p.OAuth.Network != nil) {
+				return c, fmt.Errorf("catalog providers cannot bind local OAuth client secrets or network policy")
 			}
 			if e := hostutil.RemoteURL(p.CatalogSource); e != nil {
 				return c, e
@@ -150,6 +158,9 @@ func LoadConfigContext(ctx context.Context, path string) (c Config, err error) {
 			return c, fmt.Errorf("invalid provider name %q", name)
 		}
 		if p.OAuth != nil {
+			if p.OAuth.Network != nil && p.OAuth.Network.CAFile != "" && !filepath.IsAbs(p.OAuth.Network.CAFile) {
+				p.OAuth.Network.CAFile = filepath.Join(filepath.Dir(path), p.OAuth.Network.CAFile)
+			}
 			absolute, e := filepath.Abs(path)
 			if remote {
 				absolute = path

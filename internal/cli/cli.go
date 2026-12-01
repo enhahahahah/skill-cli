@@ -24,6 +24,7 @@ import (
 var Version = "0.1.0-dev"
 
 type options struct {
+	sourceAccess                                 *hostutil.SourceAccess
 	config, gateway, tokenEnv                    string
 	adminTokenEnv                                string
 	catalogURL, catalogCredential, catalogCursor string
@@ -87,6 +88,12 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 		if err != nil && c.Name() != "version" && c.Name() != "upgrade" {
 			return capability.NewFault("CONFIG_ERROR", "cannot read client settings", "Check the settings.json in SKILL_CLI_HOME or the OS user config directory.", nil)
 		}
+		access, sourceErr := hostutil.NewSourceAccess(s.SourceAuth, o.credentialStore)
+		if sourceErr != nil {
+			return capability.InvalidArgument(sourceErr.Error())
+		}
+		o.sourceAccess = access
+		c.SetContext(hostutil.WithSourceAccess(c.Context(), access))
 		if !c.Flags().Changed("config") && s.ConfigSource != "" {
 			o.config = s.ConfigSource
 		}

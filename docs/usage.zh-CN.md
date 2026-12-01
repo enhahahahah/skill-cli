@@ -821,6 +821,71 @@ skill-cli --config registered-oauth.json auth logout service --revoke
 普通 `auth logout` 只删除本地会话。`--revoke` 先向匹配 issuer 的撤销端点请求撤销 refresh/access token，再删除本地会话；服务端失败时保留本地会话并返回错误，不宣称已撤销。如果第一枚令牌已撤销、第二枚失败，服务端可能已发生部分撤销，可显式重试或在服务账号页面处理；保留本地数据不保证令牌仍有效。撤销成功表示服务接受请求，不等于撤销所有其他客户端/账号授权。
 
 
+### 私有配置和规范下载
+
+原始 config/OpenAPI spec 的下载认证，与提供方调用认证、远端三接口目录的 `--catalog-credential` 分开设置。先在可信终端提供 CONFIG_TOKEN，再把它保存到系统凭据库：
+
+```bash
+skill-cli auth set plugin-config --from-env CONFIG_TOKEN
+skill-cli config source-auth set https://plugins.example.com --keyring plugin-config
+skill-cli config use https://plugins.example.com/config.json
+skill-cli list
+skill-cli config source-auth list
+```
+
+这些命令同时适用于 Bash 和 PowerShell；环境变量应由可信环境预先提供，不要把令牌直接写进命令。默认使用 `Authorization: Bearer <凭据>`。也可以只引用环境变量，或使用原样值的自定义请求头：
+
+```bash
+skill-cli config source-auth set https://specs.example.com --env SPEC_API_KEY --header X-Api-Key
+skill-cli import api -type=openapi --spec https://specs.example.com/openapi.json --url https://api.example.com --out plugins.json
+skill-cli config source-auth delete https://specs.example.com
+```
+
+settings.json 只保存 origin、Header 名称和 keyring/env 引用，不保存解析后的密钥。set 会替换该 origin 的绑定；删除绑定不删除凭据库条目。匹配包含协议、主机和端口，默认 443 规范化；不是域名后缀匹配，不接受 URL 中的用户信息、查询或片段。生产来源要求 HTTPS；HTTP 回环 IP 仅用于本地测试。每次 GET 重新读取凭据；不跟随重定向，不继承 provider 的 headers。绑定了私有来源的配置/spec 不进入匿名工具目录缓存；已解析的 spec 仍需 refresh 或重载才重新获取。配置/spec 下载沿用系统 TLS 信任与普通代理设置；下文 oauth.network 仅作用于 OAuth。若配置源本身使用私有 CA，需先按组织要求将它加入操作系统信任。
+
+来自远端配置 A 的相对或同源 spec 可使用 A 的绑定。若 A 指向另一源 B，CLI 可以在既有目录网络限制下匿名获取 B，但不会读取或发送 B 的本地凭据，即便本机另有 B 的绑定。可信本地配置或用户显式 import 的 B URL 才可使用该绑定。config sync 保留 catalog_source，因此落盘不会把远端配置变成本地信任配置。私有来源的下载/解析错误不输出响应详情；源文件本身及成功返回的业务元数据仍由服务方负责内容安全。
+
+### 私网 OAuth、企业代理和本地 CA
+
+OAuth 默认继续直连并检查 DNS/IP，不自动继承 `proxy set` 或 HTTP_PROXY。仅可信本地 provider 配置可增加 `oauth.network`；远端配置和带 catalog_source 的快照不能声明网络例外或要求读取 CA 文件。以下是需要按企业部署替换的配置模板：
+
+```json
+{
+  "providers": {
+    "work": {
+      "type": "mcp",
+      "transport": "http",
+      "url": "https://mcp.corp.example/mcp",
+      "oauth": {
+        "client_id": "registered-native-client",
+        "redirect_url": "http://127.0.0.1:7333/oauth/callback",
+        "issuer": "https://login.corp.example",
+        "network": {
+          "allowed_origins": ["https://mcp.corp.example", "https://login.corp.example"],
+          "allowed_cidrs": ["10.20.0.0/16"],
+          "ca_file": "./company-ca.pem",
+          "proxy": "http://proxy.corp.example:3128"
+        }
+      }
+    }
+  }
+}
+```
+
+```bash
+skill-cli --config enterprise.json auth discover work
+skill-cli --config enterprise.json auth login work --browser
+skill-cli --config enterprise.json auth status work --oauth
+```
+
+allowed_origins 是 HTTPS origin 的精确白名单，包含端口；必须包含 MCP 资源、issuer 及实际使用的授权/令牌/注册/设备/撤销/验证页面来源。私网和回环 IP 还需要显式 CIDR 许可，CIDR 同时约束直接连接与代理地址。云元数据、链路本地、未指定、多播等地址不能通过 CIDR 放行。ca_file 相对本地配置文件解析，只读取最多 1 MiB 的普通 PEM 文件，加入系统信任根；不会关闭 TLS 证书或主机名验证。
+
+默认代理模式先在客户端解析并核验目标 IP，再向 HTTP(S) 代理 CONNECT 到这个已核验 IP。内层 TLS SNI 和 HTTP Host 保持原主机名；HTTPS 代理的外层证书也会验证。代理 URL 不接受用户名/密码；代理认证、mTLS 和供应商私有授权扩展未实现。
+
+只有企业 DNS 必须由代理解析时，才显式设置 `"proxy_dns": true`。此时仍要求精确 origin 白名单，拒绝元数据/链路本地 IP 字面量及已知元数据主机，但**CLI 无法核验代理背后实际解析的地址**。代理管理员必须通过 ACL 拒绝元数据等地址；不能把此模式描述为客户端 DNS/IP 绑定。浏览器使用自己的网络/CA 设置，CLI 不会替浏览器配置代理。
+
+网络策略参与 OAuth 会话身份，改变策略后按新配置重新登录。PKCE、issuer/resource 绑定、设备码期限、刷新和撤销检查保持不变；普通调用不发起登录、不自动重放。该能力支持标准 OAuth 的网络部署需求，不代表完整企业授权协议支持。
+
 ## 7. 参数验证与契约检查
 
 ```bash
@@ -1107,6 +1172,6 @@ stdio 子进程 stderr 对 CLI 显式注入环境的值做跨写入边界脱敏�
 
 支持 MCP stdio/HTTP/旧版 SSE 的工具调用、OpenAPI 3.0.x/3.1.x 与 Swagger 2.0 JSON/YAML、内部引用、JSON body，以及直接 HTTP。OpenAPI 支持 query form 数组/平面对象、query deepObject 平面对象、query spaceDelimited/pipeDelimited 标量数组、path/header simple 数组/平面对象和有大小限制的 multipart 内联文本字段。Swagger formData、tsv/未知 collectionFormat、OpenAPI 3.2+、外部引用、cookie 参数、二进制文件上传和复杂 URL 序列化暂不支持，详细限制见 OpenAPI 与 HTTP 章节。
 
-GraphQL、gRPC、通用 JSON-RPC、SDK 生成及 MCP 资源/提示词/任务/订阅命令未暴露。OAuth 支持显式设备授权、预注册客户端密钥和令牌撤销；企业扩展、代理/私网授权服务器仍不支持。搜索、schema 校验和契约摘要都不能证明业务意图或权限。
+GraphQL、gRPC、通用 JSON-RPC、SDK 生成及 MCP 资源/提示词/任务/订阅命令未暴露。OAuth 支持显式设备授权、预注册客户端密钥和令牌撤销；代理/私网服务器可通过可信本地 network 策略显式配置；代理认证、mTLS 与供应商私有授权扩展未实现。搜索、schema 校验和契约摘要都不能证明业务意图或权限。
 
 更多：[HTML 手册](expert-guide.html)、[技术设计与交互图 HTML](architecture.html)、[技术设计 Markdown](technical-design.zh-CN.md)、[OAuth](oauth.md)、[凭据](credentials.md)、[公共服务](public-mcp-walkthrough.md)、[历史实验](../benchmarks/DISCOVERY-RESULTS.md)。

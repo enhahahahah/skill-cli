@@ -27,6 +27,7 @@ func absoluteSource(s string) (string, error) {
 }
 func configCommand(o *options) *cobra.Command {
 	root := &cobra.Command{Use: "config", Short: "Manage settings, configuration sources and provider imports"}
+	root.AddCommand(sourceAuthCommand(o))
 	root.AddCommand(&cobra.Command{Use: "get <property>", Aliases: []string{"get-value"}, Short: "Read one saved client setting", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, a []string) error {
 		s, e := readSettings()
 		if e != nil {
@@ -92,7 +93,7 @@ func configCommand(o *options) *cobra.Command {
 		if len(a) > 0 {
 			source = a[0]
 		}
-		cfg, e := capability.LoadConfig(source)
+		cfg, e := capability.LoadConfigContext(c.Context(), source)
 		return printResult(c, o, map[string]any{"valid": e == nil, "providers": len(cfg.Providers)}, e)
 	}})
 	root.AddCommand(&cobra.Command{Use: "use <source>", Short: "Validate and save the default local/HTTPS configuration source", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, a []string) error {
@@ -100,7 +101,7 @@ func configCommand(o *options) *cobra.Command {
 		if e != nil {
 			return e
 		}
-		if _, e = capability.LoadConfig(source); e != nil {
+		if _, e = capability.LoadConfigContext(c.Context(), source); e != nil {
 			return printResult(c, o, nil, e)
 		}
 		e = editSettings(func(s *settings) error {
@@ -116,7 +117,7 @@ func configCommand(o *options) *cobra.Command {
 		if out == "" {
 			return capability.InvalidArgument("config sync requires --out FILE")
 		}
-		cfg, e := capability.LoadConfig(a[0])
+		cfg, e := capability.LoadConfigContext(c.Context(), a[0])
 		if e != nil {
 			return printResult(c, o, nil, e)
 		}
@@ -289,8 +290,11 @@ func importCommand(o *options, openapi bool) *cobra.Command {
 		if ce != nil {
 			return ce
 		}
-		validated, e := capability.LoadConfig(tmp)
+		validated, e := capability.LoadConfigContext(c.Context(), tmp)
 		if e != nil {
+			if openapi && hostutil.HasSourceBinding(c.Context(), source) {
+				e = capability.InvalidArgument("private specification validation failed; response details are omitted")
+			}
 			return printResult(c, o, nil, e)
 		}
 		vp := validated.Providers[a[0]]
@@ -302,6 +306,9 @@ func importCommand(o *options, openapi bool) *cobra.Command {
 		defer cancel()
 		ops, e := runtime.Execute(ctx, capability.Request{Action: "list", Target: a[0]})
 		if e != nil {
+			if openapi && hostutil.HasSourceBinding(c.Context(), source) {
+				e = capability.InvalidArgument("private specification validation failed; response details are omitted")
+			}
 			return printResult(c, o, nil, e)
 		}
 		if openapi {

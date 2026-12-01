@@ -128,7 +128,10 @@ func (m *Manager) LoginDevice(ctx context.Context, show func(verificationURL, us
 	if e = m.checkStore(); e != nil {
 		return e
 	}
-	h := newHTTPClient(localResource(m.resource))
+	h, networkErr := m.httpClient()
+	if networkErr != nil {
+		return networkErr
+	}
 	defer h.CloseIdleConnections()
 	d, e := m.discover(ctx, h)
 	if e != nil {
@@ -165,7 +168,7 @@ func (m *Manager) LoginDevice(ctx context.Context, show func(verificationURL, us
 		return failed(nil, "invalid device authorization response")
 	}
 	expiresAt := time.Now().Add(time.Duration(raw.Expires) * time.Second)
-	if validateBrowserDestination(ctx, raw.URI, localResource(m.resource)) != nil {
+	if m.browserDestination(ctx, raw.URI) != nil {
 		return failed(ctx.Err(), "unsafe device verification destination")
 	}
 	if e = show(raw.URI, raw.UserCode); e != nil {
@@ -192,7 +195,10 @@ func (m *Manager) RevokeLogout(ctx context.Context) error {
 	if e != nil {
 		return e
 	}
-	h := newHTTPClient(localResource(m.resource))
+	h, networkErr := m.httpClient()
+	if networkErr != nil {
+		return networkErr
+	}
 	defer h.CloseIdleConnections()
 	d, e := m.discover(ctx, h)
 	if e != nil {

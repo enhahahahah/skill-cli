@@ -14,11 +14,12 @@ import (
 )
 
 type settings struct {
-	ConfigSource      string `json:"config_source,omitempty"`
-	CatalogSource     string `json:"catalog_source,omitempty"`
-	CatalogCredential string `json:"catalog_credential,omitempty"`
-	Proxy             string `json:"proxy,omitempty"`
-	NoProxy           string `json:"no_proxy,omitempty"`
+	SourceAuth        map[string]hostutil.SourceBinding `json:"source_auth,omitempty"`
+	ConfigSource      string                            `json:"config_source,omitempty"`
+	CatalogSource     string                            `json:"catalog_source,omitempty"`
+	CatalogCredential string                            `json:"catalog_credential,omitempty"`
+	Proxy             string                            `json:"proxy,omitempty"`
+	NoProxy           string                            `json:"no_proxy,omitempty"`
 }
 
 func settingsPath() (string, error) {

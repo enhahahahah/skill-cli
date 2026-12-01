@@ -14,14 +14,14 @@ import (
 )
 
 func oauthCommands(o *options) []*cobra.Command {
-	manager := func(name string) (*oauthclient.Manager, error) {
+	manager := func(ctx context.Context, name string) (*oauthclient.Manager, error) {
 		if o.catalogURL != "" {
 			return nil, capability.InvalidArgument("MCP OAuth commands require a native provider config; use explicit --config or catalog clear")
 		}
 		if o.gateway != "" {
 			return nil, capability.InvalidArgument("auth commands run on the trusted host; omit --gateway")
 		}
-		cfg, e := capability.LoadConfig(o.config)
+		cfg, e := capability.LoadConfigContext(ctx, o.config)
 		if e != nil {
 			return nil, e
 		}
@@ -32,7 +32,7 @@ func oauthCommands(o *options) []*cobra.Command {
 		return capability.OAuthManager(name, p, o.credentialStore)
 	}
 	discover := &cobra.Command{Use: "discover <provider>", Short: "Inspect OAuth metadata without registering or logging in", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, a []string) error {
-		m, e := manager(a[0])
+		m, e := manager(c.Context(), a[0])
 		if e != nil {
 			return printResult(c, o, nil, e)
 		}
@@ -47,7 +47,7 @@ func oauthCommands(o *options) []*cobra.Command {
 		if loginTimeout <= 0 {
 			return capability.InvalidArgument("login-timeout must be positive")
 		}
-		m, e := manager(a[0])
+		m, e := manager(c.Context(), a[0])
 		if e != nil {
 			return printResult(c, o, nil, e)
 		}
@@ -67,7 +67,7 @@ func oauthCommands(o *options) []*cobra.Command {
 			s, e := m.Status(ctx)
 			return printResult(c, o, map[string]any{"provider": a[0], "oauth": s}, capability.CredentialFault(e))
 		}
-		cfg, e := capability.LoadConfig(o.config)
+		cfg, e := capability.LoadConfigContext(c.Context(), o.config)
 		if e != nil {
 			return e
 		}
@@ -96,7 +96,7 @@ func oauthCommands(o *options) []*cobra.Command {
 	login.Flags().DurationVar(&loginTimeout, "login-timeout", 5*time.Minute, "Deadline for explicit browser consent and local callback")
 	var revoke bool
 	logout := &cobra.Command{Use: "logout <provider>", Short: "Delete the OAuth session; optionally revoke remote tokens first", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, a []string) error {
-		m, e := manager(a[0])
+		m, e := manager(c.Context(), a[0])
 		if e != nil {
 			return printResult(c, o, nil, e)
 		}

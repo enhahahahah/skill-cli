@@ -57,6 +57,9 @@ var reservedNetworks = []netip.Prefix{
 }
 
 func allowedIP(ip net.IP, local bool) bool {
+	if hardDeniedIP(ip) {
+		return false
+	}
 	if local && ip.IsLoopback() {
 		return true
 	}
@@ -124,4 +127,10 @@ func (b *limitedBody) Read(p []byte) (int, error) {
 	n, e := b.ReadCloser.Read(p)
 	b.remaining -= int64(n)
 	return n, e
+}
+
+func (t *boundedTransport) CloseIdleConnections() {
+	if c, ok := t.next.(interface{ CloseIdleConnections() }); ok {
+		c.CloseIdleConnections()
+	}
 }

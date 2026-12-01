@@ -28,6 +28,9 @@ func validateAuthBindings(c ProviderConfig, defs map[string]credentials.Definiti
 		return NewFault("CONFIG_ERROR", message, "Correct credential references and destination bindings in the provider config.", nil)
 	}
 	if c.OAuth != nil {
+		if c.CatalogSource != "" && (c.OAuth.Network != nil || c.OAuth.ClientSecretCredential != "") {
+			return bad("catalog providers cannot select host OAuth secrets or network policy")
+		}
 		if c.Type != "mcp" || (c.Transport != "http" && c.Transport != "sse") {
 			return bad("OAuth requires a remote HTTP/SSE MCP provider")
 		}

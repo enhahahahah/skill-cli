@@ -524,7 +524,7 @@ Windows 保留旧路径备份，使用改名与恢复步骤；Unix 备份旧内�
 
 预注册客户端配置由本地 oauth.client_id、client_secret_credential 和 token_endpoint_auth_method 组成，支持 basic/post。引用仅允许可信本地配置，远端配置或 catalog_source 不能要求读取本地 keyring。密钥经现有 OS Store 读取；授权码交换、刷新和撤销才使用，普通元数据发现不发送。预注册密钥不复制到分块 OAuth 会话，刷新/撤销重新读取以支持轮换。DCR 仍保留原有公开客户端与服务端下发密钥行为。
 
-显式 auth login --device 使用 RFC8628：读取受保护资源与 issuer 元数据，取得公布的设备端点，向用户展示验证网址/用户码，按 interval 轮询；authorization_pending 继续等待，slow_down 加 5 秒，拒绝、到期、取消或未知错误结束。使用现有 golang.org/x/oauth2 DeviceAccessToken；请求保持有界、直连 DNS 检查、不跟随重定向。设备响应限制有效期 1–86,400 秒、间隔 0–3,600 秒、设备码 8 KiB、用户码 256 字节且拒绝控制字符。默认间隔 5 秒，登录总期限仍由 --login-timeout 限定。仅成功令牌入 OS 存储，设备码与用户码不持久化。要求预注册客户端，不为设备模式执行 DCR。
+显式 auth login --device 使用 RFC8628：读取受保护资源与 issuer 元数据，取得公布的设备端点，向用户展示验证网址/用户码，按 interval 轮询；authorization_pending 继续等待，slow_down 加 5 秒，拒绝、到期、取消或未知错误结束。使用现有 golang.org/x/oauth2 DeviceAccessToken；请求保持有界，默认直连 DNS 检查，可使用可信本地显式网络策略，不跟随重定向。设备响应限制有效期 1–86,400 秒、间隔 0–3,600 秒、设备码 8 KiB、用户码 256 字节且拒绝控制字符。默认间隔 5 秒，登录总期限仍由 --login-timeout 限定。仅成功令牌入 OS 存储，设备码与用户码不持久化。要求预注册客户端，不为设备模式执行 DCR。
 
 固定版本 MCP SDK 不暴露 device_authorization_endpoint 且要求 PKCE。客户端从同一有界响应捕获该扩展；仅当 issuer 严格一致且公布设备端点时，允许解码设备专用元数据，随后验证所有实际使用端点。浏览器 Login 仍单独要求 authorization_endpoint 与 S256，不能借设备元数据绕过 PKCE。所有连接沿用地址验证。设备模式不监听回调，但预注册配置仍要求 redirect_url。
 
@@ -538,3 +538,16 @@ OpenAPI 3.0/3.1 JSON/YAML 继续由 kin-openapi 解析。Swagger 2.0 先通过 o
 转换前将 Swagger query 数组省略的 collectionFormat 显式设为 csv，防止转换器默认 form/explode 改变原意；支持 csv/multi/ssv/pipes，拒绝 tsv/未知值，非 query 数组只支持 csv。Swagger formData 明确拒绝，可迁移到已有 OpenAPI multipart 内联文本接口。内部 definitions/parameters 引用保留并在转换器内解析，外部网络/文件引用不读取。
 
 query spaceDelimited/pipeDelimited 仅接受标量数组、explode=false。每个元素先独立 QueryEscape，再加入结构分隔符 %20 或 |；例如 pipe 元素 a|b 编码 a%7Cb，分隔符本身为 |，避免整串最后编码造成边界混淆。保持元素顺序和空数组 values=；嵌套值、对象/标量误用和跨参数 query 键冲突均在发送前失败。URL/header 其余序列化与认证头保护不变；dry-run 复用同一路径，零业务调用。该兼容范围不等于完整 Swagger/OpenAPI 符合性。
+
+
+## 私有来源认证与 OAuth 网络边界
+
+![私有来源和 OAuth 网络模块](assets/skill-cli-source-network.svg)
+
+SourceAccess 是单次 CLI/宿主上下文中的不可变 origin→Header/keyring/env 引用表；设置存在本地 settings.json，运行时 Store 指针和解析值不序列化。hostutil.Fetch/FetchSource 使用每请求凭据，不继承 Provider headers，不跟随重定向。加载器把访问上下文作为不导出的字段附在 Provider 配置中，供延迟 spec 下载使用；本机网关重载使用启动时捕获的同一上下文，不从远端请求选择本地身份。远端 A 配置只能把认证传递到 A 同源 spec，跨源 B 即使有本地绑定也匿名读取；catalog_source 保留这个边界。三接口目录本身继续使用独立 catalog 认证。私有解析错误采用无响应正文的错误信息。带私有来源绑定的配置/spec 不进入匿名目录缓存；已经解析的提供方规范仍通过显式 refresh 或重载更新。
+
+OAuth NetworkPolicy 存在可信本地 provider 的 oauth.network；remote/catalog_source 在任何 CA 读取前拒绝。策略被复制后参与会话键，包括 exact allowed_origins、allowed_cidrs、ca_file、proxy/proxy_dns；不支持关闭 TLS。所有实际 OAuth 请求及公布的端点都验证 origin，直接解析得到的每个 IP 都必须满足地址策略，随后只连接已检查地址。CIDR 仅为私网/回环提供例外，不放行元数据、链路本地、保留/转换地址。CA 只读有界普通本地 PEM 并扩展系统根。
+
+HTTP Transport 的 Proxy 保持 nil。自定义 DialContext 先连接并验证代理地址；HTTPS 代理先做外层 TLS，再发送有界 CONNECT 到已验证目标 IP:port。返回隧道给 Go Transport，由其对原 URL 主机做内层 TLS，保留原 SNI/Host。CONNECT 总期限服从原请求且最多十秒，响应头最多 32 KiB；不转发 provider/source 凭据给代理。proxy_dns=true 才 CONNECT 原目标主机名；此模式的隐藏 DNS/IP/元数据阻断明确由代理 ACL 承担，CLI 不宣称端到端 IP 绑定。已知元数据主机和危险 IP 字面量仍在客户端拒绝。浏览器的后续网络解析不在 CLI 控制内。
+
+现有 OAuth 发现、issuer/resource/PKCE、DCR、设备码轮询、刷新、撤销与无重放语义复用同一客户端，不新增供应商私有授权协议。配置和用例见使用手册的“私有配置和规范下载”“私网 OAuth、企业代理和本地 CA”。
