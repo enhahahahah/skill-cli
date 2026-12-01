@@ -1,0 +1,44 @@
+{
+  "verified_on": "2026-12-01",
+  "verification": "live account smoke check; no synthetic success responses",
+  "client": "skill-cli",
+  "mcp_package": "@larksuiteoapi/lark-mcp@0.5.1",
+  "identity": "application / tenant_access_token",
+  "secret_storage": "Windows Credential Manager via skill-cli keyring references",
+  "checks": [
+    {
+      "step": "exchange application credentials at the official Feishu token endpoint",
+      "http_status": 200,
+      "upstream_code": 0,
+      "token_received": true,
+      "expire_seconds": 7200
+    },
+    {
+      "step": "list the official stdio MCP tools through skill-cli",
+      "ok": true,
+      "tools": ["feishu_app.tenant_v2_tenant_query"]
+    },
+    {
+      "step": "describe the tenant query",
+      "ok": true,
+      "required_arguments": []
+    },
+    {
+      "step": "call the read-only tenant query after permission publication",
+      "ok": true,
+      "exit_code": 0,
+      "required_application_scope": "tenant:tenant:readonly",
+      "returned_tenant_field_names": ["avatar", "display_id", "name", "tenant_key", "tenant_tag"]
+    },
+    {
+      "step": "check that the application token is not interchangeable with remote MCP OAuth",
+      "endpoint": "https://mcp.feishu.cn/mcp",
+      "expected_rejection": "AUTH_FAILED",
+      "passed": true
+    }
+  ],
+  "business_mutations": 0,
+  "secret_values_recorded": false,
+  "tenant_values_recorded": false,
+  "temporary_remote_test_token_removed": true
+}

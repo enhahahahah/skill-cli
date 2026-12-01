@@ -10,3 +10,4 @@ __pycache__/
 /benchmarks/artifacts/*.log
 /benchmarks/artifacts/model-results*.json
 /.venv-bench/
+/.skill-cli-tools/

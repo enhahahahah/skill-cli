@@ -466,6 +466,200 @@ auth status 只报告本地来源就绪状态，不证明上游接受令牌。�
 
 需要接入已安装、已登录的秘密管理器时，参见[凭据管理参考](credentials.md)。
 
+### 个人账号示例：腾讯文档与 GitHub
+
+两个示例使用个人 Token 与系统凭据存储，不需要建立企业自建应用，也不执行浏览器 OAuth。服务端仍按账号权限与套餐决定可用操作。
+
+仓库提供可直接加载的 `examples/personal-mcp.json`：
+
+```json
+{
+  "schema_version": 1,
+  "providers": {
+    "tencent_docs": {
+      "type": "mcp",
+      "transport": "http",
+      "url": "https://docs.qq.com/openapi/mcp",
+      "description": "Tencent Docs: discover tools and read documents accessible to your personal account.",
+      "headers": {
+        "Authorization": "${keyring:tencent-docs}"
+      }
+    },
+    "github": {
+      "type": "mcp",
+      "transport": "http",
+      "url": "https://api.githubcopilot.com/mcp/",
+      "description": "GitHub: inspect the current user and tools accessible with your personal access token.",
+      "headers": {
+        "Authorization": "Bearer ${keyring:github}"
+      }
+    }
+  }
+}
+```
+
+**第一步：在可信终端保存个人 Token。** 腾讯文档先访问[个人 Token 页面](https://docs.qq.com/open/auth/mcp.html)登录并获取 Token；GitHub 在[个人访问令牌设置](https://github.com/settings/tokens)创建 PAT，按要访问的资源选择权限。只做查询时选所需的只读权限。不要把 Token 发给 agent 或写进仓库。
+
+Bash（输入时不显示内容）：
+
+```bash
+read -r -s -p "Tencent Docs Token: " TENCENT_DOCS_TOKEN
+echo
+export TENCENT_DOCS_TOKEN
+skill-cli auth set tencent-docs --from-env TENCENT_DOCS_TOKEN
+unset TENCENT_DOCS_TOKEN
+
+read -r -s -p "GitHub PAT: " GITHUB_TOKEN
+echo
+export GITHUB_TOKEN
+skill-cli auth set github --from-env GITHUB_TOKEN
+unset GITHUB_TOKEN
+```
+
+PowerShell（输入时不显示明文）：
+
+```powershell
+$secret = Read-Host 'Tencent Docs Token' -AsSecureString
+$env:TENCENT_DOCS_TOKEN = [System.Net.NetworkCredential]::new('', $secret).Password
+skill-cli auth set tencent-docs --from-env TENCENT_DOCS_TOKEN
+Remove-Item Env:\TENCENT_DOCS_TOKEN
+$secret.Dispose()
+
+$secret = Read-Host 'GitHub PAT' -AsSecureString
+$env:GITHUB_TOKEN = [System.Net.NetworkCredential]::new('', $secret).Password
+skill-cli auth set github --from-env GITHUB_TOKEN
+Remove-Item Env:\GITHUB_TOKEN
+$secret.Dispose()
+```
+
+可只配置正在体验的一个服务。已有同名条目时，确认要轮换再给 auth set 添加 `--replace`；写入失败时先处理错误，不继续调用。输入只用于这次保存，命令历史不包含 Token 本身。这个过程会短暂在终端进程环境中持有明文，因此应在可信终端操作。
+
+**第二步：体验腾讯文档。** 以下命令两种 shell 通用：
+
+```bash
+skill-cli --config examples/personal-mcp.json config validate
+skill-cli --config examples/personal-mcp.json auth status tencent-docs --check
+skill-cli --config examples/personal-mcp.json list tencent_docs --limit 10
+skill-cli --config examples/personal-mcp.json search "get_content" --provider tencent_docs --limit 3
+skill-cli --config examples/personal-mcp.json describe tencent_docs.get_content
+```
+
+根据 describe 返回的输入 schema，将有权访问的文档标识等参数保存为 `tencent-read.json`，再执行：
+
+```bash
+skill-cli --config examples/personal-mcp.json call tencent_docs.get_content --args @tencent-read.json
+```
+
+工具名和参数以实际 list/describe 为准；若服务更新后没有 get_content，从目录选择当前的读取工具。这里不预填不确定的文档 ID 或参数名。腾讯文档的 Authorization 使用 Token 原值，不自行添加 Bearer 前缀；服务可能返回 400006（Token 无效）或 400007（VIP 权限不足）。[腾讯文档团队接入指南](https://developer.cloud.tencent.cn/mcp/server/11803)。
+
+**第三步：体验 GitHub。** get_me 读取当前用户信息，不修改仓库：
+
+```bash
+skill-cli --config examples/personal-mcp.json auth status github --check
+skill-cli --config examples/personal-mcp.json list github --limit 10
+skill-cli --config examples/personal-mcp.json describe github.get_me
+skill-cli --config examples/personal-mcp.json call github.get_me
+```
+
+GitHub 的 Authorization 需要 Bearer 前缀。PAT 方式适用于支持远程 MCP 的客户端；GitHub 远程 OAuth 还要求客户端应用配置，不能仅添加空的 oauth 对象就假定能登录。[GitHub MCP 官方说明](https://github.com/github/github-mcp-server)、[客户端 OAuth 要求](https://github.com/github/github-mcp-server/blob/main/docs/host-integration.md)。
+
+两例的 auth status 只检查本地条目，list/call 才检验上游是否接受凭据。只对一个 provider 执行 list，不会连接另一个。体验结束按需删除本地副本：
+
+```bash
+skill-cli auth delete tencent-docs
+skill-cli auth delete github
+```
+
+### 飞书：App ID / App Secret 应用身份
+
+应用身份可通过飞书官方 OpenAPI MCP 调用已授权的 API。这里运行本地 stdio MCP，由官方 SDK 用 App ID/App Secret 换取 tenant_access_token；不需要用户浏览器登录。它与 `https://mcp.feishu.cn/mcp` 的用户 OAuth 是两条不同路径，不能把应用令牌直接当作该远程 MCP 的用户令牌。
+
+开始前，在[飞书开发者后台](https://open.feishu.cn/app)确认应用属于目标租户，并给本例开通应用身份权限 `tenant:tenant:readonly`。按控制台要求完成发布和审批，使权限生效。这个权限允许读取租户信息，不代表可以读取用户私人文档；文档等 API 还需要对应权限和资源授权。
+
+**安装官方 MCP。** 需要 Node.js 20+ 和 npm；以下命令在仓库根目录运行，两种 shell 相同。固定包版本便于复现，依赖放入已忽略的 .skill-cli-tools 目录：
+
+```bash
+npm install --prefix .skill-cli-tools --ignore-scripts --no-audit --no-fund @larksuiteoapi/lark-mcp@0.5.1
+```
+
+**保存应用凭据。** App ID 与 App Secret 只进入系统凭据库，不放进 MCP 命令参数或配置文件。以下用自己的应用值交互输入；不要复制其他示例的真实凭据。
+
+Bash：
+
+```bash
+read -r -p "Feishu App ID: " FEISHU_APP_ID
+export FEISHU_APP_ID
+skill-cli auth set feishu-demo-app-id --from-env FEISHU_APP_ID
+unset FEISHU_APP_ID
+
+read -r -s -p "Feishu App Secret: " FEISHU_APP_SECRET
+echo
+export FEISHU_APP_SECRET
+skill-cli auth set feishu-demo-app-secret --from-env FEISHU_APP_SECRET
+unset FEISHU_APP_SECRET
+```
+
+PowerShell：
+
+```powershell
+$env:FEISHU_APP_ID = Read-Host 'Feishu App ID'
+skill-cli auth set feishu-demo-app-id --from-env FEISHU_APP_ID
+Remove-Item Env:\FEISHU_APP_ID
+
+$secret = Read-Host 'Feishu App Secret' -AsSecureString
+$env:FEISHU_APP_SECRET = [System.Net.NetworkCredential]::new('', $secret).Password
+skill-cli auth set feishu-demo-app-secret --from-env FEISHU_APP_SECRET
+Remove-Item Env:\FEISHU_APP_SECRET
+$secret.Dispose()
+```
+
+已有同名条目需要轮换时，给 auth set 添加 `--replace`。确认保存成功后使用仓库内 `examples/feishu-app.json`：
+
+```json
+{
+  "schema_version": 1,
+  "providers": {
+    "feishu_app": {
+      "type": "mcp",
+      "transport": "stdio",
+      "description": "Official Feishu OpenAPI MCP using an application identity; exposes one read-only tenant query.",
+      "command": [
+        "node",
+        ".skill-cli-tools/node_modules/@larksuiteoapi/lark-mcp/dist/cli.js",
+        "mcp",
+        "--token-mode",
+        "tenant_access_token",
+        "--tools",
+        "tenant.v2.tenant.query",
+        "--language",
+        "zh"
+      ],
+      "env": {
+        "APP_ID": "${keyring:feishu-demo-app-id}",
+        "APP_SECRET": "${keyring:feishu-demo-app-secret}"
+      },
+      "allow": ["tenant_v2_tenant_query"]
+    }
+  }
+}
+```
+
+APP_ID/APP_SECRET 是官方 MCP 子进程识别的环境变量名；feishu-demo-app-id/feishu-demo-app-secret 是 skill-cli 系统凭据条目名。配置只暴露一个只读工具，同时用 allow 限制调用范围。
+
+**发现、检查、调用。** 两种 shell 相同：
+
+```bash
+skill-cli --config examples/feishu-app.json config validate
+skill-cli --config examples/feishu-app.json auth status feishu-demo-app-secret --check
+skill-cli --config examples/feishu-app.json list feishu_app
+skill-cli --config examples/feishu-app.json describe feishu_app.tenant_v2_tenant_query
+skill-cli --config examples/feishu-app.json call feishu_app.tenant_v2_tenant_query
+```
+
+这个工具没有必填参数。成功时顶层 ok=true，data.content 的 JSON 文本含 tenant 对象，包含 avatar、display_id、name、tenant_key、tenant_tag 等字段；不要把真实租户信息复制到公共示例。目录发现成功本身不证明应用权限已足够。若返回 TOOL_ERROR，检查 `data.content` 中的上游 JSON：`code:99991672` 且提示 `tenant:tenant:readonly`，表示缺少应用身份权限，应在后台开通并确认发布/审批生效，而不是反复更换 App Secret。应用权限已生效后再重跑调用。
+
+官方 SDK 管理应用访问令牌的获取；配置中不保存短期令牌，也不依赖手工复制一个即将到期的 token。这条应用身份流程不使用 `skill-cli auth login`，后者用于远程 MCP OAuth。本机运行 stdio 时，明文凭据会进入该 MCP 进程环境，因此只应启动可信服务器。[飞书官方 OpenAPI MCP 与配置说明](https://github.com/larksuite/lark-openapi-mcp)、[官方环境变量定义](https://github.com/larksuite/lark-openapi-mcp/blob/main/src/utils/constants.ts)。
+
 ### MCP OAuth
 
 需要浏览器授权的 MCP 服务使用 oauth，由 CLI 管理会话，不手工设置 Authorization：
@@ -564,7 +758,7 @@ skill-cli --gateway http://127.0.0.1:7331 call demo.add a=2 b=3
 skill-cli --gateway http://127.0.0.1:7331 list demo --refresh
 ```
 
-网关保留 MCP 会话；公共目录缓存默认关闭，TTL 非零才启用。带凭据、OAuth 和 stdio 的目录仍实时读取。TTL、列表变更通知和 refresh 触发失效；刷新失败不静默使用旧目录。一次性 CLI 不共享磁盘目录缓存。
+网关保留 MCP 会话；匿名工具目录的内存缓存默认关闭，TTL 非零才启用。配置了 headers、凭据、OAuth、env 的提供方，以及 stdio 提供方，不进入该缓存。TTL、列表变更通知和 refresh 触发失效；刷新失败不静默使用旧目录。这里的“目录”指工具元数据集合，不是文件夹；没有跨 CLI 进程共享的磁盘工具缓存。实现与实际存储位置见“skill-cli 内部设计”。
 
 一个网关对应一个配置与身份；配置/账号变化或连接损坏时重启，没有自动恢复、多租户连接池或完整审批引擎。auth/config/proxy/upgrade 都是在本机管理，不能远程管理可信网关宿主。
 
@@ -623,10 +817,129 @@ agent 能修改 skill、配置、CLI，甚至另写 HTTP 请求时，本地校�
 
 临时凭据通过平台的凭据服务提供。CLI 不内置 broker 协议。建议可信宿主用工作负载身份换取短期、限 scope/audience 的网关令牌，agent 不接触长期 API 密钥。现有 command 来源可以调用已存在的可信取令牌程序，但 CLI 不定义其刷新/撤销协议，也没有部署该服务。
 
-## 13. 支持范围
+## 13. skill-cli 内部设计
+
+skill-cli 是一个 Go 程序。一次性 CLI 在本进程完成配置、发现、验证与调用，结束时关闭会话；serve 模式把同一套 Runtime 留在可信宿主上，让多条命令复用会话。CLI 前端、协议适配、搜索和凭据管理是程序模块，不是需要分别部署的服务。
+
+![skill-cli 内部模块、依赖和存储位置](assets/skill-cli-internals.svg)
+
+### 核心概念
+
+| 概念 | 代码中的含义 | 示例 |
+|---|---|---|
+| ProviderConfig | 一个服务入口的地址、协议、白名单和凭据引用；配置中的名称是本地别名 | github、tencent_docs、feishu_app |
+| Provider | 运行时协议适配对象，提供 Discover、Invoke、Close；需要时增加参数验证能力 | MCP session、OpenAPI operation 映射 |
+| Capability | 对外可发现的一项工具/操作，含 ID、描述、输入/输出 schema 和注解 | github.get_me、pets.getPet |
+| Request | CLI 与网关共用的调用消息：action、target、args，以及 HTTP 等选项 | action=call，target=demo.add |
+| Runtime | 单个配置、单个身份的执行上下文，管理 Provider、并发门闩、会话和元数据缓存 | serve 运行期间复用一个 Runtime |
+| SearchIndex | 为一次搜索在内存构建的词项与文档统计，不落盘 | 词频、文档频率、加权文档长度 |
+| CallPlan / contractHash | 检查工具契约与参数；摘要比较配置和 schema 是否变化 | plan、--expect-contract |
+| Credential reference | 凭据名称或模板，不是密钥本身 | ${keyring:github}、${GITHUB_TOKEN} |
+
+操作白名单限制本 Runtime 可以调用什么；计划摘要用于检测契约变化。两者不代表用户授权，也不能替代上游账号权限检查。
+
+### 模块与实际依赖
+
+| 模块 | 职责 | 实现/依赖 |
+|---|---|---|
+| internal/cli | 命令、类型化参数、配置管理、auth、网关入口、升级 | spf13/cobra；网关用 Go net/http |
+| capability/config.go | 严格解析 JSON；加载本地/远程来源；处理 spec/skill 引用 | Go encoding/json；skill frontmatter 使用 go.yaml.in/yaml/v4 |
+| capability/runtime.go | 分发 Request、白名单、Provider 生命周期、并发控制、统一结果 | Go map、sync、channel、context |
+| capability/discovery.go | 并发发现、匿名元数据缓存、TTL/通知失效 | 自写 Go；JSON 字节与内存 map |
+| capability/search.go | 分词、字段权重、BM25、拼写近似回退 | 自写 Go，仅标准库；没有 Bleve、Lucene、SQLite FTS 或向量库 |
+| capability/mcp.go | stdio、Streamable HTTP、SSE；工具发现与调用 | modelcontextprotocol/go-sdk v1.8.0 |
+| capability/openapi.go | 解析 OpenAPI 3.0，映射操作与参数到 HTTP | getkin/kin-openapi v0.153.0 |
+| capability/http.go | 请求构建、凭据注入、目标校验、重定向限制 | Go net/http |
+| capability/plan.go + mcp.go | 参数验证、契约摘要、受保护调用 | santhosh-tekuri/jsonschema/v6 v6.0.3；Go SHA-256 |
+| capability/bindings.go + internal/credentials | headers/env 模板；OS/env/command 凭据解析 | zalando/go-keyring v0.2.8 |
+| internal/oauthclient | 元数据发现、PKCE、回调、刷新、会话存储 | golang.org/x/oauth2 v0.35.0；gofrs/flock v0.12.1 |
+| internal/hostutil | 原子写文件、代理、远程目录目的地址和实际连接 IP 校验 | Go 标准库 |
+
+版本对应仓库 go.mod。Node/Python 只可能是所配置 stdio MCP 自己的运行环境，例如飞书官方 Node MCP；skill-cli 本体不需要 Node/Python，也不附带数据库服务。
+
+源码入口：[依赖清单](https://github.com/wolvever/skill-cli/blob/main/go.mod)、[Runtime](https://github.com/wolvever/skill-cli/blob/main/internal/capability/runtime.go)、[搜索](https://github.com/wolvever/skill-cli/blob/main/internal/capability/search.go)、[目录缓存](https://github.com/wolvever/skill-cli/blob/main/internal/capability/discovery.go)。
+
+### BM25 怎样实现
+
+BM25 是词法相关性排序算法。包含查询词、词比较少见、文档长度合适的工具得分更高；分数只用于排序，不是“调用正确的概率”。本项目在 search.go 直接实现公式和索引结构，没有调用第三方检索库，没有 SQLite，没有 embedding 模型或后台建库任务。
+
+一次工具搜索按以下过程执行：
+
+1. 从选定提供方取得工具目录，应用 allow 白名单。`search --providers` 只检索配置里的服务摘要，不连接业务服务器；工具级 search 会发现选定服务的工具。
+2. 汇总工具 ID、描述、提供方/skill 描述、关键词和输入 schema 的局部文本。在本次进程中建立加权词频、文档频率和平均长度。
+3. 先检查完整 ID/操作名的精确匹配。命中时优先返回这些工具；否则计算 BM25，参数为 k1=1.2、b=0.75。
+4. 完全没有词法命中时，才对长度至少 4 个字符的查询词做字符 trigram Jaccard 近似，阈值为 0.5，用于轻微拼写差异。
+5. 按分数排序，同分按 ID；按 limit 截断。输出时移除 schema 并缩短描述，完整 schema 通过 describe 取得。
+
+| 搜索字段 | 词频权重 |
+|---|---:|
+| 工具完整 ID | 4.0 |
+| 工具描述 | 1.0 |
+| 提供方 description | 0.6 |
+| keywords | 0.8 |
+| skill_descriptions | 0.8 |
+| 输入 schema 中的属性名和描述 | 0.35 |
+
+schema 文本提取受大小、深度和属性数限制：序列化上限 1 MiB、递归深度最多 4、最多访问 128 个属性、单条描述最多取 256 个字符。这里不会把所有 schema 都塞入模型上下文，但上游 MCP 的 tools/list 本身仍可能返回完整 schema，不能把输出变短等同于上游只加载一个 schema。
+
+分词会切分驼峰、符号和空白，转为小写，过滤内置英文停用词，并做保守的英文复数归一化。中文连续文本没有专门分词，近似匹配也不是语义检索；跨语言同义词不会自动对齐。需要时在 description/keywords 中补充准确关键词。每次 search 都重建 SearchIndex，当前不跨请求持久复用检索索引。
+
+### “公共目录缓存”到底是什么
+
+准确说法是**匿名工具元数据的进程内缓存**。“公共”表示没有配置认证上下文的提供方，不表示跨用户共享；“目录”是 catalog，不是磁盘文件夹。每个 Runtime 单独保存，不存在公共 SQLite 数据库或公共工具缓存路径。
+
+| 项目 | 实际行为 |
+|---|---|
+| 缓存条目 | 以提供方名称为键，值为 raw JSON 字节、expires 时间和 generation 版本号 |
+| JSON 内容 | Capability 列表：工具名称、描述、输入/输出 schema、注解；不是工具执行结果 |
+| 允许缓存 | 无 headers、凭据、OAuth、env 等绑定的 OpenAPI/MCP HTTP/SSE 提供方，且 URL 无查询参数 |
+| 不进入缓存 | 配了任意 headers（即使只是固定 X-Client）、认证绑定或 env 的服务，以及 stdio 服务 |
+| 默认状态 | catalog-ttl=0，关闭目录结果缓存；MCP 会话与 OpenAPI 解析对象仍可在 Runtime 内复用 |
+| 失效条件 | TTL 过期、--refresh、MCP 工具列表变更通知、Runtime 关闭；失败结果不缓存 |
+| 容量 | catalog-max-bytes 默认 16 MiB，约束所有条目的序列化总大小；不是整个进程 RSS 限额 |
+| 超限处理 | 单条过大不缓存；总量不足时淘汰最早到期的条目，不是 LRU |
+| 一次性 CLI | 命令结束就释放内存，不会让下一条独立命令命中这个缓存 |
+| serve | 在同一 Runtime 生命周期中跨请求复用；默认仍关闭，需在网关宿主上设置 TTL |
+
+缓存命中减少元数据拉取；不能绕过调用时的权限、schema 和契约检查。schema 已保存在缓存时，search 输出仍省略 schema；describe 才向 agent 展示完整定义。
+
+### 本地究竟有哪些文件
+
+| 位置 | 内容 | 是否保存密钥/结果 |
+|---|---|---|
+| OS 用户配置目录/skill-cli/settings.json | 默认 config_source、proxy、no_proxy | 不保存提供方密钥或业务结果 |
+| 用户选择的配置文件、config sync 的 --out 文件 | 服务入口、白名单、描述、凭据引用；远程目录保留 catalog_source 标记 | CLI 不写入解析后的密钥；不要手工填写明文秘密 |
+| 导入目标配置旁的 .skill-cli-specs/&lt;sha256&gt;.json | import -type=openapi 保存的规范原文快照；原文可能是 JSON 或 YAML | 是规范文件，不是工具结果或检索数据库 |
+| OS 系统凭据库，service=skill-cli | 命名密钥和 OAuth 会话的分块与索引 | 保存真实秘密，由 OS 保护；不保存业务结果 |
+| OS 用户缓存目录/skill-cli/oauth-locks/*.lock | 跨进程协调 OAuth 刷新、登录/退出的文件锁 | 不保存 token；不是工具目录缓存 |
+| 当前可执行文件所在目录的升级临时文件/备份 | 经校验的 CLI 二进制、Windows 旧版本备份 | 不保存提供方凭据 |
+
+Windows 设置通常位于 `%APPDATA%\skill-cli\settings.json`，OAuth 锁通常位于 `%LOCALAPPDATA%\skill-cli\oauth-locks\`。macOS 分别使用 `~/Library/Application Support/skill-cli/` 与 `~/Library/Caches/skill-cli/`；Linux 分别遵循 XDG_CONFIG_HOME（默认 ~/.config）与 XDG_CACHE_HOME（默认 ~/.cache）。SKILL_CLI_HOME 只切换 settings.json 的目录，不改变 OS 凭据库或 OAuth 锁的位置。
+
+普通配置文件采用原子写入；新建目录/文件的目标权限为 0700/0600。Windows 的有效访问控制取决于 OS ACL，不能把 POSIX 模式位当作独立的 Windows 安全隔离。认证信息不自动写入规范快照；规范本身若含敏感示例，仍应由发布方清理。
+
+### 凭据怎样保护、何时会成为明文
+
+![配置引用、系统凭据存储与明文使用边界](assets/skill-cli-credentials.svg)
+
+1. **保存时。** auth set 从 stdin 或指定环境变量接收密钥，使用 go-keyring 写入当前 OS 用户的系统凭据服务。Windows 使用 Credential Manager，macOS 使用 Keychain，Linux/BSD 使用 D-Bus Secret Service。CLI 没有自建加密数据库或自管主密钥，存储保护由 OS 机制提供；失败时不回退明文文件。
+2. **引用时。** 配置只写 `${keyring:name}` 或 `${VARIABLE}`。环境变量来源没有额外加密；command 来源调用已配置的秘密管理器，直接启动程序、不添加隐含 shell。远程目录不能指定读取本机环境变量、系统密钥或凭据命令，同步成文件后限制仍保留。
+3. **请求时。** Resolver 在进程内得到明文，填入指定目的地址的 Header；stdio 将明文放入可信子进程环境。远程 HTTPS 保护传输，客户端拒绝重定向和跨来源凭据转发；keyring HTTP 绑定必须固定 HTTPS 地址，回环 IP 的 HTTP 仅用于本地测试。
+4. **OAuth 时。** 使用 PKCE S256、回调 state/issuer 校验，并在请求前按需刷新。会话身份由配置来源/提供方、服务地址和 OAuth 配置派生 SHA-256 名称；这只是索引/隔离键，不是 token 加密。access/refresh token 和会话内容保存在 OS 凭据库。较大会话先做 Base64 编码再分块写入，最后发布索引；Base64 不是加密。
+5. **输出时。** auth 管理命令不返回密钥，凭据后端失败不回传命令 stderr/失败 stdout；Header 值会检查控制字符。但服务端可能在工具结果中回显数据，stdio 子进程 stderr 也可能由其自身记录敏感内容，CLI 没有对所有业务响应与日志做通用秘密清洗。
+
+普通命名 keyring 条目上限 2,560 字节。OAuth 会话原文上限 64 KiB，编码后按最多 2,000 字符一块存入 OS 凭据库；锁文件只用于并发协调。新 HTTP 请求重新解析当前凭据；已建立的流与子进程环境不会被自动重写。
+
+密钥在使用期间会以明文存在进程内存。当前没有保证内存擦除、阻止调试器或隔离同 OS 用户进程的机制。删除本地凭据不等于撤销上游授权；不应把 Keyring 理解为“agent 无论如何都读不到密钥”。
+
+使用 --gateway 时，agent 端只需要网关令牌，提供方凭据留在可信宿主。网关验证回环监听、Host、Origin、请求体限制与访问令牌，令牌比较使用常量时间比较；服务仍是单身份，不是多租户权限系统。若 agent 能直接读取宿主同一用户的环境或凭据库，应先由 OS/容器边界隔离，不能只依靠 CLI。
+
+源码入口：[凭据存储与错误处理](https://github.com/wolvever/skill-cli/blob/main/internal/credentials/credentials.go)、[模板解析](https://github.com/wolvever/skill-cli/blob/main/internal/capability/bindings.go)、[OAuth 分块与锁](https://github.com/wolvever/skill-cli/blob/main/internal/oauthclient/store.go)、[网关限制](https://github.com/wolvever/skill-cli/blob/main/internal/cli/cli.go)。
+
+## 14. 支持范围
 
 支持 MCP stdio/HTTP/旧版 SSE 的工具调用，OpenAPI 3.0 JSON/YAML 的标量路径/查询/请求头参数、JSON body 和内部引用，以及直接 HTTP。不支持 Swagger 2、OpenAPI 3.1+、multipart、cookie 参数、外部引用和数组/对象形式的 URL/请求头参数。
 
 GraphQL、gRPC、通用 JSON-RPC、SDK 生成及 MCP 资源/提示词/任务/订阅命令未暴露。OAuth 不支持设备授权、企业扩展、操作者提供的客户端密钥、撤销、代理/私网授权服务器。搜索、schema 校验和契约摘要都不能证明业务意图或权限。
 
-更多：[HTML 手册](expert-guide.html)、[OAuth](oauth.md)、[凭据](credentials.md)、[公共服务](public-mcp-walkthrough.md)、[历史实验](../benchmarks/DISCOVERY-RESULTS.md)。
+更多：[HTML 手册](expert-guide.html)、[技术设计与交互图 HTML](architecture.html)、[技术设计 Markdown](technical-design.zh-CN.md)、[OAuth](oauth.md)、[凭据](credentials.md)、[公共服务](public-mcp-walkthrough.md)、[历史实验](../benchmarks/DISCOVERY-RESULTS.md)。

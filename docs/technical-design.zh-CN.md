@@ -1,0 +1,475 @@
+# skill-cli 技术设计：按需插件目录与版本管理
+
+本方案面向数千个插件：服务端搜索摘要，CLI 按需获取一个 skill 的 JSON 配置及其中操作定义，再调用目标操作。再次使用时通过条件请求检查版本，不同步整个目录。所有插件网关接口统一使用 **`/api/v1/skills`** 前缀，搜索写作 `GET /api/v1/skills?q=...`。
+
+本文区分现有实现与拟新增协议。CLI 的本地配置、MCP/OpenAPI/HTTP 调用、BM25、Keyring、OAuth 和本机单身份网关已经实现；远端目录搜索、单 skill 下载、版本缓存及统一调用适配属于本设计，尚未接入 CLI。文中的远端接口是待实现契约，不表示当前服务已经上线。
+
+## 1. 目标与边界
+
+| 目标 | 设计选择 |
+|---|---|
+| 插件持续增加而不重发 skill | 通用 skill 只教授 search → describe → call；插件信息由网关提供 |
+| 不一次拉取上千份配置 | 搜索返回少量摘要；选中后 GET 一个 skill |
+| 控制模型上下文 | 搜索只返回摘要；选中 skill 后，describe 只输出目标操作 schema |
+| 地址迁移和插件升级 | stable skill ID + 不可变 revision；网关对外保持稳定入口 |
+| 按版本更新 | 对正在使用的 skill 做 ETag 条件请求；invoke 检查 revision |
+| 不向 agent 暴露供应商长期密钥 | 上游认证留在插件网关；客户端使用受限网关身份 |
+| 无额外本地服务 | 第一阶段使用 JSON 文件与内存索引，不引入 SQLite/向量数据库 |
+
+插件网关负责供应商适配与最终授权；skill-cli 负责发现、检查、参数处理和发起调用。skill JSON 是声明式能力配置，不允许携带任意安装脚本、stdio 命令、秘密值或本机环境变量读取指令。
+
+## 2. 总体架构
+
+![按需目录、CLI 和插件网关架构](assets/gateway-lazy-architecture.svg)
+
+系统有两个不同的“网关”：
+
+| 组件 | 部署位置与作用 |
+|---|---|
+| 本机执行网关：skill-cli serve | 现有能力；回环地址、单配置单身份；复用 Runtime/MCP 会话，不是企业目录服务 |
+| 远端插件网关 | 本方案的服务端；按用户权限搜索、发布 skill 配置、解析版本、代理 API/MCP、持有供应商凭据 |
+
+远端插件网关可以拆成目录发布、检索、配置读取、调用路由和凭据服务等内部模块；外部仍暴露统一 API。服务端存储和检索引擎可独立选择，不要求与 CLI 的 BM25 实现相同。
+
+## 3. skill-cli 内部模块
+
+![skill-cli 模块设计与现有/新增边界](assets/skill-cli-module-design.svg)
+
+| 模块 | 现有实现 | 本方案新增职责 |
+|---|---|---|
+| 命令前端 internal/cli | Cobra；类型化 key=value；统一 JSON 输出 | 搜索路由与远端目录连接设置；不要求 agent 手动下载配置 |
+| 配置加载 | 本地/远程 JSON；MCP/OpenAPI 导入 | 校验目录 wire document，转换成内部 ProviderConfig |
+| Capability Runtime | Request 分发、allow、schema/契约检查、Provider 生命周期 | 只装载选中的 skill；缓存版本进入调用契约 |
+| 发现与检索 | Go 自写 BM25 与 trigram 回退；匿名元数据内存缓存 | 远端跨插件搜索；本地仅检索已取得的工具和 skill |
+| 协议适配 | 官方 MCP Go SDK、kin-openapi、Go net/http | 使用固定 invoke 路径；请求体携带 revision，供应商适配由网关完成 |
+| 凭据与 OAuth | go-keyring、环境变量、秘密管理器命令、PKCE/刷新 | 将网关身份与目录缓存身份绑定；不从配置中接受新认证来源 |
+| 本地目录缓存 | 尚未实现跨进程的 skill 配置缓存 | 按身份、skill、revision 保存少量 JSON；原子更新指针 |
+
+核心概念：
+
+| 概念 | 定义 |
+|---|---|
+| skill ID | 稳定的能力包标识，名称/地址改变时不变；不等于用户可修改的显示名称 |
+| skill revision | 某份 skill 配置与其操作契约的不可变版本；客户端不比较数值大小 |
+| ProviderConfig | CLI 内部的协议、入口、白名单与凭据引用配置 |
+| Capability | 一项操作的 ID、描述、输入/输出 schema 与注解 |
+| visibility ID | 服务端生成的不透明可见范围标识；随账号/权限视图变化，不能当作授权令牌 |
+| ETag | 指定身份视图下某个 HTTP 表示的校验标识，用于条件请求 |
+| contractHash | 对执行所依赖契约的摘要；用于发现变化，不证明用户已授权 |
+
+Wire skill document 与内部 ProviderConfig 不直接等同。网关返回的 JSON 必须先通过专用解析与信任策略，不能原样合并进本地高权限配置；远端操作通过统一 invoke 接口执行。
+
+### 3.1 Skill、Provider、Capability 的关系
+
+Skill 组织一组相关能力，Provider 定义如何连接服务，Capability 表示可以执行的具体工具操作。**一个 Provider 可以提供多个 Capability；一个 Skill 在概念上可以使用一个或多个 Provider。** 它们是三个层次，不是三个独立服务。本文第一版远端目录为简化发布与路由，暂约定一个 Skill JSON 包装一个 Provider；这是一项设计约束，不是 Skill 的定义。
+
+| 概念 | 职责 | 回答的问题 |
+|---|---|---|
+| Skill（能力包） | 发布用途说明、版本和 Provider 连接信息 | 这组能力能解决什么问题？ |
+| Provider（服务提供方） | 定义协议、入口、认证绑定和操作白名单 | 连接哪个服务，通过什么方式连接？ |
+| Capability（工具操作） | 定义一项操作的 ID、描述、输入/输出 schema 和注解 | 具体执行什么，需要什么参数？ |
+
+**当前实现与目录设计的边界：** 当前本地配置直接定义 Provider，再由 Provider 发现 Capability；Skill 尚不是独立的运行时对象。现有通用 SKILL.md 是教 agent 使用 CLI 的指令文件，也不等同于一个 Provider。新目录中的 Skill JSON 是发布单元，包装某组能力的用途、版本和连接配置，经校验后转换成内部 ProviderConfig。
+
+### 3.2 具体例子：手册中的飞书应用
+
+使用手册提供了 [examples/feishu-app.json](../examples/feishu-app.json)，通过本地 stdio 连接飞书官方 OpenAPI MCP，并从系统凭据库读取应用凭据。其概念关系如下：
+
+```text
+Skill：飞书应用能力包（目录方案中的发布单元）
+  │  用途、说明、版本与连接配置
+  │
+  └─ Provider：feishu_app（当前配置中已存在）
+       │  协议：MCP stdio
+       │  服务：飞书官方 OpenAPI MCP 子进程
+       │  认证：Keyring → APP_ID / APP_SECRET 环境变量
+       │
+       └─ Capability：tenant_v2_tenant_query
+            功能：读取当前应用所属的租户信息
+            输入：无必填参数
+```
+
+这里的“飞书应用能力包”用于解释新目录的包装层；该本地示例文件并没有声明一个已经实现的独立 Skill 对象。文件中的 `providers.feishu_app` 是实际 Provider 配置，`tenant_v2_tenant_query` 则是 MCP 发现返回的操作名。
+
+| 层级 | 示例中的具体内容 |
+|---|---|
+| Skill | 飞书应用能力的用途、使用说明；在新目录设计中还包含 ID 和 revision |
+| Provider | providers.feishu_app；配置 command、transport、env 和 allow |
+| Capability | tenant_v2_tenant_query；MCP 提供其工具描述与输入 schema |
+
+命令中的目标层次也不同，以下命令在 Bash 与 PowerShell 中相同：
+
+```bash
+# 查看 feishu_app 提供哪些工具操作
+skill-cli --config examples/feishu-app.json list feishu_app
+
+# 查看一个具体操作的参数定义
+skill-cli --config examples/feishu-app.json describe feishu_app.tenant_v2_tenant_query
+
+# 执行这个操作
+skill-cli --config examples/feishu-app.json call feishu_app.tenant_v2_tenant_query
+```
+
+完整操作 ID 的组成是：
+
+```text
+feishu_app . tenant_v2_tenant_query
+──────────   ────────────────────
+Provider 名        操作名
+```
+
+该示例通过官方 MCP 的 tools 选项和 CLI 的 allow 只暴露一个只读操作，便于验证。Provider 一般可以提供多个 Capability；增加操作还需同步调整服务器启用的工具、CLI 白名单及上游应用权限。租户查询需要 tenant:tenant:readonly 权限，能发现工具不等于已经取得执行权限。
+
+OpenAPI 遵循相同概念：手册中的 pets 是 Provider，getPet 是从规范解析出来的 Capability，完整 ID 为 pets.getPet。区别在于 MCP 通过协议发现工具，OpenAPI 通过规范解析操作；上层调用均使用 describe / call。
+
+### 3.3 一个 Provider 提供多个 Capability：本地 demo
+
+飞书示例为了验证认证而只启用一个工具。手册的 [examples/demo.json](../examples/demo.json) 更适合展示一对多关系：其中 demo 是一个 MCP Provider，连接一个服务入口 `http://127.0.0.1:8080/mcp`，提供多个独立工具操作。
+
+```text
+Provider：demo
+连接入口：http://127.0.0.1:8080/mcp
+  ├─ Capability：demo.add             两个数字相加
+  ├─ Capability：demo.echo            回传输入内容
+  ├─ Capability：demo.search_issues   搜索演示问题
+  ├─ Capability：demo.number_string   验证数字字符串格式
+  └─ Capability：demo.fail            返回演示错误
+```
+
+这些不是五个 Provider，而是同一服务提供的五项操作。它们共享 Provider 的连接与认证配置，各自有不同的参数 schema 和执行逻辑。serve 模式可复用同一 MCP 会话；独立 CLI 进程不会自动共享会话。
+
+在仓库根目录，终端 A 启动服务：
+
+```bash
+go run ./examples/demo-server --listen 127.0.0.1:8080
+```
+
+终端 B 执行以下命令，Bash 与 PowerShell 相同：
+
+```bash
+# 同一个 Provider 的工具列表
+skill-cli --config examples/demo.json list demo
+
+# 同一个 Provider 下的两个不同 Capability
+skill-cli --config examples/demo.json describe demo.add
+skill-cli --config examples/demo.json call demo.add a=2 b=3
+skill-cli --config examples/demo.json describe demo.echo
+skill-cli --config examples/demo.json call demo.echo message=hello
+```
+
+add 返回求和结果，echo 回传输入；二者通过相同的 demo 入口执行，而不是建立不同的服务配置。工具的实际输入字段以 describe 为准。
+
+### 3.4 一个 Skill 可以使用多个 Provider 吗
+
+**可以。** 例如“把 GitHub Issue 整理到腾讯文档”是一个任务型 Skill，可能使用两组服务能力：
+
+```text
+Skill：将 GitHub Issue 整理到腾讯文档
+  ├─ Provider：github
+  │    ├─ Capability：搜索 Issue
+  │    └─ Capability：读取 Issue 详情
+  └─ Provider：tencent_docs
+       ├─ Capability：创建文档
+       └─ Capability：更新文档内容
+```
+
+上图的操作中文名称用于说明业务职责，不是可直接执行的工具 ID；真正调用前应通过 list/describe 取得服务当前定义。一个服务也可以被多个任务型 Skill 复用，例如“整理 Issue”和“汇总代码评审”都使用 github Provider。因此概念上 Skill 与 Provider 可以是多对多，Provider 与 Capability 是一对多。
+
+需要区分三个具体层面：
+
+| 层面 | 是否可以涉及多个 Provider | 当前含义 |
+|---|---|---|
+| Agent 的 SKILL.md 指令文件 | 可以 | 指导 agent 分别调用已有的多个服务；不自动授予这些服务的访问权 |
+| 当前本地 providers 配置 | 可以 | 一个配置文件定义多个 Provider；这本身不等于定义了一个组合 Skill |
+| 本文第一版远端 Skill JSON | 暂不包含多个 Provider | 一个发布记录包装一个 Provider，保持配置、版本和路由简单 |
+
+多 Provider 的 Skill 会涉及各自的认证、工具命名空间、版本依赖和中间结果传递；不能只增加一个 providers 数组就假定组合执行已实现。第一阶段可由 agent 的 Skill 指令按步骤调用多个独立能力包。若后续引入可发布的组合 Skill，应显式引用各 Provider/Skill 的稳定 ID、版本约束和所需操作，并逐项授权，不能把多步操作承诺成一个自动回滚的事务。
+
+### 3.5 Runtime 与发现、凭据、协议适配的关系
+
+Runtime 是执行上下文和协调者；发现、凭据、协议适配是它组织使用的功能模块。这些模块运行在同一个 Go 程序中，不是四个独立服务，也不是每次请求必须依次经过的固定流水线。
+
+| 部分 | 职责 | 与其他模块的关系 |
+|---|---|---|
+| Runtime | 接收 Request、选择 Provider、检查白名单、组织参数验证与执行、封装结果 | 协调功能模块，并管理 Provider、会话、目录缓存的生命周期 |
+| 发现与搜索 | 取得工具目录、搜索相关操作、提供 schema | 需要外部元数据时使用协议适配器；本地提供方摘要搜索不连接业务服务 |
+| 凭据与 OAuth | 解析引用、读取系统密钥、取得或刷新访问令牌 | 为协议连接/请求提供认证；也可被 auth 管理命令直接使用 |
+| 协议适配 | 把发现和调用转换成 MCP 消息或 HTTP 请求 | 与外部服务通信，在需要认证时使用凭据模块 |
+
+```text
+Runtime：协调请求，管理生命周期
+  ├─ 发现与搜索 ──使用──→ 协议适配
+  ├─ 调用执行   ──使用──→ 协议适配 ──→ 外部服务
+  │                         └─使用→ 凭据 / OAuth
+  └─ 管理状态：Provider 实例、MCP 会话、目录缓存
+```
+
+这里的箭头表示调用/依赖关系；Provider、会话和目录缓存是 Runtime 管理的状态，不是三个功能模块都会写入的公共存储。BM25 索引在搜索时临时构建，不作为跨请求持久索引保存。凭据模块访问自己的系统凭据存储，OAuth 会话也不存进工具目录缓存。
+
+以手册中的 GitHub 提供方为例，describe 与 call 走不同的业务路径：
+
+```text
+skill-cli describe github.get_me
+  → Runtime 选择 github Provider
+  → 发现模块取得工具定义
+  → 需要远端元数据时，通过 MCP 适配器连接 GitHub
+      └─ 凭据模块从 Keyring 读取令牌，注入认证信息
+  → 向 agent 返回 get_me 的 schema
+
+skill-cli call github.get_me
+  → Runtime 检查目标和白名单，组织参数验证
+  → MCP 适配器发送 tools/call
+      └─ 凭据模块提供本次请求需要的令牌
+  → Runtime 返回统一结果
+```
+
+已有会话可在同一 Runtime 中复用，元数据是否复用取决于缓存策略。两段路径是职责说明，不意味着每一步都会产生独立网络请求；例如参数验证可能读取工具定义，而本地摘要搜索可以只使用配置。
+
+auth login、auth set、auth status 等管理命令可直接使用凭据/OAuth 模块，不必经过业务调用 Runtime。直接运行 CLI 时，Runtime 随命令结束而关闭；serve 模式将同一个 Runtime 保留在可信宿主上，以复用连接与会话。
+
+## 4. 第一阶段只提供三个接口
+
+| 方法与路径 | 用途 |
+|---|---|
+| GET /api/v1/skills?q=...&limit=5&cursor=... | 搜索可见 skill 摘要；不下载全部插件配置 |
+| GET /api/v1/skills/{skill_id} | 按需获取一个 skill 的配置及其操作定义，支持 If-None-Match |
+| POST /api/v1/skills/{skill_id}/invoke | 调用该 skill 中的一项操作，网关统一适配上游 MCP/API |
+
+三个接口分别对应“找能力、了解能力、执行能力”。第一阶段不提供历史版本读取、批量 check、独立工具清单/schema、OpenAPI 下载或远端 MCP 兼容入口。当前 skill-cli 直连 MCP/OpenAPI 的模式不受这项远端协议设计影响。
+
+CLI 命令到网关接口的对应关系：
+
+| CLI 行为 | 网关交互 | 本地处理 |
+|---|---|---|
+| search | GET /api/v1/skills?q=... | 输出少量 skill 摘要 |
+| list 某个 skill / describe 操作 | GET /api/v1/skills/{skill_id}；已有缓存时带 ETag | 从 operations 中列出摘要或提取一个操作的 schema |
+| call 操作 | POST /api/v1/skills/{skill_id}/invoke | 解析参数、验证输入，并附带 operation、revision、arguments |
+| 再次使用缓存 | 仍使用同一个配置 GET，未变化返回 304 | 复用当前身份分区中的完整配置 |
+
+若 call 时尚无当前配置，先调用配置 GET；已有会话中的配置仍需按条件请求策略确认有效性。调用图中的 describe 与 call 分别表示准备阶段和执行阶段，不把 describe 实现成新的远端接口。
+
+**按需加载的粒度是一个 skill，不是一个工具 schema。** 获取选中的 skill 时，同时下载其可见操作定义；CLI 在本地用这些定义处理 list/describe 和参数验证，向 agent 的搜索输出仍只展示摘要，describe 才展示目标操作的 schema。这样减少接口数量，但一个 skill 内的全部操作 schema 仍有网络下载和本地内存成本，不能宣称只下载了一个工具的 schema。
+
+## 5. 搜索：只返回少量摘要
+
+```http
+GET /api/v1/skills?q=查询在线文档&limit=5 HTTP/1.1
+Authorization: Bearer <gateway-token>
+```
+
+```json
+{
+  "schema_version": 1,
+  "visibility_id": "view_42",
+  "items": [
+    {
+      "id": "github",
+      "name": "GitHub",
+      "description": "读取用户信息和仓库内容",
+      "revision": "3"
+    }
+  ],
+  "next_cursor": null
+}
+```
+
+q 为空时按稳定顺序分页浏览；默认 limit=5，上限 50。服务端先按账号权限过滤，再排序。cursor 绑定查询、身份视图和搜索快照；游标过期返回 CURSOR_EXPIRED，客户端重新搜索。客户端不必获取全量目录或维护全局目录版本。
+
+![搜索摘要与单 skill 获取交互](assets/gateway-search-sequence.svg)
+
+## 6. 按需获取单个 skill
+
+```http
+GET /api/v1/skills/github HTTP/1.1
+Authorization: Bearer <gateway-token>
+If-None-Match: "github-r3-view42"
+```
+
+首次获取或配置变化时返回 200，并附带 ETag。响应示例：
+
+```http
+ETag: "github-r3-view42"
+X-Skill-Visibility-ID: view_42
+Cache-Control: private, max-age=0, must-revalidate
+Vary: Authorization
+```
+
+```json
+{
+  "schema_version": 1,
+  "visibility_id": "view_42",
+  "id": "github",
+  "revision": "3",
+  "name": "GitHub",
+  "description": "读取用户信息和仓库内容",
+  "operations": [
+    {
+      "id": "get_me",
+      "description": "读取当前用户信息",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "annotations": {"readOnlyHint": true}
+    }
+  ]
+}
+```
+
+operations 包含该 skill 对当前身份开放的操作，可有多项，输入 schema 为必需，输出 schema 可选。未变化时返回 304、无响应体，并带当前 X-Skill-Visibility-ID。服务端必须先授权再判断 ETag；客户端只在身份一致且本地内容完整时接受 304。
+
+网关在服务端把 MCP 工具或 OpenAPI 操作转换成统一 operations，因此第一阶段不需要给 CLI 额外暴露 OpenAPI 原文或供应商连接配置。上游地址和长期凭据保留在网关。skill JSON 不包含任意脚本、环境变量读取指令或新的凭据发送目标。
+
+schema_version 表示文档格式，revision 表示这个 skill 及其操作契约的内容版本。revision 是不透明字符串，不比较大小，也不放进 URL 路径；内容变化时创建新 revision。第一阶段只读取当前版本，不提供历史版本固定执行。
+
+## 7. 调用插件：一个统一入口
+
+```http
+POST /api/v1/skills/github/invoke HTTP/1.1
+Authorization: Bearer <gateway-token>
+Content-Type: application/json
+```
+
+```json
+{
+  "operation": "get_me",
+  "revision": "3",
+  "arguments": {}
+}
+```
+
+三个字段分别表示操作名、客户端读取并验证过的 skill 版本、输入参数。skill_id 已在路径中，不必在请求体重复。revision 是必填的乐观并发检查条件，不是强迫服务端执行任意历史版本的指令。
+
+服务端按以下顺序处理：验证身份与操作权限 → 解析当前 skill 版本 → 检查请求 revision → 按该版本验证参数 → 路由到供应商 MCP/API → 封装结果。revision 不一致时，在发送上游业务请求前返回 409 REVISION_CHANGED，不能静默切换到新版执行。版本检查与执行计划解析应绑定同一份服务端配置，不能检查旧版后又按新版派发。
+
+已派发的请求依照当时接受的版本继续处理，除非服务端明确中止；发布新版本不意味着已经发出的请求没有执行。
+
+成功响应：
+
+```json
+{
+  "ok": true,
+  "data": {
+    "revision": "3",
+    "result": {"login": "example-user"}
+  }
+}
+```
+
+结果为示意值，不是真实账号数据。结果结构由操作定义决定，原始供应商响应不必直接暴露。
+
+版本不一致：
+
+```json
+{
+  "ok": false,
+  "code": "REVISION_CHANGED",
+  "error": "Skill revision changed",
+  "hint": "Reload this skill and validate the operation again."
+}
+```
+
+CLI 重新 GET 该 skill 并检查新定义，但不自动重放有副作用操作。超时/断连后结果可能未知；第一阶段不承诺自动重试、通用幂等或 exactly-once。
+
+![单 skill 配置与统一调用交互](assets/gateway-invoke-sequence.svg)
+
+![读取后发生版本变化的拒绝与恢复交互](assets/gateway-revision-sequence.svg)
+
+网关模式中，CLI 仅发送网关身份和统一操作请求，不直接连接供应商 MCP，也不自行拼接供应商 API。网关将 operation 映射为 MCP tools/call 或相应 HTTP 请求，并持有供应商凭据。直连模式继续使用 CLI 现有协议适配器，两条路径不混用。
+
+## 8. 版本更新：按使用触发条件请求
+
+第一阶段不维护全局 delta，也不提供批量版本检查。只在再次使用一个已缓存 skill 时，携带它的 ETag 请求同一个配置接口：
+
+| 响应 | 客户端行为 |
+|---|---|
+| 304 | 身份视图一致且缓存完整时，复用该配置 |
+| 200 + 新 revision | 校验完整响应，再原子替换当前指针 |
+| 404 SKILL_NOT_AVAILABLE | 停止使用；不回退旧版本或其他账号 |
+| 下载失败/内容无效 | 本次请求失败，不发布半份新配置 |
+
+这是最小的按需版本更新机制。离线很久也无需重放全局日志；再次使用时直接获取当前配置。若未来确有大量已缓存条目的批量检查需求，再单独评估 delta/check 接口。
+
+![条件获取与配置更新交互](assets/gateway-delta-sequence.svg)
+
+调用前确认配置不能锁定权限或版本；invoke 仍独立验证授权和 revision，以处理读取与调用之间发生的变化。
+
+## 9. 本地缓存与身份隔离
+
+![单 skill 缓存状态机](assets/gateway-cache-state.svg)
+
+客户端只缓存访问过的 skill；第一阶段用 JSON 文件与内存索引，不引入 SQLite。建议缓存键为网关地址、账号、visibility_id、skill ID 和 revision。目录组件使用摘要/固定编码，不把远端 ID 原样拼接成文件路径。
+
+```text
+<UserCacheDir>/skill-cli/registries/
+  <gateway-hash>/<account-hash>/<visibility-hash>/
+    active.json
+    skills/<skill-id-hash>/<revision-hash>/skill.json
+```
+
+skill.json 包含该 skill 的 operations。写临时文件并完整校验后，再原子发布文件和当前指针；并发写入加本地锁。没有完整缓存文件时不能接受 304，应重新获取响应体。切换账号或可见范围时切换分区，不携带另一分区的 ETag。
+
+令牌轮换不必然等于账号变化；visibility_id 是服务端视图标识，不是授权令牌。默认在线调用需要实时确认当前权限；本地缓存和旧 revision 不构成离线执行许可。
+
+![撤权后缓存不能绕过授权](assets/gateway-auth-sequence.svg)
+
+## 10. 现有模块、存储与密钥保护
+
+| 数据/模块 | 现有实现或设计 |
+|---|---|
+| 本地 BM25 | search.go 自写 Go 标准库实现，k1=1.2、b=0.75；没有第三方检索库或向量模型 |
+| BM25 索引 | 每次搜索在内存构建，不落盘；远端跨插件搜索由网关维护 |
+| 匿名工具目录缓存 | 已实现；Runtime 内存中的 Capability JSON + TTL + generation，默认 TTL=0 |
+| Provider/MCP 会话 | 已实现；Runtime 内复用，结束时关闭 |
+| 单 skill 配置磁盘缓存 | 本方案拟新增；按身份和版本保存少量 JSON，区别于现有内存目录缓存 |
+| OpenAPI 导入快照 | 已实现；配置旁 .skill-cli-specs/，与远端三接口设计独立 |
+| OAuth 锁文件 | 已实现；UserCacheDir/skill-cli/oauth-locks/，不保存 token |
+| 业务结果 | 不默认作为元数据缓存保存 |
+
+![凭据存储与使用边界](assets/skill-cli-credentials.svg)
+
+现有 go-keyring 使用 Windows Credential Manager、macOS Keychain 或 Linux Secret Service；没有自建加密 SQLite 文件，保护依赖 OS。环境变量来源没有额外加密，实际使用时秘密会成为进程内明文，或进入可信 stdio 子进程环境。Keyring 不能隔离同 OS 用户的其他进程。
+
+远端目录与 invoke 使用可信宿主提供的网关身份；供应商长期令牌放在远端网关。skill JSON 不能指定读取本机密钥或把令牌发送到其他来源。网关按 tenant、principal、skill、operation 和资源范围实时授权。
+
+现有 skill-cli serve 是回环地址上的单身份执行网关，负责复用 Runtime；它不等于本方案的远端插件网关。两个组件的身份与部署边界必须分别管理。
+
+## 11. CLI 体验与错误处理
+
+agent 仍使用 search → describe → call。目录连接配置完成后，由 CLI 内部调用三个远端接口，agent 不手工执行下载、版本同步或规范导入。远端目录接入尚未实现，以下是目标体验：
+
+```bash
+skill-cli search "读取 GitHub 用户信息" --limit 5
+skill-cli describe github.get_me
+skill-cli call github.get_me
+```
+
+search 调用搜索接口；describe 按需获取/复用 github 的配置，再在本地取 get_me 的 schema；call 在本地验证后调用 github/invoke，附带所使用的 revision。配置里的其他操作定义不会全部输出给模型。
+
+| HTTP / code | 客户端处理 |
+|---|---|
+| 401 AUTH_REQUIRED | 显式登录或由可信宿主刷新，不回退其他账号 |
+| 404 SKILL_NOT_AVAILABLE | 不存在、下架或不可见，统一停止使用 |
+| 409 REVISION_CHANGED | 重新获取配置并验证，不自动重放业务操作 |
+| 409 CURSOR_EXPIRED | 重新搜索，不拼接过期分页 |
+| 429 RATE_LIMITED | 遵循 Retry-After，业务调用不盲目重试 |
+| 5xx / TIMEOUT | 返回明确失败；未知结果不当作未执行 |
+
+## 12. 验证标准与后续扩展
+
+| 场景 | 必须验证的结果 |
+|---|---|
+| 全局 1,000 / 10,000 个 skill | 搜索只返回 top-k 摘要，选择前不下载完整配置 |
+| 仅访问一个 skill | 只获取该 skill，不连接全部 MCP |
+| 一个 skill 有多个操作 | 配置统一包含这些操作，调用时明确指定 operation |
+| 版本未变化 | 同身份条件请求返回 304 |
+| 配置已更新 | 返回新版完整 skill JSON，原子发布，不下载所有插件 |
+| 读取与调用之间升级 | invoke 返回 REVISION_CHANGED，不按新版偷偷执行旧参数 |
+| 权限撤销或账号切换 | 缓存和 ETag 不能绕过授权 |
+| 下载中断与并发写入 | 不发布不完整配置，不错误推进 revision |
+| token 与性能测量 | 区分网络下载、内存 schema 与模型输出，报告真实请求数 |
+
+一个 skill 的 schema 特别大时，应先限制响应大小、压缩传输并合理拆分 skill。第一阶段按 skill 加载，单工具 schema 懒加载、历史版本 API、批量 delta 和 MCP 兼容入口都不在必要接口范围，后续根据测量再增加。
+
+相关文档：[使用手册](usage.zh-CN.md)、[HTML 使用手册](expert-guide.html)、[HTML 技术设计与交互图](architecture.html)。

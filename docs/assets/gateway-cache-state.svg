@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 785" role="img" aria-labelledby="title desc">
+<title id="title">单 skill 缓存状态机</title><desc id="desc">配置文件不可变保存，latest 指针与可用性可变化；失败不发布半份新配置。</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10" fill="#527589"/></marker></defs>
+<style>text{font-family:system-ui,'Microsoft YaHei','PingFang SC',sans-serif;fill:#203c4e}.title{font-size:25px;font-weight:700}.heading{font-size:20px;font-weight:650}.detail{font-size:17px}.note{font-size:16px;fill:#506d7e}.line{fill:none;stroke:#527589;stroke-width:2;marker-end:url(#arrow)}rect{stroke:#9bb3c3;stroke-width:1.3}</style>
+<rect x="1" y="1" width="1118" height="783" rx="12" fill="white"/>
+<text x="30" y="42" class="title">单 skill 缓存状态机</text>
+<rect x="30" y="95" width="300" height="106" rx="8" fill="#f4f8fb"/>
+<text x="47" y="126" class="heading">absent · 未获取</text>
+<text x="47" y="155" class="detail">首次选择某个 skill</text>
+<text x="47" y="180" class="detail">没有本地配置</text>
+<rect x="410" y="95" width="300" height="106" rx="8" fill="#f4f8fb"/>
+<text x="427" y="126" class="heading">fetching · 获取中</text>
+<text x="427" y="155" class="detail">只下载选中的 skill</text>
+<text x="427" y="180" class="detail">校验身份 / revision / 内容</text>
+<rect x="790" y="95" width="300" height="106" rx="8" fill="#f4f8fb"/>
+<text x="807" y="126" class="heading">ready · 可用缓存</text>
+<text x="807" y="155" class="detail">配置完整，版本固定</text>
+<text x="807" y="180" class="detail">使用前仍确认可见性</text>
+<path d="M330 147H402" class="line"/>
+<text x="338" y="132" class="note">选择</text>
+<path d="M710 147H782" class="line"/>
+<text x="715" y="132" class="note">200</text>
+<rect x="30" y="361" width="300" height="131" rx="8" fill="#fff8ed"/>
+<text x="47" y="392" class="heading">失败 · 不发布</text>
+<text x="47" y="421" class="detail">超时 / 内容无效 / 中断</text>
+<text x="47" y="446" class="detail">保留旧不可变文件</text>
+<text x="47" y="471" class="detail">本次请求明确失败</text>
+<rect x="790" y="361" width="300" height="131" rx="8" fill="#fff8ed"/>
+<text x="807" y="392" class="heading">stale · 待更新</text>
+<text x="807" y="421" class="detail">invoke 返回版本变化</text>
+<text x="807" y="446" class="detail">重新 GET 并校验配置</text>
+<text x="807" y="471" class="detail">不自动重放原业务调用</text>
+<path d="M560 201V287H180V353" class="line"/>
+<text x="260" y="276" class="note">失败</text>
+<path d="M940 201V353" class="line"/>
+<text x="954" y="284" class="note">版本变化</text>
+<path d="M790 420H755V252H560V209" class="line"/>
+<text x="585" y="242" class="note">重新获取并验证</text>
+<rect x="410" y="609" width="680" height="107" rx="8" fill="#fcefed"/>
+<text x="427" y="640" class="heading">unavailable · 停止使用</text>
+<text x="427" y="669" class="detail">404 / 当前不可见：不回退其他账号或旧版本</text>
+<text x="427" y="694" class="detail">每次 invoke 均由网关实时检查权限和 revision</text>
+<path d="M1090 160H1105V664H1098" class="line"/>
+<text x="455" y="571" class="note">撤权 / 下架 / 不可见</text>
+<path d="M940 492V601" class="line"/>
+<text x="30" y="755" class="note">同身份条件 GET 返回 304 时保持 ready；账号或 visibility 改变后使用另一缓存分区。</text>
+</svg>

@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "providers": {
+    "tencent_docs": {
+      "type": "mcp",
+      "transport": "http",
+      "url": "https://docs.qq.com/openapi/mcp",
+      "description": "Tencent Docs: discover tools and read documents accessible to your personal account.",
+      "headers": {
+        "Authorization": "${keyring:tencent-docs}"
+      }
+    },
+    "github": {
+      "type": "mcp",
+      "transport": "http",
+      "url": "https://api.githubcopilot.com/mcp/",
+      "description": "GitHub: inspect the current user and tools accessible with your personal access token.",
+      "headers": {
+        "Authorization": "Bearer ${keyring:github}"
+      }
+    }
+  }
+}

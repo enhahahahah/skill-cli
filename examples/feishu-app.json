@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "providers": {
+    "feishu_app": {
+      "type": "mcp",
+      "transport": "stdio",
+      "description": "Official Feishu OpenAPI MCP using an application identity; exposes one read-only tenant query.",
+      "command": [
+        "node",
+        ".skill-cli-tools/node_modules/@larksuiteoapi/lark-mcp/dist/cli.js",
+        "mcp",
+        "--token-mode",
+        "tenant_access_token",
+        "--tools",
+        "tenant.v2.tenant.query",
+        "--language",
+        "zh"
+      ],
+      "env": {
+        "APP_ID": "${keyring:feishu-demo-app-id}",
+        "APP_SECRET": "${keyring:feishu-demo-app-secret}"
+      },
+      "allow": ["tenant_v2_tenant_query"]
+    }
+  }
+}

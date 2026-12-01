@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 1250" role="img" aria-labelledby="title desc">
+<title id="title">skill-cli 模块设计</title><desc id="desc">命令前端通过 Runtime 协调配置、发现、凭据、协议执行；新增 Catalog Client 和按身份版本隔离的元数据磁盘缓存。现有模块实线，拟新增模块虚线。</desc>
+<style>text{font-family:system-ui,'Microsoft YaHei','PingFang SC',sans-serif;fill:#213e50}</style>
+<text x="30" y="46" font-size="26" fill="#213e50" font-weight="650">skill-cli 模块设计</text>
+<text x="30" y="77" font-size="17" fill="#526e7e">实线：现有模块 / 扩展现有模块    虚线：拟新增模块</text>
+<rect x="30" y="105" width="1060" height="88" rx="8" fill="#edf5fb" stroke="#9fb6c5" stroke-width="2"/>
+<text x="48" y="137" font-size="20" fill="#213e50" font-weight="650">CLI 命令前端 · internal/cli · Cobra</text>
+<text x="48" y="170" font-size="18" fill="#213e50">search / list / describe / call / request；解析参数，输出统一 JSON 信封</text>
+<path d="M560 193V231" stroke="#4e748b" stroke-width="3"/><path d="M553 227L560 239L567 227" fill="#4e748b"/>
+<rect x="30" y="248" width="1060" height="104" rx="8" fill="#eaf4f1" stroke="#9fb6c5" stroke-width="2"/>
+<text x="48" y="281" font-size="20" fill="#213e50" font-weight="650">Runtime 调度层 · internal/capability</text>
+<text x="48" y="315" font-size="18" fill="#213e50">Request 分发 → 操作白名单 → 按需装载 → 参数与契约检查 → 执行与错误处理</text>
+<path d="M560 352V386" stroke="#4e748b" stroke-width="3"/><path d="M553 382L560 394L567 382" fill="#4e748b"/>
+<rect x="30" y="403" width="1060" height="532" rx="8" fill="#f7fafc" stroke="#9fb6c5" stroke-width="2"/>
+<text x="48" y="434" font-size="18" fill="#213e50" font-weight="650">职责模块：由 Runtime 协调，不是六个独立部署的服务</text>
+<rect x="50" y="466" width="326" height="187" rx="8" fill="#fff" stroke="#9fb6c5" stroke-width="2"/>
+<text x="66" y="501" font-size="20" fill="#213e50" font-weight="650">配置管理【现有】</text>
+<text x="66" y="535" font-size="17" fill="#213e50">本地 / 远程 JSON 校验</text>
+<text x="66" y="562" font-size="17" fill="#213e50">MCP / OpenAPI 导入</text>
+<text x="66" y="589" font-size="17" fill="#213e50">代理、版本与升级设置</text>
+<text x="66" y="616" font-size="17" fill="#213e50">目录连接设置：待扩展</text>
+<rect x="397" y="466" width="326" height="187" rx="8" fill="#fff" stroke="#9fb6c5" stroke-width="2"/>
+<text x="413" y="501" font-size="20" fill="#213e50" font-weight="650">发现与搜索【扩展】</text>
+<text x="413" y="535" font-size="17" fill="#213e50">本地 BM25：自写 Go</text>
+<text x="413" y="562" font-size="17" fill="#213e50">远端跨插件搜索：待接入</text>
+<text x="413" y="589" font-size="17" fill="#213e50">只向 agent 返回少量摘要</text>
+<text x="413" y="616" font-size="17" fill="#213e50">describe 展示目标操作 schema</text>
+<rect x="744" y="466" width="326" height="187" rx="8" fill="#fff" stroke="#9fb6c5" stroke-width="2"/>
+<text x="760" y="501" font-size="20" fill="#213e50" font-weight="650">凭据与 OAuth【现有】</text>
+<text x="760" y="535" font-size="17" fill="#213e50">headers / env 模板解析</text>
+<text x="760" y="562" font-size="17" fill="#213e50">go-keyring / env / command</text>
+<text x="760" y="589" font-size="17" fill="#213e50">PKCE、回调、令牌刷新</text>
+<text x="760" y="616" font-size="17" fill="#213e50">秘密不写入目录配置</text>
+<rect x="50" y="699" width="326" height="187" rx="8" fill="#fff8e9" stroke="#c19c52" stroke-width="2" stroke-dasharray="8 7"/>
+<text x="66" y="734" font-size="20" fill="#213e50" font-weight="650">Catalog Client【新增】</text>
+<text x="66" y="768" font-size="17" fill="#213e50">GET /api/v1/skills?q=…</text>
+<text x="66" y="795" font-size="17" fill="#213e50">按需获取单个 skill JSON</text>
+<text x="66" y="822" font-size="17" fill="#213e50">配置包含该 skill 的操作</text>
+<text x="66" y="849" font-size="17" fill="#213e50">ETag 条件请求与版本校验</text>
+<rect x="397" y="699" width="326" height="187" rx="8" fill="#fff" stroke="#9fb6c5" stroke-width="2"/>
+<text x="413" y="734" font-size="20" fill="#213e50" font-weight="650">元数据缓存【扩展】</text>
+<text x="413" y="768" font-size="17" fill="#213e50">现有：匿名目录内存 TTL</text>
+<text x="413" y="795" font-size="17" fill="#213e50">新增：按身份 / 版本存 JSON</text>
+<text x="413" y="822" font-size="17" fill="#213e50">ETag / invoke revision 校验</text>
+<text x="413" y="849" font-size="17" fill="#213e50">不缓存业务调用结果</text>
+<rect x="744" y="699" width="326" height="187" rx="8" fill="#fff" stroke="#9fb6c5" stroke-width="2"/>
+<text x="760" y="734" font-size="20" fill="#213e50" font-weight="650">协议执行【扩展】</text>
+<text x="760" y="768" font-size="17" fill="#213e50">直连：MCP / OpenAPI / HTTP</text>
+<text x="760" y="795" font-size="17" fill="#213e50">网关：POST /{id}/invoke</text>
+<text x="760" y="822" font-size="17" fill="#213e50">请求体附 operation / revision</text>
+<text x="760" y="849" font-size="17" fill="#213e50">供应商协议转换留在网关</text>
+<path d="M560 935V972" stroke="#4e748b" stroke-width="3"/><path d="M553 968L560 980L567 968" fill="#4e748b"/>
+<rect x="30" y="989" width="1060" height="111" rx="8" fill="#edf5fb" stroke="#9fb6c5" stroke-width="2"/>
+<text x="48" y="1023" font-size="20" fill="#213e50" font-weight="650">外部执行边界</text>
+<text x="48" y="1055" font-size="18" fill="#213e50">插件网关：/api/v1/skills…，持有供应商凭据并实时授权</text>
+<text x="48" y="1084" font-size="18" fill="#213e50">本地配置模式：也可直接连接 MCP / OpenAPI / HTTP 服务</text>
+<text x="30" y="1159" font-size="17" fill="#213e50">存储：系统凭据库保存秘密；Runtime 保存内存状态；目录磁盘缓存属于新增设计。</text>
+<text x="30" y="1194" font-size="17" fill="#213e50">检索：无第三方 BM25 库，无 SQLite，无本地向量数据库。</text>
+<text x="30" y="1229" font-size="17" fill="#213e50">客户端校验不替代服务端授权；同 OS 用户进程不能只靠 Keyring 相互隔离。</text>
+</svg>

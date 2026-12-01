@@ -15,6 +15,8 @@ Explicit [MCP OAuth login](docs/oauth.md) now supports discovery, PKCE, a loopba
 
 中文完整操作手册（Bash / PowerShell 双版本）：[usage.zh-CN.md](docs/usage.zh-CN.md)。
 
+按需插件目录与版本管理技术方案：[Markdown](docs/technical-design.zh-CN.md) · [离线 HTML 架构与交互图](docs/architecture.html)。远端 `/api/v1/skills` 目录接口为设计契约，尚未实现。
+
 ## Configuration distribution and maintenance
 
 ```sh

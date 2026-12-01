@@ -1,0 +1,25 @@
+{
+  "verified_on": "2026-12-01",
+  "verification": "live account smoke check",
+  "client": "skill-cli",
+  "endpoint": "https://api.githubcopilot.com/mcp/",
+  "authentication": "personal access token / Bearer",
+  "secret_storage": "Windows Credential Manager via keyring:github",
+  "checks": [
+    {"step": "local keyring readiness", "state": "ready", "exit_code": 0},
+    {"step": "MCP tool discovery", "ok": true, "exit_code": 0},
+    {"step": "github.get_me", "ok": true, "exit_code": 0},
+    {
+      "step": "github.search_repositories",
+      "query": "repo:wolvever/skill-cli",
+      "perPage": 1,
+      "minimal_output": true,
+      "ok": true,
+      "total_count": 1,
+      "repository": "wolvever/skill-cli",
+      "exit_code": 0
+    }
+  ],
+  "business_mutations": 0,
+  "secret_values_recorded": false
+}

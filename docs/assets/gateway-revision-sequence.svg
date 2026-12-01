@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 899" role="img" aria-labelledby="title desc">
+<title id="title">交互五：读取后发生升级，拒绝旧版本调用</title><desc id="desc">从上到下表示时间；箭头为请求与响应，虚线为返回。</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10" fill="#527589"/></marker></defs>
+<style>text{font-family:system-ui,'Microsoft YaHei','PingFang SC',sans-serif;fill:#203c4e}.title{font-size:25px;font-weight:700}.heading{font-size:20px;font-weight:650}.detail{font-size:17px}.note{font-size:16px;fill:#506d7e}.line{fill:none;stroke:#527589;stroke-width:2;marker-end:url(#arrow)}rect{stroke:#9bb3c3;stroke-width:1.3}</style>
+<rect x="1" y="1" width="1118" height="897" rx="12" fill="white"/>
+<text x="30" y="42" class="title">交互五：读取后发生升级，拒绝旧版本调用</text>
+<rect x="28" y="74" width="224" height="52" rx="7" fill="#edf5fa"/>
+<text x="140" y="106" text-anchor="middle" class="heading">Agent</text>
+<path d="M140 126V824" stroke="#bbcad4" stroke-dasharray="5 5"/>
+<rect x="308" y="74" width="224" height="52" rx="7" fill="#edf5fa"/>
+<text x="420" y="106" text-anchor="middle" class="heading">skill-cli / Runtime</text>
+<path d="M420 126V824" stroke="#bbcad4" stroke-dasharray="5 5"/>
+<rect x="588" y="74" width="224" height="52" rx="7" fill="#edf5fa"/>
+<text x="700" y="106" text-anchor="middle" class="heading">插件网关</text>
+<path d="M700 126V824" stroke="#bbcad4" stroke-dasharray="5 5"/>
+<rect x="868" y="74" width="224" height="52" rx="7" fill="#edf5fa"/>
+<text x="980" y="106" text-anchor="middle" class="heading">当前配置 / 版本</text>
+<path d="M980 126V824" stroke="#bbcad4" stroke-dasharray="5 5"/>
+<text x="280.0" y="161" text-anchor="middle" class="detail">call 使用已读取的 revision=3</text>
+<path d="M140 177H420" class="line"/>
+<text x="560.0" y="227" text-anchor="middle" class="detail">POST /api/v1/skills/github/invoke</text>
+<text x="560.0" y="249" text-anchor="middle" class="detail">operation + revision=3 + arguments</text>
+<path d="M420 265H700" class="line"/>
+<text x="840.0" y="337" text-anchor="middle" class="detail">授权后读取当前执行配置</text>
+<path d="M700 353H980" class="line"/>
+<text x="840.0" y="425" text-anchor="middle" class="detail">当前 revision=4</text>
+<path d="M980 441H700" class="line" stroke-dasharray="6 4"/>
+<text x="560.0" y="491" text-anchor="middle" class="detail">409 REVISION_CHANGED</text>
+<text x="560.0" y="513" text-anchor="middle" class="detail">未发起供应商业务调用</text>
+<path d="M700 529H420" class="line" stroke-dasharray="6 4"/>
+<text x="560.0" y="601" text-anchor="middle" class="detail">GET /api/v1/skills/github</text>
+<path d="M420 617H700" class="line"/>
+<text x="560.0" y="689" text-anchor="middle" class="detail">新版配置 + revision=4</text>
+<path d="M700 705H420" class="line" stroke-dasharray="6 4"/>
+<text x="280.0" y="755" text-anchor="middle" class="detail">返回变化信息，重新检查参数</text>
+<text x="280.0" y="777" text-anchor="middle" class="detail">不自动重放原业务操作</text>
+<path d="M420 793H140" class="line" stroke-dasharray="6 4"/>
+<text x="30" y="875" class="note">revision 仅放在 JSON 请求体中；不提供历史版本 URL，也不偷偷按新版执行旧请求。</text>
+</svg>

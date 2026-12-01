@@ -10,6 +10,17 @@ source=ROOT/'docs/usage.zh-CN.md'
 text=source.read_text(encoding='utf8')
 body=markdown.markdown(text,extensions=['fenced_code','tables','toc'])
 body=re.sub(r'href="([^"#:]+)\.md"',r'href="https://github.com/wolvever/skill-cli/blob/main/docs/\1.md"',body)
+# Keep diagrams inline so the HTML remains one offline, printable document.
+# Prefix SVG identifiers to avoid marker/title collisions between figures.
+def inline_diagram(match):
+    name=match.group(1)
+    svg=(ROOT/'docs/assets'/name).read_text(encoding='utf8')
+    prefix=Path(name).stem
+    svg=re.sub(r'\bid="([^"]+)"',lambda m:f'id="{prefix}-{m.group(1)}"',svg)
+    svg=re.sub(r'url\(#([^\)]+)\)',lambda m:f'url(#{prefix}-{m.group(1)})',svg)
+    svg=svg.replace('aria-labelledby="title desc"',f'aria-labelledby="{prefix}-title {prefix}-desc"')
+    return '<figure class="architecture implementation">'+svg+'</figure>'
+body=re.sub(r'<p><img[^>]+src="assets/(skill-cli-[a-z-]+\.svg)"[^>]*/?></p>',inline_diagram,body)
 headings=re.findall(r'<h2 id="([^"]+)">(.*?)</h2>',body)
 nav=''.join(f'<a href="#{ident}">{title}</a>' for ident,title in headings)
 body=re.sub(r'<h2 id="([^"]+)">',r'</section><section id="section-\1"><h2 id="\1">',body)

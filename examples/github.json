@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "providers": {
+    "github": {
+      "type": "mcp",
+      "transport": "http",
+      "url": "https://api.githubcopilot.com/mcp/",
+      "description": "GitHub read-only demo: inspect the current user and search repositories.",
+      "headers": {
+        "Authorization": "Bearer ${keyring:github}"
+      },
+      "allow": ["get_me", "search_repositories"]
+    }
+  }
+}

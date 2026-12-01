@@ -1,0 +1,1083 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="skill-cli 技术设计：按需插件目录、三个 /api/v1/skills 接口、条件版本检查、内部模块与凭据边界。"><title>skill-cli 技术设计 · 架构与交互图</title><style>
+:root{--ink:#233e50;--muted:#5b7180;--line:#dce5eb;--blue:#165ea8}*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:24px}body{margin:0;color:var(--ink);background:#fff;font:16px/1.85 system-ui,"Microsoft YaHei",sans-serif}a{color:var(--blue);text-underline-offset:3px}header{border-bottom:1px solid var(--line);background:#f5f8fb}.bar{max-width:1160px;margin:auto;padding:17px 30px;display:flex;gap:24px;align-items:center}.brand{font:700 21px Consolas,monospace;text-decoration:none;color:var(--ink)}.bar span{color:var(--muted);font-size:14px}.bar a:last-child{margin-left:auto;font-size:14px}.page{max-width:1160px;margin:auto;padding:28px 30px 70px}main{max-width:1040px}h1{font-size:34px;line-height:1.5;font-weight:650;margin:10px 0 20px}h2{font-size:26px;line-height:1.6;margin:0 0 18px;font-weight:650}h3{font-size:20px;margin:26px 0 12px}p{margin:12px 0 19px}section{padding:30px 0;border-bottom:1px solid var(--line)}section:first-child{padding-top:0}.intro{font-size:13px;color:var(--muted)}.tools{display:flex;gap:12px;margin:18px 0}.tools input{flex:1;min-width:0;padding:8px 12px;border:1px solid #aebec9;border-radius:5px;font:inherit}button{font:14px system-ui;cursor:pointer;background:white;border:1px solid #b6c7d4;border-radius:5px;padding:8px 12px;color:var(--ink)}details{border:1px solid var(--line);border-radius:6px;background:#f8fafc;padding:16px 20px;margin:22px 0}summary{cursor:pointer;font-weight:650}nav{display:grid;grid-template-columns:1fr 1fr;gap:6px 22px;margin-top:13px}nav a{font-size:14px;text-decoration:none}pre{position:relative;overflow:auto;padding:42px 18px 18px;margin:20px 0 26px;border:1px solid var(--line);border-radius:6px;background:#f5f7fa;font:14px/1.7 Consolas,monospace}code{background:#eff3f6;padding:2px 4px;font:0.9em Consolas,monospace;border-radius:3px}pre code{font:inherit;background:none;padding:0}.copy{position:absolute;right:9px;top:7px;font-size:12px;padding:3px 10px}.table-wrap{overflow:auto}table{border-collapse:collapse;width:100%;font-size:14px;margin:18px 0 25px}th,td{border:1px solid var(--line);text-align:left;vertical-align:top;padding:10px 12px}th{background:#f4f7fa}.diagram{margin:24px 0;border:1px solid var(--line);border-radius:8px;padding:12px;overflow:auto;background:white}.diagram svg{display:block;width:100%;height:auto;min-width:680px}.zoom{display:block;margin:10px 0 0 auto;font-size:12px}li{margin:7px 0}dialog{width:min(1500px,96vw);max-height:94vh;padding:18px;border:1px solid var(--line);border-radius:9px}dialog::backdrop{background:#1a304bb8}dialog img{display:block;width:100%;height:auto}dialog .close{position:sticky;top:0;display:block;margin-left:auto;background:white;z-index:1}#empty{padding:15px;background:#fff5db}footer{color:var(--muted);font-size:13px;padding-top:25px}button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #81b4ef;outline-offset:3px}#notice{position:fixed;right:20px;bottom:20px;background:#243d50;color:#fff;border-radius:5px;padding:8px 15px}#notice:empty{display:none}@media(max-width:650px){.page,.bar{padding-left:17px;padding-right:17px}.bar{flex-wrap:wrap;gap:12px}nav{grid-template-columns:1fr}h1{font-size:28px}h2{font-size:23px}.tools{flex-wrap:wrap}.tools input{flex-basis:100%}pre{font-size:12px}.diagram{padding:6px}}@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}@media print{header,.tools,details,.copy,.zoom,dialog,#notice{display:none}.page{padding:0}section[hidden]{display:block!important}.diagram svg{min-width:0}.diagram{break-inside:avoid;border:0;padding:0}h2,h3{break-after:avoid}pre{white-space:pre-wrap;padding:12px}a{color:inherit}section{padding:20px 0}}
+</style></head><body><header><div class="bar"><a class="brand" href="#design">skill-cli</a><span>技术设计 / 架构与交互图</span><a href="expert-guide.html">使用手册</a></div></header><div class="page"><p class="intro">技术设计文档 · 现有实现与拟新增协议分开说明 · 2026-12-01</p><div class="tools"><input id="filter" type="search" aria-label="搜索设计章节" placeholder="搜索：API、版本、缓存、撤权、BM25…"><button id="print" type="button">打印 / 保存 PDF</button></div><details open><summary>图示索引（9 张）</summary><nav><a href="#figure-gateway-lazy-architecture">按需目录：先发现，再获取，再调用</a><a href="#figure-skill-cli-module-design">skill-cli 模块设计</a><a href="#figure-gateway-search-sequence">交互一：搜索摘要 → 选择一个 skill</a><a href="#figure-gateway-invoke-sequence">交互二：describe 读配置，call 走统一 invoke</a><a href="#figure-gateway-revision-sequence">交互五：读取后发生升级，拒绝旧版本调用</a><a href="#figure-gateway-delta-sequence">交互三：使用时检查版本，不批量同步</a><a href="#figure-gateway-cache-state">单 skill 缓存状态机</a><a href="#figure-gateway-auth-sequence">交互四：撤权后，缓存和 ETag 不能放行</a><a href="#figure-skill-cli-credentials">凭据在哪里解密、使用与保护</a></nav></details><details><summary>文档目录</summary><nav><a href="#1">1. 目标与边界</a><a href="#2">2. 总体架构</a><a href="#3-skill-cli">3. skill-cli 内部模块</a><a href="#4">4. 第一阶段只提供三个接口</a><a href="#5">5. 搜索：只返回少量摘要</a><a href="#6-skill">6. 按需获取单个 skill</a><a href="#7">7. 调用插件：一个统一入口</a><a href="#8">8. 版本更新：按使用触发条件请求</a><a href="#9">9. 本地缓存与身份隔离</a><a href="#10">10. 现有模块、存储与密钥保护</a><a href="#11-cli">11. CLI 体验与错误处理</a><a href="#12">12. 验证标准与后续扩展</a></nav></details><p id="empty" hidden>没有找到匹配章节。</p><main id="design"><section><h1 id="skill-cli">skill-cli 技术设计：按需插件目录与版本管理</h1>
+<p>本方案面向数千个插件：服务端搜索摘要，CLI 按需获取一个 skill 的 JSON 配置及其中操作定义，再调用目标操作。再次使用时通过条件请求检查版本，不同步整个目录。所有插件网关接口统一使用 <strong><code>/api/v1/skills</code></strong> 前缀，搜索写作 <code>GET /api/v1/skills?q=...</code>。</p>
+<p>本文区分现有实现与拟新增协议。CLI 的本地配置、MCP/OpenAPI/HTTP 调用、BM25、Keyring、OAuth 和本机单身份网关已经实现；远端目录搜索、单 skill 下载、版本缓存及统一调用适配属于本设计，尚未接入 CLI。文中的远端接口是待实现契约，不表示当前服务已经上线。</p>
+</section><section><h2 id="1">1. 目标与边界</h2>
+<table>
+<thead>
+<tr>
+<th>目标</th>
+<th>设计选择</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>插件持续增加而不重发 skill</td>
+<td>通用 skill 只教授 search → describe → call；插件信息由网关提供</td>
+</tr>
+<tr>
+<td>不一次拉取上千份配置</td>
+<td>搜索返回少量摘要；选中后 GET 一个 skill</td>
+</tr>
+<tr>
+<td>控制模型上下文</td>
+<td>搜索只返回摘要；选中 skill 后，describe 只输出目标操作 schema</td>
+</tr>
+<tr>
+<td>地址迁移和插件升级</td>
+<td>stable skill ID + 不可变 revision；网关对外保持稳定入口</td>
+</tr>
+<tr>
+<td>按版本更新</td>
+<td>对正在使用的 skill 做 ETag 条件请求；invoke 检查 revision</td>
+</tr>
+<tr>
+<td>不向 agent 暴露供应商长期密钥</td>
+<td>上游认证留在插件网关；客户端使用受限网关身份</td>
+</tr>
+<tr>
+<td>无额外本地服务</td>
+<td>第一阶段使用 JSON 文件与内存索引，不引入 SQLite/向量数据库</td>
+</tr>
+</tbody>
+</table>
+<p>插件网关负责供应商适配与最终授权；skill-cli 负责发现、检查、参数处理和发起调用。skill JSON 是声明式能力配置，不允许携带任意安装脚本、stdio 命令、秘密值或本机环境变量读取指令。</p>
+</section><section><h2 id="2">2. 总体架构</h2>
+<figure class="diagram" id="figure-gateway-lazy-architecture"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 1190" role="img" aria-labelledby="gateway-lazy-architecture-title gateway-lazy-architecture-desc">
+<title id="gateway-lazy-architecture-title">按需目录：先发现，再获取，再调用</title><desc id="gateway-lazy-architecture-desc">Agent 通过 CLI 搜索网关上的少量摘要；CLI 仅获取选中 skill 的完整操作配置，网关持有供应商凭据并独立授权。</desc>
+<defs><marker id="gateway-lazy-architecture-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10" fill="#527589"/></marker></defs>
+<style>text{font-family:system-ui,'Microsoft YaHei','PingFang SC',sans-serif;fill:#203c4e}.title{font-size:25px;font-weight:700}.heading{font-size:20px;font-weight:650}.detail{font-size:17px}.note{font-size:16px;fill:#506d7e}.line{fill:none;stroke:#527589;stroke-width:2;marker-end:url(#gateway-lazy-architecture-arrow)}rect{stroke:#9bb3c3;stroke-width:1.3}</style>
+<rect x="1" y="1" width="1118" height="1188" rx="12" fill="white"/>
+<text x="30" y="42" class="title">按需目录：先发现，再获取，再调用</text>
+<rect x="30" y="78" width="1060" height="80" rx="8" fill="#f4f8fb"/>
+<text x="47" y="109" class="heading">Agent / 脚本</text>
+<text x="47" y="138" class="detail">search → describe → call；通用 skill 不携带上千个插件的配置</text>
+<rect x="30" y="202" width="1060" height="306" rx="10" fill="#f2f7fb" stroke-dasharray="7 5"/>
+<text x="50" y="236" class="heading">skill-cli / 可选的本机 serve · 单身份执行上下文</text>
+<rect x="52" y="264" width="320" height="124" rx="8" fill="white"/>
+<text x="69" y="295" class="heading">目录客户端【设计】</text>
+<text x="69" y="324" class="detail">服务端搜索 top-k 摘要</text>
+<text x="69" y="349" class="detail">按需 GET 一个 skill JSON</text>
+<text x="69" y="374" class="detail">配置内包含操作 schema</text>
+<rect x="400" y="264" width="320" height="124" rx="8" fill="white"/>
+<text x="417" y="295" class="heading">Runtime【现有 + 扩展】</text>
+<text x="417" y="324" class="detail">配置校验、allow、参数验证</text>
+<text x="417" y="349" class="detail">固定 revision / 契约检查</text>
+<text x="417" y="374" class="detail">MCP / OpenAPI / HTTP 适配</text>
+<rect x="748" y="264" width="320" height="124" rx="8" fill="white"/>
+<text x="765" y="295" class="heading">缓存与凭据</text>
+<text x="765" y="324" class="detail">磁盘 skill JSON【设计】</text>
+<text x="765" y="349" class="detail">内存 BM25 / 会话【现有】</text>
+<text x="765" y="374" class="detail">网关令牌：OS/可信宿主</text>
+<text x="53" y="431" class="note">只获取访问过的内容；不拉取完整目录；本地不需要 SQLite / 向量数据库。</text>
+<text x="53" y="468" class="note">再次使用时条件 GET：304 复用，200 更新；invoke 校验读取时的 revision。</text>
+<path d="M560 158V194" class="line"/>
+<rect x="30" y="551" width="1060" height="99" rx="8" fill="#eaf4fa"/>
+<text x="47" y="582" class="heading">统一 API：/api/v1/skills</text>
+<text x="47" y="611" class="detail">GET ?q=…  ·  GET /{id}  ·  POST /{id}/invoke</text>
+<text x="47" y="636" class="detail">仅三个接口：搜索摘要、获取单个 skill 配置、调用插件中的操作</text>
+<path d="M560 508V543" class="line"/>
+<rect x="30" y="694" width="1060" height="271" rx="10" fill="#f0f8f5" stroke-dasharray="7 5"/>
+<text x="50" y="729" class="heading">远端插件网关【设计】· 所有目录读取与业务调用均验证身份</text>
+<rect x="52" y="758" width="320" height="129" rx="8" fill="white"/>
+<text x="69" y="789" class="heading">搜索与目录发布</text>
+<text x="69" y="818" class="detail">身份过滤 → 摘要检索</text>
+<text x="69" y="843" class="detail">稳定 ID + 不可变 revision</text>
+<text x="69" y="868" class="detail">搜索游标固定快照</text>
+<rect x="400" y="758" width="320" height="129" rx="8" fill="white"/>
+<text x="417" y="789" class="heading">配置与版本服务</text>
+<text x="417" y="818" class="detail">单 skill JSON + operations</text>
+<text x="417" y="843" class="detail">ETag 条件读取 / revision</text>
+<text x="417" y="868" class="detail">撤权、下架与版本变更</text>
+<rect x="748" y="758" width="320" height="129" rx="8" fill="white"/>
+<text x="765" y="789" class="heading">授权、路由与凭据</text>
+<text x="765" y="818" class="detail">tenant / principal / operation</text>
+<text x="765" y="843" class="detail">供应商 token 留在网关</text>
+<text x="765" y="868" class="detail">检查 revision 后解析执行计划</text>
+<text x="53" y="931" class="note">目录搜索的结果不是授权；缓存、版本号和只读注解都不能替代网关的实时检查。</text>
+<path d="M560 650V686" class="line"/>
+<rect x="30" y="1010" width="1060" height="99" rx="8" fill="#f4f8fb"/>
+<text x="47" y="1041" class="heading">外部供应商 MCP / API</text>
+<text x="47" y="1070" class="detail">腾讯文档、GitHub、飞书等；分别执行供应商侧权限与资源范围检查</text>
+<text x="47" y="1095" class="detail">目录发布存储与服务端检索引擎由网关选择，不成为客户端部署依赖</text>
+<path d="M560 965V1002" class="line"/>
+<text x="30" y="1156" class="note">这是目标架构。当前 CLI 已实现的内部模块、内存缓存与 Keyring 见后续两张实现图。</text>
+</svg><button class="zoom" type="button">放大图示</button></figure>
+<p>系统有两个不同的“网关”：</p>
+<table>
+<thead>
+<tr>
+<th>组件</th>
+<th>部署位置与作用</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>本机执行网关：skill-cli serve</td>
+<td>现有能力；回环地址、单配置单身份；复用 Runtime/MCP 会话，不是企业目录服务</td>
+</tr>
+<tr>
+<td>远端插件网关</td>
+<td>本方案的服务端；按用户权限搜索、发布 skill 配置、解析版本、代理 API/MCP、持有供应商凭据</td>
+</tr>
+</tbody>
+</table>
+<p>远端插件网关可以拆成目录发布、检索、配置读取、调用路由和凭据服务等内部模块；外部仍暴露统一 API。服务端存储和检索引擎可独立选择，不要求与 CLI 的 BM25 实现相同。</p>
+</section><section><h2 id="3-skill-cli">3. skill-cli 内部模块</h2>
+<figure class="diagram" id="figure-skill-cli-module-design"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 1250" role="img" aria-labelledby="skill-cli-module-design-title skill-cli-module-design-desc">
+<title id="skill-cli-module-design-title">skill-cli 模块设计</title><desc id="skill-cli-module-design-desc">命令前端通过 Runtime 协调配置、发现、凭据、协议执行；新增 Catalog Client 和按身份版本隔离的元数据磁盘缓存。现有模块实线，拟新增模块虚线。</desc>
+<style>text{font-family:system-ui,'Microsoft YaHei','PingFang SC',sans-serif;fill:#213e50}</style>
+<text x="30" y="46" font-size="26" fill="#213e50" font-weight="650">skill-cli 模块设计</text>
+<text x="30" y="77" font-size="17" fill="#526e7e">实线：现有模块 / 扩展现有模块    虚线：拟新增模块</text>
+<rect x="30" y="105" width="1060" height="88" rx="8" fill="#edf5fb" stroke="#9fb6c5" stroke-width="2"/>
+<text x="48" y="137" font-size="20" fill="#213e50" font-weight="650">CLI 命令前端 · internal/cli · Cobra</text>
+<text x="48" y="170" font-size="18" fill="#213e50">search / list / describe / call / request；解析参数，输出统一 JSON 信封</text>
+<path d="M560 193V231" stroke="#4e748b" stroke-width="3"/><path d="M553 227L560 239L567 227" fill="#4e748b"/>
+<rect x="30" y="248" width="1060" height="104" rx="8" fill="#eaf4f1" stroke="#9fb6c5" stroke-width="2"/>
+<text x="48" y="281" font-size="20" fill="#213e50" font-weight="650">Runtime 调度层 · internal/capability</text>
+<text x="48" y="315" font-size="18" fill="#213e50">Request 分发 → 操作白名单 → 按需装载 → 参数与契约检查 → 执行与错误处理</text>
+<path d="M560 352V386" stroke="#4e748b" stroke-width="3"/><path d="M553 382L560 394L567 382" fill="#4e748b"/>
+<rect x="30" y="403" width="1060" height="532" rx="8" fill="#f7fafc" stroke="#9fb6c5" stroke-width="2"/>
+<text x="48" y="434" font-size="18" fill="#213e50" font-weight="650">职责模块：由 Runtime 协调，不是六个独立部署的服务</text>
+<rect x="50" y="466" width="326" height="187" rx="8" fill="#fff" stroke="#9fb6c5" stroke-width="2"/>
+<text x="66" y="501" font-size="20" fill="#213e50" font-weight="650">配置管理【现有】</text>
+<text x="66" y="535" font-size="17" fill="#213e50">本地 / 远程 JSON 校验</text>
+<text x="66" y="562" font-size="17" fill="#213e50">MCP / OpenAPI 导入</text>
+<text x="66" y="589" font-size="17" fill="#213e50">代理、版本与升级设置</text>
+<text x="66" y="616" font-size="17" fill="#213e50">目录连接设置：待扩展</text>
+<rect x="397" y="466" width="326" height="187" rx="8" fill="#fff" stroke="#9fb6c5" stroke-width="2"/>
+<text x="413" y="501" font-size="20" fill="#213e50" font-weight="650">发现与搜索【扩展】</text>
+<text x="413" y="535" font-size="17" fill="#213e50">本地 BM25：自写 Go</text>
+<text x="413" y="562" font-size="17" fill="#213e50">远端跨插件搜索：待接入</text>
+<text x="413" y="589" font-size="17" fill="#213e50">只向 agent 返回少量摘要</text>
+<text x="413" y="616" font-size="17" fill="#213e50">describe 展示目标操作 schema</text>
+<rect x="744" y="466" width="326" height="187" rx="8" fill="#fff" stroke="#9fb6c5" stroke-width="2"/>
+<text x="760" y="501" font-size="20" fill="#213e50" font-weight="650">凭据与 OAuth【现有】</text>
+<text x="760" y="535" font-size="17" fill="#213e50">headers / env 模板解析</text>
+<text x="760" y="562" font-size="17" fill="#213e50">go-keyring / env / command</text>
+<text x="760" y="589" font-size="17" fill="#213e50">PKCE、回调、令牌刷新</text>
+<text x="760" y="616" font-size="17" fill="#213e50">秘密不写入目录配置</text>
+<rect x="50" y="699" width="326" height="187" rx="8" fill="#fff8e9" stroke="#c19c52" stroke-width="2" stroke-dasharray="8 7"/>
+<text x="66" y="734" font-size="20" fill="#213e50" font-weight="650">Catalog Client【新增】</text>
+<text x="66" y="768" font-size="17" fill="#213e50">GET /api/v1/skills?q=…</text>
+<text x="66" y="795" font-size="17" fill="#213e50">按需获取单个 skill JSON</text>
+<text x="66" y="822" font-size="17" fill="#213e50">配置包含该 skill 的操作</text>
+<text x="66" y="849" font-size="17" fill="#213e50">ETag 条件请求与版本校验</text>
+<rect x="397" y="699" width="326" height="187" rx="8" fill="#fff" stroke="#9fb6c5" stroke-width="2"/>
+<text x="413" y="734" font-size="20" fill="#213e50" font-weight="650">元数据缓存【扩展】</text>
+<text x="413" y="768" font-size="17" fill="#213e50">现有：匿名目录内存 TTL</text>
+<text x="413" y="795" font-size="17" fill="#213e50">新增：按身份 / 版本存 JSON</text>
+<text x="413" y="822" font-size="17" fill="#213e50">ETag / invoke revision 校验</text>
+<text x="413" y="849" font-size="17" fill="#213e50">不缓存业务调用结果</text>
+<rect x="744" y="699" width="326" height="187" rx="8" fill="#fff" stroke="#9fb6c5" stroke-width="2"/>
+<text x="760" y="734" font-size="20" fill="#213e50" font-weight="650">协议执行【扩展】</text>
+<text x="760" y="768" font-size="17" fill="#213e50">直连：MCP / OpenAPI / HTTP</text>
+<text x="760" y="795" font-size="17" fill="#213e50">网关：POST /{id}/invoke</text>
+<text x="760" y="822" font-size="17" fill="#213e50">请求体附 operation / revision</text>
+<text x="760" y="849" font-size="17" fill="#213e50">供应商协议转换留在网关</text>
+<path d="M560 935V972" stroke="#4e748b" stroke-width="3"/><path d="M553 968L560 980L567 968" fill="#4e748b"/>
+<rect x="30" y="989" width="1060" height="111" rx="8" fill="#edf5fb" stroke="#9fb6c5" stroke-width="2"/>
+<text x="48" y="1023" font-size="20" fill="#213e50" font-weight="650">外部执行边界</text>
+<text x="48" y="1055" font-size="18" fill="#213e50">插件网关：/api/v1/skills…，持有供应商凭据并实时授权</text>
+<text x="48" y="1084" font-size="18" fill="#213e50">本地配置模式：也可直接连接 MCP / OpenAPI / HTTP 服务</text>
+<text x="30" y="1159" font-size="17" fill="#213e50">存储：系统凭据库保存秘密；Runtime 保存内存状态；目录磁盘缓存属于新增设计。</text>
+<text x="30" y="1194" font-size="17" fill="#213e50">检索：无第三方 BM25 库，无 SQLite，无本地向量数据库。</text>
+<text x="30" y="1229" font-size="17" fill="#213e50">客户端校验不替代服务端授权；同 OS 用户进程不能只靠 Keyring 相互隔离。</text>
+</svg><button class="zoom" type="button">放大图示</button></figure>
+<table>
+<thead>
+<tr>
+<th>模块</th>
+<th>现有实现</th>
+<th>本方案新增职责</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>命令前端 internal/cli</td>
+<td>Cobra；类型化 key=value；统一 JSON 输出</td>
+<td>搜索路由与远端目录连接设置；不要求 agent 手动下载配置</td>
+</tr>
+<tr>
+<td>配置加载</td>
+<td>本地/远程 JSON；MCP/OpenAPI 导入</td>
+<td>校验目录 wire document，转换成内部 ProviderConfig</td>
+</tr>
+<tr>
+<td>Capability Runtime</td>
+<td>Request 分发、allow、schema/契约检查、Provider 生命周期</td>
+<td>只装载选中的 skill；缓存版本进入调用契约</td>
+</tr>
+<tr>
+<td>发现与检索</td>
+<td>Go 自写 BM25 与 trigram 回退；匿名元数据内存缓存</td>
+<td>远端跨插件搜索；本地仅检索已取得的工具和 skill</td>
+</tr>
+<tr>
+<td>协议适配</td>
+<td>官方 MCP Go SDK、kin-openapi、Go net/http</td>
+<td>使用固定 invoke 路径；请求体携带 revision，供应商适配由网关完成</td>
+</tr>
+<tr>
+<td>凭据与 OAuth</td>
+<td>go-keyring、环境变量、秘密管理器命令、PKCE/刷新</td>
+<td>将网关身份与目录缓存身份绑定；不从配置中接受新认证来源</td>
+</tr>
+<tr>
+<td>本地目录缓存</td>
+<td>尚未实现跨进程的 skill 配置缓存</td>
+<td>按身份、skill、revision 保存少量 JSON；原子更新指针</td>
+</tr>
+</tbody>
+</table>
+<p>核心概念：</p>
+<table>
+<thead>
+<tr>
+<th>概念</th>
+<th>定义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>skill ID</td>
+<td>稳定的能力包标识，名称/地址改变时不变；不等于用户可修改的显示名称</td>
+</tr>
+<tr>
+<td>skill revision</td>
+<td>某份 skill 配置与其操作契约的不可变版本；客户端不比较数值大小</td>
+</tr>
+<tr>
+<td>ProviderConfig</td>
+<td>CLI 内部的协议、入口、白名单与凭据引用配置</td>
+</tr>
+<tr>
+<td>Capability</td>
+<td>一项操作的 ID、描述、输入/输出 schema 与注解</td>
+</tr>
+<tr>
+<td>visibility ID</td>
+<td>服务端生成的不透明可见范围标识；随账号/权限视图变化，不能当作授权令牌</td>
+</tr>
+<tr>
+<td>ETag</td>
+<td>指定身份视图下某个 HTTP 表示的校验标识，用于条件请求</td>
+</tr>
+<tr>
+<td>contractHash</td>
+<td>对执行所依赖契约的摘要；用于发现变化，不证明用户已授权</td>
+</tr>
+</tbody>
+</table>
+<p>Wire skill document 与内部 ProviderConfig 不直接等同。网关返回的 JSON 必须先通过专用解析与信任策略，不能原样合并进本地高权限配置；远端操作通过统一 invoke 接口执行。</p>
+<h3 id="31-skillprovidercapability">3.1 Skill、Provider、Capability 的关系</h3>
+<p>Skill 组织一组相关能力，Provider 定义如何连接服务，Capability 表示可以执行的具体工具操作。<strong>一个 Provider 可以提供多个 Capability；一个 Skill 在概念上可以使用一个或多个 Provider。</strong> 它们是三个层次，不是三个独立服务。本文第一版远端目录为简化发布与路由，暂约定一个 Skill JSON 包装一个 Provider；这是一项设计约束，不是 Skill 的定义。</p>
+<table>
+<thead>
+<tr>
+<th>概念</th>
+<th>职责</th>
+<th>回答的问题</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Skill（能力包）</td>
+<td>发布用途说明、版本和 Provider 连接信息</td>
+<td>这组能力能解决什么问题？</td>
+</tr>
+<tr>
+<td>Provider（服务提供方）</td>
+<td>定义协议、入口、认证绑定和操作白名单</td>
+<td>连接哪个服务，通过什么方式连接？</td>
+</tr>
+<tr>
+<td>Capability（工具操作）</td>
+<td>定义一项操作的 ID、描述、输入/输出 schema 和注解</td>
+<td>具体执行什么，需要什么参数？</td>
+</tr>
+</tbody>
+</table>
+<p><strong>当前实现与目录设计的边界：</strong> 当前本地配置直接定义 Provider，再由 Provider 发现 Capability；Skill 尚不是独立的运行时对象。现有通用 SKILL.md 是教 agent 使用 CLI 的指令文件，也不等同于一个 Provider。新目录中的 Skill JSON 是发布单元，包装某组能力的用途、版本和连接配置，经校验后转换成内部 ProviderConfig。</p>
+<h3 id="32">3.2 具体例子：手册中的飞书应用</h3>
+<p>使用手册提供了 <a href="../examples/feishu-app.json">examples/feishu-app.json</a>，通过本地 stdio 连接飞书官方 OpenAPI MCP，并从系统凭据库读取应用凭据。其概念关系如下：</p>
+<pre><code class="language-text">Skill：飞书应用能力包（目录方案中的发布单元）
+  │  用途、说明、版本与连接配置
+  │
+  └─ Provider：feishu_app（当前配置中已存在）
+       │  协议：MCP stdio
+       │  服务：飞书官方 OpenAPI MCP 子进程
+       │  认证：Keyring → APP_ID / APP_SECRET 环境变量
+       │
+       └─ Capability：tenant_v2_tenant_query
+            功能：读取当前应用所属的租户信息
+            输入：无必填参数
+</code></pre>
+<p>这里的“飞书应用能力包”用于解释新目录的包装层；该本地示例文件并没有声明一个已经实现的独立 Skill 对象。文件中的 <code>providers.feishu_app</code> 是实际 Provider 配置，<code>tenant_v2_tenant_query</code> 则是 MCP 发现返回的操作名。</p>
+<table>
+<thead>
+<tr>
+<th>层级</th>
+<th>示例中的具体内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Skill</td>
+<td>飞书应用能力的用途、使用说明；在新目录设计中还包含 ID 和 revision</td>
+</tr>
+<tr>
+<td>Provider</td>
+<td>providers.feishu_app；配置 command、transport、env 和 allow</td>
+</tr>
+<tr>
+<td>Capability</td>
+<td>tenant_v2_tenant_query；MCP 提供其工具描述与输入 schema</td>
+</tr>
+</tbody>
+</table>
+<p>命令中的目标层次也不同，以下命令在 Bash 与 PowerShell 中相同：</p>
+<pre><code class="language-bash"># 查看 feishu_app 提供哪些工具操作
+skill-cli --config examples/feishu-app.json list feishu_app
+
+# 查看一个具体操作的参数定义
+skill-cli --config examples/feishu-app.json describe feishu_app.tenant_v2_tenant_query
+
+# 执行这个操作
+skill-cli --config examples/feishu-app.json call feishu_app.tenant_v2_tenant_query
+</code></pre>
+<p>完整操作 ID 的组成是：</p>
+<pre><code class="language-text">feishu_app . tenant_v2_tenant_query
+──────────   ────────────────────
+Provider 名        操作名
+</code></pre>
+<p>该示例通过官方 MCP 的 tools 选项和 CLI 的 allow 只暴露一个只读操作，便于验证。Provider 一般可以提供多个 Capability；增加操作还需同步调整服务器启用的工具、CLI 白名单及上游应用权限。租户查询需要 tenant:tenant:readonly 权限，能发现工具不等于已经取得执行权限。</p>
+<p>OpenAPI 遵循相同概念：手册中的 pets 是 Provider，getPet 是从规范解析出来的 Capability，完整 ID 为 pets.getPet。区别在于 MCP 通过协议发现工具，OpenAPI 通过规范解析操作；上层调用均使用 describe / call。</p>
+<h3 id="33-provider-capability-demo">3.3 一个 Provider 提供多个 Capability：本地 demo</h3>
+<p>飞书示例为了验证认证而只启用一个工具。手册的 <a href="../examples/demo.json">examples/demo.json</a> 更适合展示一对多关系：其中 demo 是一个 MCP Provider，连接一个服务入口 <code>http://127.0.0.1:8080/mcp</code>，提供多个独立工具操作。</p>
+<pre><code class="language-text">Provider：demo
+连接入口：http://127.0.0.1:8080/mcp
+  ├─ Capability：demo.add             两个数字相加
+  ├─ Capability：demo.echo            回传输入内容
+  ├─ Capability：demo.search_issues   搜索演示问题
+  ├─ Capability：demo.number_string   验证数字字符串格式
+  └─ Capability：demo.fail            返回演示错误
+</code></pre>
+<p>这些不是五个 Provider，而是同一服务提供的五项操作。它们共享 Provider 的连接与认证配置，各自有不同的参数 schema 和执行逻辑。serve 模式可复用同一 MCP 会话；独立 CLI 进程不会自动共享会话。</p>
+<p>在仓库根目录，终端 A 启动服务：</p>
+<pre><code class="language-bash">go run ./examples/demo-server --listen 127.0.0.1:8080
+</code></pre>
+<p>终端 B 执行以下命令，Bash 与 PowerShell 相同：</p>
+<pre><code class="language-bash"># 同一个 Provider 的工具列表
+skill-cli --config examples/demo.json list demo
+
+# 同一个 Provider 下的两个不同 Capability
+skill-cli --config examples/demo.json describe demo.add
+skill-cli --config examples/demo.json call demo.add a=2 b=3
+skill-cli --config examples/demo.json describe demo.echo
+skill-cli --config examples/demo.json call demo.echo message=hello
+</code></pre>
+<p>add 返回求和结果，echo 回传输入；二者通过相同的 demo 入口执行，而不是建立不同的服务配置。工具的实际输入字段以 describe 为准。</p>
+<h3 id="34-skill-provider">3.4 一个 Skill 可以使用多个 Provider 吗</h3>
+<p><strong>可以。</strong> 例如“把 GitHub Issue 整理到腾讯文档”是一个任务型 Skill，可能使用两组服务能力：</p>
+<pre><code class="language-text">Skill：将 GitHub Issue 整理到腾讯文档
+  ├─ Provider：github
+  │    ├─ Capability：搜索 Issue
+  │    └─ Capability：读取 Issue 详情
+  └─ Provider：tencent_docs
+       ├─ Capability：创建文档
+       └─ Capability：更新文档内容
+</code></pre>
+<p>上图的操作中文名称用于说明业务职责，不是可直接执行的工具 ID；真正调用前应通过 list/describe 取得服务当前定义。一个服务也可以被多个任务型 Skill 复用，例如“整理 Issue”和“汇总代码评审”都使用 github Provider。因此概念上 Skill 与 Provider 可以是多对多，Provider 与 Capability 是一对多。</p>
+<p>需要区分三个具体层面：</p>
+<table>
+<thead>
+<tr>
+<th>层面</th>
+<th>是否可以涉及多个 Provider</th>
+<th>当前含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Agent 的 SKILL.md 指令文件</td>
+<td>可以</td>
+<td>指导 agent 分别调用已有的多个服务；不自动授予这些服务的访问权</td>
+</tr>
+<tr>
+<td>当前本地 providers 配置</td>
+<td>可以</td>
+<td>一个配置文件定义多个 Provider；这本身不等于定义了一个组合 Skill</td>
+</tr>
+<tr>
+<td>本文第一版远端 Skill JSON</td>
+<td>暂不包含多个 Provider</td>
+<td>一个发布记录包装一个 Provider，保持配置、版本和路由简单</td>
+</tr>
+</tbody>
+</table>
+<p>多 Provider 的 Skill 会涉及各自的认证、工具命名空间、版本依赖和中间结果传递；不能只增加一个 providers 数组就假定组合执行已实现。第一阶段可由 agent 的 Skill 指令按步骤调用多个独立能力包。若后续引入可发布的组合 Skill，应显式引用各 Provider/Skill 的稳定 ID、版本约束和所需操作，并逐项授权，不能把多步操作承诺成一个自动回滚的事务。</p>
+<h3 id="35-runtime">3.5 Runtime 与发现、凭据、协议适配的关系</h3>
+<p>Runtime 是执行上下文和协调者；发现、凭据、协议适配是它组织使用的功能模块。这些模块运行在同一个 Go 程序中，不是四个独立服务，也不是每次请求必须依次经过的固定流水线。</p>
+<table>
+<thead>
+<tr>
+<th>部分</th>
+<th>职责</th>
+<th>与其他模块的关系</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Runtime</td>
+<td>接收 Request、选择 Provider、检查白名单、组织参数验证与执行、封装结果</td>
+<td>协调功能模块，并管理 Provider、会话、目录缓存的生命周期</td>
+</tr>
+<tr>
+<td>发现与搜索</td>
+<td>取得工具目录、搜索相关操作、提供 schema</td>
+<td>需要外部元数据时使用协议适配器；本地提供方摘要搜索不连接业务服务</td>
+</tr>
+<tr>
+<td>凭据与 OAuth</td>
+<td>解析引用、读取系统密钥、取得或刷新访问令牌</td>
+<td>为协议连接/请求提供认证；也可被 auth 管理命令直接使用</td>
+</tr>
+<tr>
+<td>协议适配</td>
+<td>把发现和调用转换成 MCP 消息或 HTTP 请求</td>
+<td>与外部服务通信，在需要认证时使用凭据模块</td>
+</tr>
+</tbody>
+</table>
+<pre><code class="language-text">Runtime：协调请求，管理生命周期
+  ├─ 发现与搜索 ──使用──→ 协议适配
+  ├─ 调用执行   ──使用──→ 协议适配 ──→ 外部服务
+  │                         └─使用→ 凭据 / OAuth
+  └─ 管理状态：Provider 实例、MCP 会话、目录缓存
+</code></pre>
+<p>这里的箭头表示调用/依赖关系；Provider、会话和目录缓存是 Runtime 管理的状态，不是三个功能模块都会写入的公共存储。BM25 索引在搜索时临时构建，不作为跨请求持久索引保存。凭据模块访问自己的系统凭据存储，OAuth 会话也不存进工具目录缓存。</p>
+<p>以手册中的 GitHub 提供方为例，describe 与 call 走不同的业务路径：</p>
+<pre><code class="language-text">skill-cli describe github.get_me
+  → Runtime 选择 github Provider
+  → 发现模块取得工具定义
+  → 需要远端元数据时，通过 MCP 适配器连接 GitHub
+      └─ 凭据模块从 Keyring 读取令牌，注入认证信息
+  → 向 agent 返回 get_me 的 schema
+
+skill-cli call github.get_me
+  → Runtime 检查目标和白名单，组织参数验证
+  → MCP 适配器发送 tools/call
+      └─ 凭据模块提供本次请求需要的令牌
+  → Runtime 返回统一结果
+</code></pre>
+<p>已有会话可在同一 Runtime 中复用，元数据是否复用取决于缓存策略。两段路径是职责说明，不意味着每一步都会产生独立网络请求；例如参数验证可能读取工具定义，而本地摘要搜索可以只使用配置。</p>
+<p>auth login、auth set、auth status 等管理命令可直接使用凭据/OAuth 模块，不必经过业务调用 Runtime。直接运行 CLI 时，Runtime 随命令结束而关闭；serve 模式将同一个 Runtime 保留在可信宿主上，以复用连接与会话。</p>
+</section><section><h2 id="4">4. 第一阶段只提供三个接口</h2>
+<table>
+<thead>
+<tr>
+<th>方法与路径</th>
+<th>用途</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GET /api/v1/skills?q=...&amp;limit=5&amp;cursor=...</td>
+<td>搜索可见 skill 摘要；不下载全部插件配置</td>
+</tr>
+<tr>
+<td>GET /api/v1/skills/{skill_id}</td>
+<td>按需获取一个 skill 的配置及其操作定义，支持 If-None-Match</td>
+</tr>
+<tr>
+<td>POST /api/v1/skills/{skill_id}/invoke</td>
+<td>调用该 skill 中的一项操作，网关统一适配上游 MCP/API</td>
+</tr>
+</tbody>
+</table>
+<p>三个接口分别对应“找能力、了解能力、执行能力”。第一阶段不提供历史版本读取、批量 check、独立工具清单/schema、OpenAPI 下载或远端 MCP 兼容入口。当前 skill-cli 直连 MCP/OpenAPI 的模式不受这项远端协议设计影响。</p>
+<p>CLI 命令到网关接口的对应关系：</p>
+<table>
+<thead>
+<tr>
+<th>CLI 行为</th>
+<th>网关交互</th>
+<th>本地处理</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>search</td>
+<td>GET /api/v1/skills?q=...</td>
+<td>输出少量 skill 摘要</td>
+</tr>
+<tr>
+<td>list 某个 skill / describe 操作</td>
+<td>GET /api/v1/skills/{skill_id}；已有缓存时带 ETag</td>
+<td>从 operations 中列出摘要或提取一个操作的 schema</td>
+</tr>
+<tr>
+<td>call 操作</td>
+<td>POST /api/v1/skills/{skill_id}/invoke</td>
+<td>解析参数、验证输入，并附带 operation、revision、arguments</td>
+</tr>
+<tr>
+<td>再次使用缓存</td>
+<td>仍使用同一个配置 GET，未变化返回 304</td>
+<td>复用当前身份分区中的完整配置</td>
+</tr>
+</tbody>
+</table>
+<p>若 call 时尚无当前配置，先调用配置 GET；已有会话中的配置仍需按条件请求策略确认有效性。调用图中的 describe 与 call 分别表示准备阶段和执行阶段，不把 describe 实现成新的远端接口。</p>
+<p><strong>按需加载的粒度是一个 skill，不是一个工具 schema。</strong> 获取选中的 skill 时，同时下载其可见操作定义；CLI 在本地用这些定义处理 list/describe 和参数验证，向 agent 的搜索输出仍只展示摘要，describe 才展示目标操作的 schema。这样减少接口数量，但一个 skill 内的全部操作 schema 仍有网络下载和本地内存成本，不能宣称只下载了一个工具的 schema。</p>
+</section><section><h2 id="5">5. 搜索：只返回少量摘要</h2>
+<pre><code class="language-http">GET /api/v1/skills?q=查询在线文档&amp;limit=5 HTTP/1.1
+Authorization: Bearer &lt;gateway-token&gt;
+</code></pre>
+<pre><code class="language-json">{
+  &quot;schema_version&quot;: 1,
+  &quot;visibility_id&quot;: &quot;view_42&quot;,
+  &quot;items&quot;: [
+    {
+      &quot;id&quot;: &quot;github&quot;,
+      &quot;name&quot;: &quot;GitHub&quot;,
+      &quot;description&quot;: &quot;读取用户信息和仓库内容&quot;,
+      &quot;revision&quot;: &quot;3&quot;
+    }
+  ],
+  &quot;next_cursor&quot;: null
+}
+</code></pre>
+<p>q 为空时按稳定顺序分页浏览；默认 limit=5，上限 50。服务端先按账号权限过滤，再排序。cursor 绑定查询、身份视图和搜索快照；游标过期返回 CURSOR_EXPIRED，客户端重新搜索。客户端不必获取全量目录或维护全局目录版本。</p>
+<figure class="diagram" id="figure-gateway-search-sequence"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 987" role="img" aria-labelledby="gateway-search-sequence-title gateway-search-sequence-desc">
+<title id="gateway-search-sequence-title">交互一：搜索摘要 → 选择一个 skill</title><desc id="gateway-search-sequence-desc">从上到下表示时间；箭头为请求与响应，虚线为返回。</desc>
+<defs><marker id="gateway-search-sequence-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10" fill="#527589"/></marker></defs>
+<style>text{font-family:system-ui,'Microsoft YaHei','PingFang SC',sans-serif;fill:#203c4e}.title{font-size:25px;font-weight:700}.heading{font-size:20px;font-weight:650}.detail{font-size:17px}.note{font-size:16px;fill:#506d7e}.line{fill:none;stroke:#527589;stroke-width:2;marker-end:url(#gateway-search-sequence-arrow)}rect{stroke:#9bb3c3;stroke-width:1.3}</style>
+<rect x="1" y="1" width="1118" height="985" rx="12" fill="white"/>
+<text x="30" y="42" class="title">交互一：搜索摘要 → 选择一个 skill</text>
+<rect x="28" y="74" width="224" height="52" rx="7" fill="#edf5fa"/>
+<text x="140" y="106" text-anchor="middle" class="heading">Agent</text>
+<path d="M140 126V912" stroke="#bbcad4" stroke-dasharray="5 5"/>
+<rect x="308" y="74" width="224" height="52" rx="7" fill="#edf5fa"/>
+<text x="420" y="106" text-anchor="middle" class="heading">skill-cli</text>
+<path d="M420 126V912" stroke="#bbcad4" stroke-dasharray="5 5"/>
+<rect x="588" y="74" width="224" height="52" rx="7" fill="#edf5fa"/>
+<text x="700" y="106" text-anchor="middle" class="heading">插件网关</text>
+<path d="M700 126V912" stroke="#bbcad4" stroke-dasharray="5 5"/>
+<rect x="868" y="74" width="224" height="52" rx="7" fill="#edf5fa"/>
+<text x="980" y="106" text-anchor="middle" class="heading">目录 / 检索索引</text>
+<path d="M980 126V912" stroke="#bbcad4" stroke-dasharray="5 5"/>
+<text x="280.0" y="161" text-anchor="middle" class="detail">搜索：读取在线文档</text>
+<path d="M140 177H420" class="line"/>
+<text x="560.0" y="227" text-anchor="middle" class="detail">GET /api/v1/skills</text>
+<text x="560.0" y="249" text-anchor="middle" class="detail">?q=在线文档&amp;limit=5</text>
+<path d="M420 265H700" class="line"/>
+<text x="840.0" y="337" text-anchor="middle" class="detail">按身份过滤，再检索排序</text>
+<path d="M700 353H980" class="line"/>
+<text x="840.0" y="425" text-anchor="middle" class="detail">5 个摘要 + 固定快照游标</text>
+<path d="M980 441H700" class="line" stroke-dasharray="6 4"/>
+<text x="560.0" y="513" text-anchor="middle" class="detail">摘要，无完整配置和 schema</text>
+<path d="M700 529H420" class="line" stroke-dasharray="6 4"/>
+<text x="280.0" y="601" text-anchor="middle" class="detail">展示少量候选</text>
+<path d="M420 617H140" class="line" stroke-dasharray="6 4"/>
+<text x="280.0" y="689" text-anchor="middle" class="detail">选中 tencent-docs</text>
+<path d="M140 705H420" class="line"/>
+<text x="560.0" y="777" text-anchor="middle" class="detail">GET /api/v1/skills/{id}</text>
+<path d="M420 793H700" class="line"/>
+<text x="560.0" y="843" text-anchor="middle" class="detail">skill JSON：operations</text>
+<text x="560.0" y="865" text-anchor="middle" class="detail">+ revision + ETag</text>
+<path d="M700 881H420" class="line" stroke-dasharray="6 4"/>
+<text x="30" y="963" class="note">选择之前不下载单 skill 配置；读取配置之后也不连接其他插件。</text>
+</svg><button class="zoom" type="button">放大图示</button></figure>
+</section><section><h2 id="6-skill">6. 按需获取单个 skill</h2>
+<pre><code class="language-http">GET /api/v1/skills/github HTTP/1.1
+Authorization: Bearer &lt;gateway-token&gt;
+If-None-Match: &quot;github-r3-view42&quot;
+</code></pre>
+<p>首次获取或配置变化时返回 200，并附带 ETag。响应示例：</p>
+<pre><code class="language-http">ETag: &quot;github-r3-view42&quot;
+X-Skill-Visibility-ID: view_42
+Cache-Control: private, max-age=0, must-revalidate
+Vary: Authorization
+</code></pre>
+<pre><code class="language-json">{
+  &quot;schema_version&quot;: 1,
+  &quot;visibility_id&quot;: &quot;view_42&quot;,
+  &quot;id&quot;: &quot;github&quot;,
+  &quot;revision&quot;: &quot;3&quot;,
+  &quot;name&quot;: &quot;GitHub&quot;,
+  &quot;description&quot;: &quot;读取用户信息和仓库内容&quot;,
+  &quot;operations&quot;: [
+    {
+      &quot;id&quot;: &quot;get_me&quot;,
+      &quot;description&quot;: &quot;读取当前用户信息&quot;,
+      &quot;inputSchema&quot;: {
+        &quot;type&quot;: &quot;object&quot;,
+        &quot;properties&quot;: {},
+        &quot;additionalProperties&quot;: false
+      },
+      &quot;annotations&quot;: {&quot;readOnlyHint&quot;: true}
+    }
+  ]
+}
+</code></pre>
+<p>operations 包含该 skill 对当前身份开放的操作，可有多项，输入 schema 为必需，输出 schema 可选。未变化时返回 304、无响应体，并带当前 X-Skill-Visibility-ID。服务端必须先授权再判断 ETag；客户端只在身份一致且本地内容完整时接受 304。</p>
+<p>网关在服务端把 MCP 工具或 OpenAPI 操作转换成统一 operations，因此第一阶段不需要给 CLI 额外暴露 OpenAPI 原文或供应商连接配置。上游地址和长期凭据保留在网关。skill JSON 不包含任意脚本、环境变量读取指令或新的凭据发送目标。</p>
+<p>schema_version 表示文档格式，revision 表示这个 skill 及其操作契约的内容版本。revision 是不透明字符串，不比较大小，也不放进 URL 路径；内容变化时创建新 revision。第一阶段只读取当前版本，不提供历史版本固定执行。</p>
+</section><section><h2 id="7">7. 调用插件：一个统一入口</h2>
+<pre><code class="language-http">POST /api/v1/skills/github/invoke HTTP/1.1
+Authorization: Bearer &lt;gateway-token&gt;
+Content-Type: application/json
+</code></pre>
+<pre><code class="language-json">{
+  &quot;operation&quot;: &quot;get_me&quot;,
+  &quot;revision&quot;: &quot;3&quot;,
+  &quot;arguments&quot;: {}
+}
+</code></pre>
+<p>三个字段分别表示操作名、客户端读取并验证过的 skill 版本、输入参数。skill_id 已在路径中，不必在请求体重复。revision 是必填的乐观并发检查条件，不是强迫服务端执行任意历史版本的指令。</p>
+<p>服务端按以下顺序处理：验证身份与操作权限 → 解析当前 skill 版本 → 检查请求 revision → 按该版本验证参数 → 路由到供应商 MCP/API → 封装结果。revision 不一致时，在发送上游业务请求前返回 409 REVISION_CHANGED，不能静默切换到新版执行。版本检查与执行计划解析应绑定同一份服务端配置，不能检查旧版后又按新版派发。</p>
+<p>已派发的请求依照当时接受的版本继续处理，除非服务端明确中止；发布新版本不意味着已经发出的请求没有执行。</p>
+<p>成功响应：</p>
+<pre><code class="language-json">{
+  &quot;ok&quot;: true,
+  &quot;data&quot;: {
+    &quot;revision&quot;: &quot;3&quot;,
+    &quot;result&quot;: {&quot;login&quot;: &quot;example-user&quot;}
+  }
+}
+</code></pre>
+<p>结果为示意值，不是真实账号数据。结果结构由操作定义决定，原始供应商响应不必直接暴露。</p>
+<p>版本不一致：</p>
+<pre><code class="language-json">{
+  &quot;ok&quot;: false,
+  &quot;code&quot;: &quot;REVISION_CHANGED&quot;,
+  &quot;error&quot;: &quot;Skill revision changed&quot;,
+  &quot;hint&quot;: &quot;Reload this skill and validate the operation again.&quot;
+}
+</code></pre>
+<p>CLI 重新 GET 该 skill 并检查新定义，但不自动重放有副作用操作。超时/断连后结果可能未知；第一阶段不承诺自动重试、通用幂等或 exactly-once。</p>
+<figure class="diagram" id="figure-gateway-invoke-sequence"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 1075" role="img" aria-labelledby="gateway-invoke-sequence-title gateway-invoke-sequence-desc">
+<title id="gateway-invoke-sequence-title">交互二：describe 读配置，call 走统一 invoke</title><desc id="gateway-invoke-sequence-desc">从上到下表示时间；箭头为请求与响应，虚线为返回。</desc>
+<defs><marker id="gateway-invoke-sequence-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10" fill="#527589"/></marker></defs>
+<style>text{font-family:system-ui,'Microsoft YaHei','PingFang SC',sans-serif;fill:#203c4e}.title{font-size:25px;font-weight:700}.heading{font-size:20px;font-weight:650}.detail{font-size:17px}.note{font-size:16px;fill:#506d7e}.line{fill:none;stroke:#527589;stroke-width:2;marker-end:url(#gateway-invoke-sequence-arrow)}rect{stroke:#9bb3c3;stroke-width:1.3}</style>
+<rect x="1" y="1" width="1118" height="1073" rx="12" fill="white"/>
+<text x="30" y="42" class="title">交互二：describe 读配置，call 走统一 invoke</text>
+<rect x="28" y="74" width="224" height="52" rx="7" fill="#edf5fa"/>
+<text x="140" y="106" text-anchor="middle" class="heading">Agent</text>
+<path d="M140 126V1000" stroke="#bbcad4" stroke-dasharray="5 5"/>
+<rect x="308" y="74" width="224" height="52" rx="7" fill="#edf5fa"/>
+<text x="420" y="106" text-anchor="middle" class="heading">skill-cli / Runtime</text>
+<path d="M420 126V1000" stroke="#bbcad4" stroke-dasharray="5 5"/>
+<rect x="588" y="74" width="224" height="52" rx="7" fill="#edf5fa"/>
+<text x="700" y="106" text-anchor="middle" class="heading">插件网关</text>
+<path d="M700 126V1000" stroke="#bbcad4" stroke-dasharray="5 5"/>
+<rect x="868" y="74" width="224" height="52" rx="7" fill="#edf5fa"/>
+<text x="980" y="106" text-anchor="middle" class="heading">供应商 MCP / API</text>
+<path d="M980 126V1000" stroke="#bbcad4" stroke-dasharray="5 5"/>
+<text x="280.0" y="161" text-anchor="middle" class="detail">describe github.get_me</text>
+<path d="M140 177H420" class="line"/>
+<text x="560.0" y="227" text-anchor="middle" class="detail">GET /api/v1/skills/github</text>
+<text x="560.0" y="249" text-anchor="middle" class="detail">可带 If-None-Match</text>
+<path d="M420 265H700" class="line"/>
+<text x="560.0" y="337" text-anchor="middle" class="detail">304 / skill JSON + operations</text>
+<path d="M700 353H420" class="line" stroke-dasharray="6 4"/>
+<text x="280.0" y="425" text-anchor="middle" class="detail">本地提取 get_me 的 schema</text>
+<path d="M420 441H140" class="line" stroke-dasharray="6 4"/>
+<text x="280.0" y="491" text-anchor="middle" class="detail">call github.get_me</text>
+<text x="280.0" y="513" text-anchor="middle" class="detail">CLI 在本地验证参数</text>
+<path d="M140 529H420" class="line"/>
+<text x="560.0" y="579" text-anchor="middle" class="detail">POST /api/v1/skills/github/invoke</text>
+<text x="560.0" y="601" text-anchor="middle" class="detail">get_me + revision=3 + arguments</text>
+<path d="M420 617H700" class="line"/>
+<text x="840.0" y="667" text-anchor="middle" class="detail">授权并检查 revision=3</text>
+<text x="840.0" y="689" text-anchor="middle" class="detail">再转成 MCP / HTTP 调用</text>
+<path d="M700 705H980" class="line"/>
+<text x="840.0" y="777" text-anchor="middle" class="detail">业务结果 / 明确错误</text>
+<path d="M980 793H700" class="line" stroke-dasharray="6 4"/>
+<text x="560.0" y="865" text-anchor="middle" class="detail">统一结果信封</text>
+<path d="M700 881H420" class="line" stroke-dasharray="6 4"/>
+<text x="280.0" y="953" text-anchor="middle" class="detail">结构化结果；不自动重放失败</text>
+<path d="M420 969H140" class="line" stroke-dasharray="6 4"/>
+<text x="30" y="1051" class="note">CLI 不直连供应商，也不调用独立工具/schema 接口；供应商令牌仅由网关使用。</text>
+</svg><button class="zoom" type="button">放大图示</button></figure>
+<figure class="diagram" id="figure-gateway-revision-sequence"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 899" role="img" aria-labelledby="gateway-revision-sequence-title gateway-revision-sequence-desc">
+<title id="gateway-revision-sequence-title">交互五：读取后发生升级，拒绝旧版本调用</title><desc id="gateway-revision-sequence-desc">从上到下表示时间；箭头为请求与响应，虚线为返回。</desc>
+<defs><marker id="gateway-revision-sequence-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10" fill="#527589"/></marker></defs>
+<style>text{font-family:system-ui,'Microsoft YaHei','PingFang SC',sans-serif;fill:#203c4e}.title{font-size:25px;font-weight:700}.heading{font-size:20px;font-weight:650}.detail{font-size:17px}.note{font-size:16px;fill:#506d7e}.line{fill:none;stroke:#527589;stroke-width:2;marker-end:url(#gateway-revision-sequence-arrow)}rect{stroke:#9bb3c3;stroke-width:1.3}</style>
+<rect x="1" y="1" width="1118" height="897" rx="12" fill="white"/>
+<text x="30" y="42" class="title">交互五：读取后发生升级，拒绝旧版本调用</text>
+<rect x="28" y="74" width="224" height="52" rx="7" fill="#edf5fa"/>
+<text x="140" y="106" text-anchor="middle" class="heading">Agent</text>
+<path d="M140 126V824" stroke="#bbcad4" stroke-dasharray="5 5"/>
+<rect x="308" y="74" width="224" height="52" rx="7" fill="#edf5fa"/>
+<text x="420" y="106" text-anchor="middle" class="heading">skill-cli / Runtime</text>
+<path d="M420 126V824" stroke="#bbcad4" stroke-dasharray="5 5"/>
+<rect x="588" y="74" width="224" height="52" rx="7" fill="#edf5fa"/>
+<text x="700" y="106" text-anchor="middle" class="heading">插件网关</text>
+<path d="M700 126V824" stroke="#bbcad4" stroke-dasharray="5 5"/>
+<rect x="868" y="74" width="224" height="52" rx="7" fill="#edf5fa"/>
+<text x="980" y="106" text-anchor="middle" class="heading">当前配置 / 版本</text>
+<path d="M980 126V824" stroke="#bbcad4" stroke-dasharray="5 5"/>
+<text x="280.0" y="161" text-anchor="middle" class="detail">call 使用已读取的 revision=3</text>
+<path d="M140 177H420" class="line"/>
+<text x="560.0" y="227" text-anchor="middle" class="detail">POST /api/v1/skills/github/invoke</text>
+<text x="560.0" y="249" text-anchor="middle" class="detail">operation + revision=3 + arguments</text>
+<path d="M420 265H700" class="line"/>
+<text x="840.0" y="337" text-anchor="middle" class="detail">授权后读取当前执行配置</text>
+<path d="M700 353H980" class="line"/>
+<text x="840.0" y="425" text-anchor="middle" class="detail">当前 revision=4</text>
+<path d="M980 441H700" class="line" stroke-dasharray="6 4"/>
+<text x="560.0" y="491" text-anchor="middle" class="detail">409 REVISION_CHANGED</text>
+<text x="560.0" y="513" text-anchor="middle" class="detail">未发起供应商业务调用</text>
+<path d="M700 529H420" class="line" stroke-dasharray="6 4"/>
+<text x="560.0" y="601" text-anchor="middle" class="detail">GET /api/v1/skills/github</text>
+<path d="M420 617H700" class="line"/>
+<text x="560.0" y="689" text-anchor="middle" class="detail">新版配置 + revision=4</text>
+<path d="M700 705H420" class="line" stroke-dasharray="6 4"/>
+<text x="280.0" y="755" text-anchor="middle" class="detail">返回变化信息，重新检查参数</text>
+<text x="280.0" y="777" text-anchor="middle" class="detail">不自动重放原业务操作</text>
+<path d="M420 793H140" class="line" stroke-dasharray="6 4"/>
+<text x="30" y="875" class="note">revision 仅放在 JSON 请求体中；不提供历史版本 URL，也不偷偷按新版执行旧请求。</text>
+</svg><button class="zoom" type="button">放大图示</button></figure>
+<p>网关模式中，CLI 仅发送网关身份和统一操作请求，不直接连接供应商 MCP，也不自行拼接供应商 API。网关将 operation 映射为 MCP tools/call 或相应 HTTP 请求，并持有供应商凭据。直连模式继续使用 CLI 现有协议适配器，两条路径不混用。</p>
+</section><section><h2 id="8">8. 版本更新：按使用触发条件请求</h2>
+<p>第一阶段不维护全局 delta，也不提供批量版本检查。只在再次使用一个已缓存 skill 时，携带它的 ETag 请求同一个配置接口：</p>
+<table>
+<thead>
+<tr>
+<th>响应</th>
+<th>客户端行为</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>304</td>
+<td>身份视图一致且缓存完整时，复用该配置</td>
+</tr>
+<tr>
+<td>200 + 新 revision</td>
+<td>校验完整响应，再原子替换当前指针</td>
+</tr>
+<tr>
+<td>404 SKILL_NOT_AVAILABLE</td>
+<td>停止使用；不回退旧版本或其他账号</td>
+</tr>
+<tr>
+<td>下载失败/内容无效</td>
+<td>本次请求失败，不发布半份新配置</td>
+</tr>
+</tbody>
+</table>
+<p>这是最小的按需版本更新机制。离线很久也无需重放全局日志；再次使用时直接获取当前配置。若未来确有大量已缓存条目的批量检查需求，再单独评估 delta/check 接口。</p>
+<figure class="diagram" id="figure-gateway-delta-sequence"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 811" role="img" aria-labelledby="gateway-delta-sequence-title gateway-delta-sequence-desc">
+<title id="gateway-delta-sequence-title">交互三：使用时检查版本，不批量同步</title><desc id="gateway-delta-sequence-desc">从上到下表示时间；箭头为请求与响应，虚线为返回。</desc>
+<defs><marker id="gateway-delta-sequence-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10" fill="#527589"/></marker></defs>
+<style>text{font-family:system-ui,'Microsoft YaHei','PingFang SC',sans-serif;fill:#203c4e}.title{font-size:25px;font-weight:700}.heading{font-size:20px;font-weight:650}.detail{font-size:17px}.note{font-size:16px;fill:#506d7e}.line{fill:none;stroke:#527589;stroke-width:2;marker-end:url(#gateway-delta-sequence-arrow)}rect{stroke:#9bb3c3;stroke-width:1.3}</style>
+<rect x="1" y="1" width="1118" height="809" rx="12" fill="white"/>
+<text x="30" y="42" class="title">交互三：使用时检查版本，不批量同步</text>
+<rect x="28" y="74" width="224" height="52" rx="7" fill="#edf5fa"/>
+<text x="140" y="106" text-anchor="middle" class="heading">Agent</text>
+<path d="M140 126V736" stroke="#bbcad4" stroke-dasharray="5 5"/>
+<rect x="308" y="74" width="224" height="52" rx="7" fill="#edf5fa"/>
+<text x="420" y="106" text-anchor="middle" class="heading">skill-cli</text>
+<path d="M420 126V736" stroke="#bbcad4" stroke-dasharray="5 5"/>
+<rect x="588" y="74" width="224" height="52" rx="7" fill="#edf5fa"/>
+<text x="700" y="106" text-anchor="middle" class="heading">插件网关</text>
+<path d="M700 126V736" stroke="#bbcad4" stroke-dasharray="5 5"/>
+<rect x="868" y="74" width="224" height="52" rx="7" fill="#edf5fa"/>
+<text x="980" y="106" text-anchor="middle" class="heading">本地缓存</text>
+<path d="M980 126V736" stroke="#bbcad4" stroke-dasharray="5 5"/>
+<text x="280.0" y="161" text-anchor="middle" class="detail">再次使用已缓存的 skill</text>
+<path d="M140 177H420" class="line"/>
+<text x="700.0" y="249" text-anchor="middle" class="detail">读取当前配置和 ETag</text>
+<path d="M420 265H980" class="line"/>
+<text x="700.0" y="337" text-anchor="middle" class="detail">已缓存 revision=7</text>
+<path d="M980 353H420" class="line" stroke-dasharray="6 4"/>
+<text x="560.0" y="403" text-anchor="middle" class="detail">GET /api/v1/skills/{id}</text>
+<text x="560.0" y="425" text-anchor="middle" class="detail">If-None-Match: 原 ETag</text>
+<path d="M420 441H700" class="line"/>
+<text x="560.0" y="513" text-anchor="middle" class="detail">未变化：304；变化：200 + 新配置</text>
+<path d="M700 529H420" class="line" stroke-dasharray="6 4"/>
+<text x="700.0" y="579" text-anchor="middle" class="detail">200 完整校验后原子写入</text>
+<text x="700.0" y="601" text-anchor="middle" class="detail">304 则复用完整缓存</text>
+<path d="M420 617H980" class="line"/>
+<text x="280.0" y="689" text-anchor="middle" class="detail">使用当前确认的版本继续</text>
+<path d="M420 705H140" class="line" stroke-dasharray="6 4"/>
+<text x="30" y="787" class="note">只检查正在使用的 skill；第一阶段没有批量 check、全局 delta 或历史版本接口。</text>
+</svg><button class="zoom" type="button">放大图示</button></figure>
+<p>调用前确认配置不能锁定权限或版本；invoke 仍独立验证授权和 revision，以处理读取与调用之间发生的变化。</p>
+</section><section><h2 id="9">9. 本地缓存与身份隔离</h2>
+<figure class="diagram" id="figure-gateway-cache-state"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 785" role="img" aria-labelledby="gateway-cache-state-title gateway-cache-state-desc">
+<title id="gateway-cache-state-title">单 skill 缓存状态机</title><desc id="gateway-cache-state-desc">配置文件不可变保存，latest 指针与可用性可变化；失败不发布半份新配置。</desc>
+<defs><marker id="gateway-cache-state-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10" fill="#527589"/></marker></defs>
+<style>text{font-family:system-ui,'Microsoft YaHei','PingFang SC',sans-serif;fill:#203c4e}.title{font-size:25px;font-weight:700}.heading{font-size:20px;font-weight:650}.detail{font-size:17px}.note{font-size:16px;fill:#506d7e}.line{fill:none;stroke:#527589;stroke-width:2;marker-end:url(#gateway-cache-state-arrow)}rect{stroke:#9bb3c3;stroke-width:1.3}</style>
+<rect x="1" y="1" width="1118" height="783" rx="12" fill="white"/>
+<text x="30" y="42" class="title">单 skill 缓存状态机</text>
+<rect x="30" y="95" width="300" height="106" rx="8" fill="#f4f8fb"/>
+<text x="47" y="126" class="heading">absent · 未获取</text>
+<text x="47" y="155" class="detail">首次选择某个 skill</text>
+<text x="47" y="180" class="detail">没有本地配置</text>
+<rect x="410" y="95" width="300" height="106" rx="8" fill="#f4f8fb"/>
+<text x="427" y="126" class="heading">fetching · 获取中</text>
+<text x="427" y="155" class="detail">只下载选中的 skill</text>
+<text x="427" y="180" class="detail">校验身份 / revision / 内容</text>
+<rect x="790" y="95" width="300" height="106" rx="8" fill="#f4f8fb"/>
+<text x="807" y="126" class="heading">ready · 可用缓存</text>
+<text x="807" y="155" class="detail">配置完整，版本固定</text>
+<text x="807" y="180" class="detail">使用前仍确认可见性</text>
+<path d="M330 147H402" class="line"/>
+<text x="338" y="132" class="note">选择</text>
+<path d="M710 147H782" class="line"/>
+<text x="715" y="132" class="note">200</text>
+<rect x="30" y="361" width="300" height="131" rx="8" fill="#fff8ed"/>
+<text x="47" y="392" class="heading">失败 · 不发布</text>
+<text x="47" y="421" class="detail">超时 / 内容无效 / 中断</text>
+<text x="47" y="446" class="detail">保留旧不可变文件</text>
+<text x="47" y="471" class="detail">本次请求明确失败</text>
+<rect x="790" y="361" width="300" height="131" rx="8" fill="#fff8ed"/>
+<text x="807" y="392" class="heading">stale · 待更新</text>
+<text x="807" y="421" class="detail">invoke 返回版本变化</text>
+<text x="807" y="446" class="detail">重新 GET 并校验配置</text>
+<text x="807" y="471" class="detail">不自动重放原业务调用</text>
+<path d="M560 201V287H180V353" class="line"/>
+<text x="260" y="276" class="note">失败</text>
+<path d="M940 201V353" class="line"/>
+<text x="954" y="284" class="note">版本变化</text>
+<path d="M790 420H755V252H560V209" class="line"/>
+<text x="585" y="242" class="note">重新获取并验证</text>
+<rect x="410" y="609" width="680" height="107" rx="8" fill="#fcefed"/>
+<text x="427" y="640" class="heading">unavailable · 停止使用</text>
+<text x="427" y="669" class="detail">404 / 当前不可见：不回退其他账号或旧版本</text>
+<text x="427" y="694" class="detail">每次 invoke 均由网关实时检查权限和 revision</text>
+<path d="M1090 160H1105V664H1098" class="line"/>
+<text x="455" y="571" class="note">撤权 / 下架 / 不可见</text>
+<path d="M940 492V601" class="line"/>
+<text x="30" y="755" class="note">同身份条件 GET 返回 304 时保持 ready；账号或 visibility 改变后使用另一缓存分区。</text>
+</svg><button class="zoom" type="button">放大图示</button></figure>
+<p>客户端只缓存访问过的 skill；第一阶段用 JSON 文件与内存索引，不引入 SQLite。建议缓存键为网关地址、账号、visibility_id、skill ID 和 revision。目录组件使用摘要/固定编码，不把远端 ID 原样拼接成文件路径。</p>
+<pre><code class="language-text">&lt;UserCacheDir&gt;/skill-cli/registries/
+  &lt;gateway-hash&gt;/&lt;account-hash&gt;/&lt;visibility-hash&gt;/
+    active.json
+    skills/&lt;skill-id-hash&gt;/&lt;revision-hash&gt;/skill.json
+</code></pre>
+<p>skill.json 包含该 skill 的 operations。写临时文件并完整校验后，再原子发布文件和当前指针；并发写入加本地锁。没有完整缓存文件时不能接受 304，应重新获取响应体。切换账号或可见范围时切换分区，不携带另一分区的 ETag。</p>
+<p>令牌轮换不必然等于账号变化；visibility_id 是服务端视图标识，不是授权令牌。默认在线调用需要实时确认当前权限；本地缓存和旧 revision 不构成离线执行许可。</p>
+<figure class="diagram" id="figure-gateway-auth-sequence"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 723" role="img" aria-labelledby="gateway-auth-sequence-title gateway-auth-sequence-desc">
+<title id="gateway-auth-sequence-title">交互四：撤权后，缓存和 ETag 不能放行</title><desc id="gateway-auth-sequence-desc">从上到下表示时间；箭头为请求与响应，虚线为返回。</desc>
+<defs><marker id="gateway-auth-sequence-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10" fill="#527589"/></marker></defs>
+<style>text{font-family:system-ui,'Microsoft YaHei','PingFang SC',sans-serif;fill:#203c4e}.title{font-size:25px;font-weight:700}.heading{font-size:20px;font-weight:650}.detail{font-size:17px}.note{font-size:16px;fill:#506d7e}.line{fill:none;stroke:#527589;stroke-width:2;marker-end:url(#gateway-auth-sequence-arrow)}rect{stroke:#9bb3c3;stroke-width:1.3}</style>
+<rect x="1" y="1" width="1118" height="721" rx="12" fill="white"/>
+<text x="30" y="42" class="title">交互四：撤权后，缓存和 ETag 不能放行</text>
+<rect x="28" y="74" width="224" height="52" rx="7" fill="#edf5fa"/>
+<text x="140" y="106" text-anchor="middle" class="heading">Agent / 账号</text>
+<path d="M140 126V648" stroke="#bbcad4" stroke-dasharray="5 5"/>
+<rect x="308" y="74" width="224" height="52" rx="7" fill="#edf5fa"/>
+<text x="420" y="106" text-anchor="middle" class="heading">skill-cli</text>
+<path d="M420 126V648" stroke="#bbcad4" stroke-dasharray="5 5"/>
+<rect x="588" y="74" width="224" height="52" rx="7" fill="#edf5fa"/>
+<text x="700" y="106" text-anchor="middle" class="heading">插件网关</text>
+<path d="M700 126V648" stroke="#bbcad4" stroke-dasharray="5 5"/>
+<rect x="868" y="74" width="224" height="52" rx="7" fill="#edf5fa"/>
+<text x="980" y="106" text-anchor="middle" class="heading">身份 / 权限服务</text>
+<path d="M980 126V648" stroke="#bbcad4" stroke-dasharray="5 5"/>
+<text x="280.0" y="161" text-anchor="middle" class="detail">选择一个已有缓存的 skill</text>
+<path d="M140 177H420" class="line"/>
+<text x="560.0" y="227" text-anchor="middle" class="detail">带网关身份的条件 GET</text>
+<text x="560.0" y="249" text-anchor="middle" class="detail">提交同分区 ETag</text>
+<path d="M420 265H700" class="line"/>
+<text x="840.0" y="337" text-anchor="middle" class="detail">先检查当前身份与可见范围</text>
+<path d="M700 353H980" class="line"/>
+<text x="840.0" y="425" text-anchor="middle" class="detail">已撤权 / 当前不可见</text>
+<path d="M980 441H700" class="line" stroke-dasharray="6 4"/>
+<text x="560.0" y="491" text-anchor="middle" class="detail">404 SKILL_NOT_AVAILABLE</text>
+<text x="560.0" y="513" text-anchor="middle" class="detail">不返回 304，不泄露目录</text>
+<path d="M700 529H420" class="line" stroke-dasharray="6 4"/>
+<text x="280.0" y="601" text-anchor="middle" class="detail">停止；不回退旧版本调用</text>
+<path d="M420 617H140" class="line" stroke-dasharray="6 4"/>
+<text x="30" y="699" class="note">切换账号先切换缓存分区；invoke 也独立授权，不能把目录检查当成永久许可。</text>
+</svg><button class="zoom" type="button">放大图示</button></figure>
+</section><section><h2 id="10">10. 现有模块、存储与密钥保护</h2>
+<table>
+<thead>
+<tr>
+<th>数据/模块</th>
+<th>现有实现或设计</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>本地 BM25</td>
+<td>search.go 自写 Go 标准库实现，k1=1.2、b=0.75；没有第三方检索库或向量模型</td>
+</tr>
+<tr>
+<td>BM25 索引</td>
+<td>每次搜索在内存构建，不落盘；远端跨插件搜索由网关维护</td>
+</tr>
+<tr>
+<td>匿名工具目录缓存</td>
+<td>已实现；Runtime 内存中的 Capability JSON + TTL + generation，默认 TTL=0</td>
+</tr>
+<tr>
+<td>Provider/MCP 会话</td>
+<td>已实现；Runtime 内复用，结束时关闭</td>
+</tr>
+<tr>
+<td>单 skill 配置磁盘缓存</td>
+<td>本方案拟新增；按身份和版本保存少量 JSON，区别于现有内存目录缓存</td>
+</tr>
+<tr>
+<td>OpenAPI 导入快照</td>
+<td>已实现；配置旁 .skill-cli-specs/，与远端三接口设计独立</td>
+</tr>
+<tr>
+<td>OAuth 锁文件</td>
+<td>已实现；UserCacheDir/skill-cli/oauth-locks/，不保存 token</td>
+</tr>
+<tr>
+<td>业务结果</td>
+<td>不默认作为元数据缓存保存</td>
+</tr>
+</tbody>
+</table>
+<figure class="diagram" id="figure-skill-cli-credentials"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 865" role="img" aria-labelledby="skill-cli-credentials-title skill-cli-credentials-desc">
+<title id="skill-cli-credentials-title">凭据在哪里解密、使用与保护</title><desc id="skill-cli-credentials-desc">凭据引用保存在配置，密钥存放于系统凭据库或可信宿主。Runtime 解析引用后在内存使用明文，通过 HTTPS Header 或可信 stdio 子进程环境传递。网关客户端只持有网关令牌。</desc>
+<defs><marker id="skill-cli-credentials-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10" fill="#537184"/></marker></defs>
+<style>text{font-family:system-ui,'Microsoft YaHei','PingFang SC',sans-serif;fill:#243b4a}.title{font-size:25px;font-weight:700}.heading{font-size:20px;font-weight:650}.detail{font-size:17px}.note{font-size:16px;fill:#4c6574}.line{fill:none;stroke:#537184;stroke-width:2;marker-end:url(#skill-cli-credentials-arrow)}rect{stroke:#9db2c0;stroke-width:1.3}</style>
+<rect x="1" y="1" width="1098" height="863" rx="12" fill="#fff"/>
+<text x="32" y="41" class="title">凭据在哪里解密、使用与保护</text>
+<rect x="30" y="77" width="1040" height="83" rx="8" fill="#f4f8fb"/>
+<text x="48" y="109" class="heading">配置只保存引用</text>
+<text x="48" y="137" class="detail">headers.Authorization = Bearer ${keyring:github}；stdio env.APP_SECRET = ${keyring:feishu-demo-app-secret}</text>
+<rect x="30" y="207" width="495" height="132" rx="8" fill="#eef6fb"/>
+<text x="48" y="239" class="heading">来源 1：OS Keyring</text>
+<text x="48" y="267" class="detail">go-keyring：按 service=skill-cli + name 读取</text>
+<text x="48" y="292" class="detail">密钥与 OAuth 会话由 OS 凭据系统保管</text>
+<text x="48" y="317" class="detail">存储不可用时返回错误，无明文回退</text>
+<rect x="575" y="207" width="495" height="132" rx="8" fill="#f4f8fb"/>
+<text x="593" y="239" class="heading">来源 2：可信宿主</text>
+<text x="593" y="267" class="detail">env：读取进程环境，不额外加密</text>
+<text x="593" y="292" class="detail">command：执行已配置的秘密管理器</text>
+<text x="593" y="317" class="detail">不运行隐含 shell；错误不返回秘密输出</text>
+<path d="M280 160V199" class="line"/>
+<path d="M820 160V199" class="line"/>
+<rect x="30" y="391" width="1040" height="107" rx="8" fill="#fff8ea"/>
+<text x="48" y="423" class="heading">Resolver / OAuth Manager → 进程内明文</text>
+<text x="48" y="451" class="detail">按请求解析当前值；校验 Header 控制字符、目标地址与重定向。OAuth 在请求前刷新。</text>
+<text x="48" y="476" class="detail">这一步必须使用明文；CLI 没有安全芯片、进程内加密区或自动内存擦除机制。</text>
+<path d="M280 339V383" class="line"/>
+<path d="M820 339V383" class="line"/>
+<rect x="30" y="548" width="495" height="107" rx="8" fill="#f4f8fb"/>
+<text x="48" y="580" class="heading">远程 MCP / API</text>
+<text x="48" y="608" class="detail">通过 HTTPS 请求头发送给指定服务</text>
+<text x="48" y="633" class="detail">拒绝跨来源凭据转发与重定向</text>
+<rect x="575" y="548" width="495" height="107" rx="8" fill="#f4f8fb"/>
+<text x="593" y="580" class="heading">可信本地 MCP 子进程</text>
+<text x="593" y="608" class="detail">通过 env 传入，服务器会得到明文</text>
+<text x="593" y="633" class="detail">可执行程序必须可信，退出后需重启更新</text>
+<path d="M280 498V540" class="line"/>
+<path d="M820 498V540" class="line"/>
+<rect x="30" y="704" width="1040" height="113" rx="8" fill="#f0f8f6"/>
+<text x="48" y="736" class="heading">--gateway 模式的隔离位置</text>
+<text x="48" y="764" class="detail">Agent → 网关访问令牌 → 可信宿主 Runtime → 上游服务。提供方密钥留在宿主。</text>
+<text x="48" y="789" class="detail">网关只绑定回环 IP、单身份；若 agent 与宿主同一 OS 用户，Keyring 不能构成权限隔离。</text>
+<text x="32" y="846" class="note">管理命令不输出秘密；上游工具可回显敏感数据，CLI 不会自动清洗所有结果与子进程日志。</text></svg><button class="zoom" type="button">放大图示</button></figure>
+<p>现有 go-keyring 使用 Windows Credential Manager、macOS Keychain 或 Linux Secret Service；没有自建加密 SQLite 文件，保护依赖 OS。环境变量来源没有额外加密，实际使用时秘密会成为进程内明文，或进入可信 stdio 子进程环境。Keyring 不能隔离同 OS 用户的其他进程。</p>
+<p>远端目录与 invoke 使用可信宿主提供的网关身份；供应商长期令牌放在远端网关。skill JSON 不能指定读取本机密钥或把令牌发送到其他来源。网关按 tenant、principal、skill、operation 和资源范围实时授权。</p>
+<p>现有 skill-cli serve 是回环地址上的单身份执行网关，负责复用 Runtime；它不等于本方案的远端插件网关。两个组件的身份与部署边界必须分别管理。</p>
+</section><section><h2 id="11-cli">11. CLI 体验与错误处理</h2>
+<p>agent 仍使用 search → describe → call。目录连接配置完成后，由 CLI 内部调用三个远端接口，agent 不手工执行下载、版本同步或规范导入。远端目录接入尚未实现，以下是目标体验：</p>
+<pre><code class="language-bash">skill-cli search &quot;读取 GitHub 用户信息&quot; --limit 5
+skill-cli describe github.get_me
+skill-cli call github.get_me
+</code></pre>
+<p>search 调用搜索接口；describe 按需获取/复用 github 的配置，再在本地取 get_me 的 schema；call 在本地验证后调用 github/invoke，附带所使用的 revision。配置里的其他操作定义不会全部输出给模型。</p>
+<table>
+<thead>
+<tr>
+<th>HTTP / code</th>
+<th>客户端处理</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>401 AUTH_REQUIRED</td>
+<td>显式登录或由可信宿主刷新，不回退其他账号</td>
+</tr>
+<tr>
+<td>404 SKILL_NOT_AVAILABLE</td>
+<td>不存在、下架或不可见，统一停止使用</td>
+</tr>
+<tr>
+<td>409 REVISION_CHANGED</td>
+<td>重新获取配置并验证，不自动重放业务操作</td>
+</tr>
+<tr>
+<td>409 CURSOR_EXPIRED</td>
+<td>重新搜索，不拼接过期分页</td>
+</tr>
+<tr>
+<td>429 RATE_LIMITED</td>
+<td>遵循 Retry-After，业务调用不盲目重试</td>
+</tr>
+<tr>
+<td>5xx / TIMEOUT</td>
+<td>返回明确失败；未知结果不当作未执行</td>
+</tr>
+</tbody>
+</table>
+</section><section><h2 id="12">12. 验证标准与后续扩展</h2>
+<table>
+<thead>
+<tr>
+<th>场景</th>
+<th>必须验证的结果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>全局 1,000 / 10,000 个 skill</td>
+<td>搜索只返回 top-k 摘要，选择前不下载完整配置</td>
+</tr>
+<tr>
+<td>仅访问一个 skill</td>
+<td>只获取该 skill，不连接全部 MCP</td>
+</tr>
+<tr>
+<td>一个 skill 有多个操作</td>
+<td>配置统一包含这些操作，调用时明确指定 operation</td>
+</tr>
+<tr>
+<td>版本未变化</td>
+<td>同身份条件请求返回 304</td>
+</tr>
+<tr>
+<td>配置已更新</td>
+<td>返回新版完整 skill JSON，原子发布，不下载所有插件</td>
+</tr>
+<tr>
+<td>读取与调用之间升级</td>
+<td>invoke 返回 REVISION_CHANGED，不按新版偷偷执行旧参数</td>
+</tr>
+<tr>
+<td>权限撤销或账号切换</td>
+<td>缓存和 ETag 不能绕过授权</td>
+</tr>
+<tr>
+<td>下载中断与并发写入</td>
+<td>不发布不完整配置，不错误推进 revision</td>
+</tr>
+<tr>
+<td>token 与性能测量</td>
+<td>区分网络下载、内存 schema 与模型输出，报告真实请求数</td>
+</tr>
+</tbody>
+</table>
+<p>一个 skill 的 schema 特别大时，应先限制响应大小、压缩传输并合理拆分 skill。第一阶段按 skill 加载，单工具 schema 懒加载、历史版本 API、批量 delta 和 MCP 兼容入口都不在必要接口范围，后续根据测量再增加。</p>
+<p>相关文档：<a href="usage.zh-CN.md">使用手册</a>、<a href="expert-guide.html">HTML 使用手册</a>、<a href="architecture.html">HTML 技术设计与交互图</a>。</p></section></main><footer>接口前缀：/api/v1/skills · <a href="technical-design.zh-CN.md">Markdown 原文</a> · 图示已内嵌，无外部字体、图片或脚本依赖，可离线阅读。</footer></div><dialog id="zoom-dialog" aria-label="放大图示"><button class="close" type="button">关闭 · Esc</button><img alt=""></dialog><div id="notice" role="status" aria-live="polite"></div><script>
+const modal=document.getElementById('zoom-dialog'),img=modal.querySelector('img');document.querySelectorAll('.zoom').forEach(b=>b.addEventListener('click',()=>{const svg=b.parentElement.querySelector('svg');img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg.outerHTML);img.alt=svg.querySelector('title')?.textContent||'架构与交互图';modal.showModal()}));modal.querySelector('.close').addEventListener('click',()=>modal.close());modal.addEventListener('close',()=>img.removeAttribute('src'));
+document.querySelectorAll('table').forEach(t=>{const d=document.createElement('div');d.className='table-wrap';t.before(d);d.append(t)});let timer;document.querySelectorAll('pre').forEach(p=>{const b=document.createElement('button');b.className='copy';b.textContent='复制';b.addEventListener('click',async()=>{const c=p.querySelector('code');try{await navigator.clipboard.writeText(c.textContent);document.getElementById('notice').textContent='已复制';clearTimeout(timer);timer=setTimeout(()=>document.getElementById('notice').textContent='',1600)}catch{const r=document.createRange();r.selectNodeContents(c);const s=getSelection();s.removeAllRanges();s.addRange(r)}});p.append(b)});
+document.getElementById('filter').addEventListener('input',e=>{const q=e.target.value.trim().toLowerCase();let n=0;document.querySelectorAll('main>section').forEach((s,i)=>{const show=i===0||!q||s.textContent.toLowerCase().includes(q);s.hidden=!show;if(show&&i>0)n++});document.getElementById('empty').hidden=n>0||!q});document.getElementById('print').addEventListener('click',()=>window.print());
+</script></body></html>
