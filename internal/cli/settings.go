@@ -2,12 +2,16 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"syscall"
+	"time"
 
 	"github.com/gofrs/flock"
 	"github.com/wolvever/skill-cli/internal/hostutil"
@@ -33,30 +37,98 @@ func settingsPath() (string, error) {
 	}
 	return filepath.Join(base, "settings.json"), nil
 }
-func readSettings() (settings, error) {
-	var s settings
+
+type profileSettings struct {
+	ID string `json:"id"`
+	settings
+}
+type settingsDocument struct {
+	settings
+	ActiveProfile string                     `json:"active_profile,omitempty"`
+	Profiles      map[string]profileSettings `json:"profiles,omitempty"`
+}
+type profileSelection struct{ Name, ID string }
+
+var profileName = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
+var profileID = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
+func validProfileName(name string) bool { return profileName.MatchString(name) }
+func readSettingsDocument() (settingsDocument, error) {
+	var doc settingsDocument
 	p, e := settingsPath()
 	if e != nil {
-		return s, e
+		return doc, e
 	}
-	b, e := os.ReadFile(p)
+	f, e := os.Open(p)
 	if errors.Is(e, os.ErrNotExist) || errors.Is(e, syscall.ENOTDIR) {
-		return s, nil
+		return doc, nil
 	}
 	if e != nil {
-		return s, e
+		return doc, e
+	}
+	defer f.Close()
+	b, e := io.ReadAll(io.LimitReader(f, (1<<20)+1))
+	if e != nil {
+		return doc, e
+	}
+	if len(b) > 1<<20 {
+		return doc, errors.New("settings exceed 1 MiB")
 	}
 	d := json.NewDecoder(bytes.NewReader(b))
 	d.DisallowUnknownFields()
-	if e = d.Decode(&s); e != nil {
-		return s, e
+	if e = d.Decode(&doc); e != nil {
+		return doc, e
 	}
 	if d.Decode(new(any)) != io.EOF {
-		return s, errors.New("invalid settings JSON")
+		return doc, errors.New("invalid settings JSON")
 	}
-	return s, nil
+	if len(doc.Profiles) > 64 {
+		return doc, errors.New("too many profiles")
+	}
+	ids := map[string]bool{}
+	for name, p := range doc.Profiles {
+		if name == "default" || !validProfileName(name) || !profileID.MatchString(p.ID) || ids[p.ID] {
+			return doc, errors.New("invalid profile metadata")
+		}
+		ids[p.ID] = true
+	}
+	if doc.ActiveProfile != "" && doc.ActiveProfile != "default" {
+		if _, ok := doc.Profiles[doc.ActiveProfile]; !ok {
+			return doc, errors.New("active profile does not exist")
+		}
+	}
+	return doc, nil
 }
-func editSettings(change func(*settings) error) error {
+func selectSettings(doc settingsDocument, name string) (settings, profileSelection, error) {
+	if name == "" {
+		name = doc.ActiveProfile
+	}
+	if name == "" {
+		name = "default"
+	}
+	sel := profileSelection{Name: name}
+	if !validProfileName(name) {
+		return settings{}, sel, errors.New("invalid profile name")
+	}
+	if name == "default" {
+		return doc.settings, sel, nil
+	}
+	p, ok := doc.Profiles[name]
+	if !ok {
+		return settings{}, sel, fmt.Errorf("profile %q does not exist; run config profiles create NAME", name)
+	}
+	sel.ID = p.ID
+	return p.settings, sel, nil
+}
+func readSelectedSettings(name string) (settings, profileSelection, error) {
+	doc, e := readSettingsDocument()
+	if e != nil {
+		return settings{}, profileSelection{}, e
+	}
+	return selectSettings(doc, name)
+}
+func readSettings() (settings, error) { s, _, e := readSelectedSettings(""); return s, e }
+func editSettingsDocument(change func(*settingsDocument) error) error {
 	p, e := settingsPath()
 	if e != nil {
 		return e
@@ -65,7 +137,9 @@ func editSettings(change func(*settings) error) error {
 		return e
 	}
 	lock := flock.New(p + ".lock")
-	ok, e := lock.TryLock()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	ok, e := lock.TryLockContext(ctx, 10*time.Millisecond)
 	if e != nil {
 		return e
 	}
@@ -73,16 +147,56 @@ func editSettings(change func(*settings) error) error {
 		return errors.New("settings are being updated by another process")
 	}
 	defer lock.Close()
-	s, e := readSettings()
+	doc, e := readSettingsDocument()
 	if e != nil {
 		return e
 	}
-	if e = change(&s); e != nil {
+	if e = change(&doc); e != nil {
 		return e
 	}
-	b, e := json.MarshalIndent(s, "", "  ")
+	b, e := json.MarshalIndent(doc, "", "  ")
 	if e != nil {
 		return e
+	}
+	if len(b) > 1<<20 {
+		return errors.New("settings exceed 1 MiB")
 	}
 	return hostutil.AtomicWrite(p, b, 0600)
+}
+func editSelectedSettings(sel profileSelection, change func(*settings) error) error {
+	return editSettingsDocument(func(doc *settingsDocument) error {
+		current, actual, e := selectSettings(*doc, sel.Name)
+		if e != nil {
+			return e
+		}
+		if actual.ID != sel.ID {
+			return errors.New("profile changed during command; select it again")
+		}
+		if e = change(&current); e != nil {
+			return e
+		}
+		if sel.Name == "default" {
+			doc.settings = current
+		} else {
+			doc.Profiles[sel.Name] = profileSettings{ID: sel.ID, settings: current}
+		}
+		return nil
+	})
+}
+func editSettings(change func(*settings) error) error {
+	_, sel, e := readSelectedSettings("")
+	if e != nil {
+		return e
+	}
+	return editSelectedSettings(sel, change)
+}
+func (o *options) readSettings() (settings, error) {
+	s, sel, e := readSelectedSettings(o.profile)
+	if e == nil && sel.ID != o.profileID {
+		return s, errors.New("profile changed during command")
+	}
+	return s, e
+}
+func (o *options) editSettings(change func(*settings) error) error {
+	return editSelectedSettings(profileSelection{o.profile, o.profileID}, change)
 }
