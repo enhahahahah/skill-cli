@@ -679,6 +679,22 @@ skill-cli --gateway http://127.0.0.1:7331 list demo --refresh
 </code></pre>
 <p>网关保留 MCP 会话；匿名工具目录的内存缓存默认关闭，TTL 非零才启用。配置了 headers、凭据、OAuth、env 的提供方，以及 stdio 提供方，不进入该缓存。TTL、列表变更通知和 refresh 触发失效；刷新失败不静默使用旧目录。这里的“目录”指工具元数据集合，不是文件夹；没有跨 CLI 进程共享的磁盘工具缓存。实现与实际存储位置见“skill-cli 内部设计”。</p>
 <p>一个网关对应一个配置与身份；配置/账号变化或连接损坏时重启，没有自动恢复、多租户连接池或完整审批引擎。auth/config/proxy/upgrade 都是在本机管理，不能远程管理可信网关宿主。</p>
+<h3 id="_6">连接恢复</h3>
+<p>常驻 Runtime 中，已经连接的 MCP 会话若在读取工具目录时明确失效，会在原有超时时间内重建连接并再读取一次。认证失败、限流、工具错误和取消不会触发这个恢复。业务 call 从不自动重放；断连返回 CONNECTION_LOST，结果可能未知，应先查询服务端状态再决定是否再次调用。若会话在 describe/plan 期间切换，可能返回 CONTRACT_CHANGED；重新检查即可。</p>
+<h3 id="_7">在不中断旧请求的情况下重载配置</h3>
+<p>由可信宿主提供两个不同的随机令牌，分别用于业务调用和管理。设置了管理令牌才开放重载接口；不要把管理令牌交给 agent。下面假设这两个环境变量已经通过秘密管理器设置，值均至少 24 字符：</p>
+<pre><code class="language-bash"># Bash：在可信宿主启动
+skill-cli --config providers.json serve --listen 127.0.0.1:7331
+# 修改同一份 providers.json 后，由管理员发起重载
+skill-cli --gateway http://127.0.0.1:7331 gateway reload
+</code></pre>
+<pre><code class="language-powershell"># PowerShell：在可信宿主启动
+skill-cli --config providers.json serve --listen 127.0.0.1:7331
+# 另一个管理员终端，已有管理令牌环境变量
+skill-cli --gateway http://127.0.0.1:7331 gateway reload
+</code></pre>
+<p>业务令牌变量是 SKILL_CLI_GATEWAY_TOKEN，管理令牌变量是 SKILL_CLI_GATEWAY_ADMIN_TOKEN。可分别使用 serve --reload-token-env 和 gateway reload --admin-token-env 指定管理变量名。重载只读取服务启动时固定的配置来源，不能在请求中改路径、URL 或提交新配置。解析失败继续使用旧配置；成功后新请求使用新 Runtime，旧请求完成后关闭旧会话和缓存。提供方连接仍按需建立，重载成功不表示所有上游服务已连通。</p>
+<p>监听地址、网关令牌、代理和超时参数需要重启服务才能修改。退出服务时先等待 HTTP 请求结束，超过关闭期限会取消仍在执行的请求；取消不代表上游业务已经撤销。这个本机管理接口与远端 /api/v1/skills 插件目录互相独立。</p>
 </section><section id="section-10"><h2 id="10">10. 自身升级</h2>
 <pre><code class="language-bash">skill-cli version
 skill-cli upgrade --check
@@ -873,7 +889,7 @@ skill-cli upgrade --version v0.2.0
 <text x="762" y="1122" class="detail">协调跨进程刷新与退出</text>
 <text x="762" y="1147" class="detail">只存锁，不存 token</text>
 <text x="32" y="1208" class="note">一次性 CLI 退出即释放内存；serve 模式复用 Runtime。客户端校验不能替代服务端权限控制。</text></svg></figure>
-<h3 id="_6">核心概念</h3>
+<h3 id="_8">核心概念</h3>
 <table>
 <thead>
 <tr>
@@ -926,7 +942,7 @@ skill-cli upgrade --version v0.2.0
 </tbody>
 </table>
 <p>操作白名单限制本 Runtime 可以调用什么；计划摘要用于检测契约变化。两者不代表用户授权，也不能替代上游账号权限检查。</p>
-<h3 id="_7">模块与实际依赖</h3>
+<h3 id="_9">模块与实际依赖</h3>
 <table>
 <thead>
 <tr>
@@ -1046,7 +1062,7 @@ skill-cli upgrade --version v0.2.0
 </table>
 <p>schema 文本提取受大小、深度和属性数限制：序列化上限 1 MiB、递归深度最多 4、最多访问 128 个属性、单条描述最多取 256 个字符。这里不会把所有 schema 都塞入模型上下文，但上游 MCP 的 tools/list 本身仍可能返回完整 schema，不能把输出变短等同于上游只加载一个 schema。</p>
 <p>分词会切分驼峰、符号和空白，转为小写，过滤内置英文停用词，并做保守的英文复数归一化。中文连续文本没有专门分词，近似匹配也不是语义检索；跨语言同义词不会自动对齐。需要时在 description/keywords 中补充准确关键词。每次 search 都重建 SearchIndex，当前不跨请求持久复用检索索引。</p>
-<h3 id="_8">“公共目录缓存”到底是什么</h3>
+<h3 id="_10">“公共目录缓存”到底是什么</h3>
 <p>准确说法是<strong>匿名工具元数据的进程内缓存</strong>。“公共”表示没有配置认证上下文的提供方，不表示跨用户共享；“目录”是 catalog，不是磁盘文件夹。每个 Runtime 单独保存，不存在公共 SQLite 数据库或公共工具缓存路径。</p>
 <table>
 <thead>
@@ -1099,7 +1115,7 @@ skill-cli upgrade --version v0.2.0
 </tbody>
 </table>
 <p>缓存命中减少元数据拉取；不能绕过调用时的权限、schema 和契约检查。schema 已保存在缓存时，search 输出仍省略 schema；describe 才向 agent 展示完整定义。</p>
-<h3 id="_9">本地究竟有哪些文件</h3>
+<h3 id="_11">本地究竟有哪些文件</h3>
 <table>
 <thead>
 <tr>
@@ -1143,7 +1159,7 @@ skill-cli upgrade --version v0.2.0
 </table>
 <p>Windows 设置通常位于 <code>%APPDATA%\skill-cli\settings.json</code>，OAuth 锁通常位于 <code>%LOCALAPPDATA%\skill-cli\oauth-locks\</code>。macOS 分别使用 <code>~/Library/Application Support/skill-cli/</code> 与 <code>~/Library/Caches/skill-cli/</code>；Linux 分别遵循 XDG_CONFIG_HOME（默认 ~/.config）与 XDG_CACHE_HOME（默认 ~/.cache）。SKILL_CLI_HOME 只切换 settings.json 的目录，不改变 OS 凭据库或 OAuth 锁的位置。</p>
 <p>普通配置文件采用原子写入；新建目录/文件的目标权限为 0700/0600。Windows 的有效访问控制取决于 OS ACL，不能把 POSIX 模式位当作独立的 Windows 安全隔离。认证信息不自动写入规范快照；规范本身若含敏感示例，仍应由发布方清理。</p>
-<h3 id="_10">凭据怎样保护、何时会成为明文</h3>
+<h3 id="_12">凭据怎样保护、何时会成为明文</h3>
 <figure class="architecture implementation"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 865" role="img" aria-labelledby="skill-cli-credentials-title skill-cli-credentials-desc">
 <title id="skill-cli-credentials-title">凭据在哪里解密、使用与保护</title><desc id="skill-cli-credentials-desc">凭据引用保存在配置，密钥存放于系统凭据库或可信宿主。Runtime 解析引用后在内存使用明文，通过 HTTPS Header 或可信 stdio 子进程环境传递。网关客户端只持有网关令牌。</desc>
 <defs><marker id="skill-cli-credentials-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10" fill="#537184"/></marker></defs>

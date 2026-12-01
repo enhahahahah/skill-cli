@@ -800,6 +800,32 @@ skill-cli --gateway http://127.0.0.1:7331 list demo --refresh
 
 一个网关对应一个配置与身份；配置/账号变化或连接损坏时重启，没有自动恢复、多租户连接池或完整审批引擎。auth/config/proxy/upgrade 都是在本机管理，不能远程管理可信网关宿主。
 
+### 连接恢复
+
+常驻 Runtime 中，已经连接的 MCP 会话若在读取工具目录时明确失效，会在原有超时时间内重建连接并再读取一次。认证失败、限流、工具错误和取消不会触发这个恢复。业务 call 从不自动重放；断连返回 CONNECTION_LOST，结果可能未知，应先查询服务端状态再决定是否再次调用。若会话在 describe/plan 期间切换，可能返回 CONTRACT_CHANGED；重新检查即可。
+
+### 在不中断旧请求的情况下重载配置
+
+由可信宿主提供两个不同的随机令牌，分别用于业务调用和管理。设置了管理令牌才开放重载接口；不要把管理令牌交给 agent。下面假设这两个环境变量已经通过秘密管理器设置，值均至少 24 字符：
+
+```bash
+# Bash：在可信宿主启动
+skill-cli --config providers.json serve --listen 127.0.0.1:7331
+# 修改同一份 providers.json 后，由管理员发起重载
+skill-cli --gateway http://127.0.0.1:7331 gateway reload
+```
+
+```powershell
+# PowerShell：在可信宿主启动
+skill-cli --config providers.json serve --listen 127.0.0.1:7331
+# 另一个管理员终端，已有管理令牌环境变量
+skill-cli --gateway http://127.0.0.1:7331 gateway reload
+```
+
+业务令牌变量是 SKILL_CLI_GATEWAY_TOKEN，管理令牌变量是 SKILL_CLI_GATEWAY_ADMIN_TOKEN。可分别使用 serve --reload-token-env 和 gateway reload --admin-token-env 指定管理变量名。重载只读取服务启动时固定的配置来源，不能在请求中改路径、URL 或提交新配置。解析失败继续使用旧配置；成功后新请求使用新 Runtime，旧请求完成后关闭旧会话和缓存。提供方连接仍按需建立，重载成功不表示所有上游服务已连通。
+
+监听地址、网关令牌、代理和超时参数需要重启服务才能修改。退出服务时先等待 HTTP 请求结束，超过关闭期限会取消仍在执行的请求；取消不代表上游业务已经撤销。这个本机管理接口与远端 /api/v1/skills 插件目录互相独立。
+
 ## 10. 自身升级
 
 ```bash
