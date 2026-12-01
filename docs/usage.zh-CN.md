@@ -510,6 +510,54 @@ get 恢复原始 envelope；保存的是工具错误时，get 也返回 ok:false
 已知的路径、私有文件暂存能力、损坏元数据及最低配额问题会在业务调用前检查。未知结果大小、磁盘故障或其他写入者造成的竞争仍可能在调用后发生。此时返回 ok:false，保留可用的原始失败状态，并标出 invocation_attempted/outcome；invocation_attempted 只表示曾尝试 call/request 命令，不证明请求一定到达上游。不要为重新取得输出而重复执行修改操作，应先查询实际业务状态。
 
 
+### 显式后台任务
+
+长调用可以交给可信本机网关的内存队列。必须显式启用 `serve --tasks`；普通调用不会自动排队。这是通用 call/request 包装，不是原生 MCP Tasks，不要求上游实现任务 API，不自动重试业务操作。
+
+按网关章节设置随机的 SKILL_CLI_GATEWAY_TOKEN，启动演示服务后，在可信宿主运行以下命令；Bash 与 PowerShell 相同：
+
+```bash
+skill-cli --config examples/demo.json serve --tasks --listen 127.0.0.1:7331
+```
+
+另一个终端提供同一网关令牌，显式提交任务：
+
+```bash
+skill-cli --gateway http://127.0.0.1:7331 task start demo.add a=2 b=3
+skill-cli --gateway http://127.0.0.1:7331 task start demo.number_string --string value=1234
+skill-cli --gateway http://127.0.0.1:7331 task start-request rest GET /pets/42
+```
+
+start 默认只返回 id/state/generation 的简短接收回执；status 取得完整元数据。复制实际返回的 data.id，替换下面示例 ID；ID 含网关本次启动的随机值和任务随机值，不是服务端路径。提交后筛选、保存或输出预算失败时，回执仍优先保留 task_id 与结果 ref，避免丢失查询入口：
+
+```bash
+skill-cli --gateway http://127.0.0.1:7331 task status task_0123456789abcdef0123456789abcdef_0123456789abcdef0123456789abcdef
+skill-cli --gateway http://127.0.0.1:7331 task wait task_0123456789abcdef0123456789abcdef_0123456789abcdef0123456789abcdef --wait-timeout 10s
+skill-cli --gateway http://127.0.0.1:7331 task cancel task_0123456789abcdef0123456789abcdef_0123456789abcdef0123456789abcdef
+```
+
+status 只返回有界元数据，不返回参数、提供方地址或完整结果。wait 显式返回 data.task 与 data.result；MCP 求和可用 `--select /result/structuredContent/sum`，也可配合 output-file/store-result。wait 保留原始工具错误、错误数据与非零退出。TASK_PENDING 表示本轮等待尚未结束，再次 wait 同一个 ID；wait-timeout 范围 1ms–30s，不取消任务，客户端总 timeout 也可能先到期。管理请求的 ok:true 只表示接收/查询成功，不证明业务成功。
+
+| 状态 | 含义 |
+|---|---|
+| queued | 已接收，尚未尝试执行 |
+| running | worker 已尝试执行，不证明请求已到上游 |
+| cancelling | 已发停止信号，仍在等真实返回 |
+| succeeded | 执行返回成功，还需检查 result_available |
+| failed | 执行返回错误，不代表业务已回滚 |
+| cancelled | 在执行前停止，没有尝试调用 |
+| unknown | 开始后取消、超时或连接中断，业务结果不确定 |
+
+queued 取消会移除任务并释放租约；running 取消仅传递 context 信号，不证明上游撤销。上游忽略取消时继续占用原 worker，不创建替代 worker。停止后仍返回真实成功时保留成功状态，不谎称已回滚。
+
+默认 2 worker、16 等待项、128 记录，排队参数 JSON 共 8 MiB、保留结果 JSON 共 32 MiB。serve 支持 task-workers（1–16）、task-queue（1–256）、task-records（至少 workers+queue，最多 4,096）、task-queue-bytes、task-result-bytes。每条结果受 max-bytes 限制，并为任务 envelope 预留 2 KiB；启用任务的 max-bytes 至少 4,096。预算不是进程 RSS 上限。
+
+task-timeout 默认 30 分钟（1 秒至 24 小时），从接收开始，包含排队。task-ttl 默认 1 小时（1 秒至 24 小时），终态后按本机时钟惰性清理；未过期记录继续占用容量。结果因预算未保留时 result_available=false，wait 返回 TASK_RESULT_UNAVAILABLE，不能为找回输出重放修改操作。
+
+任务接收时即持有 Runtime 配置代次租约，排队期间 reload 不会把它转到新配置；旧 Runtime 等租约归零关闭。租约不冻结命名凭据轮换、动态 schema 或上游状态；start 可使用 call 的 expect-contract。停机先发取消和关闭信号，关闭等待有界，无法合作关闭的外部服务仍可能有副作用。
+
+任务只在本次 serve 内存中，不持久化、不恢复、不重发。重启、崩溃、到期和其他实例 ID 统一 TASK_UNKNOWN，业务可能已经执行，应查上游状态。相同网关令牌代表同一个可信身份，不提供 agent 间或多租户隔离。task 仅支持 gateway，不支持 catalog。后台 context 只复制经过校验的 32hex 诊断 request_id，不继承 HTTP 断连取消、令牌或其他 context 数据。
+
 ## 6. 凭据与 OAuth
 
 ### 选择 headers 或 env
@@ -1187,6 +1235,6 @@ stdio 子进程 stderr 对 CLI 显式注入环境的值做跨写入边界脱敏�
 
 支持 MCP stdio/HTTP/旧版 SSE 的工具调用、OpenAPI 3.0.x/3.1.x 与 Swagger 2.0 JSON/YAML、内部引用、JSON body，以及直接 HTTP。OpenAPI 支持 query form 数组/平面对象、query deepObject 平面对象、query spaceDelimited/pipeDelimited 标量数组、path/header simple 数组/平面对象和有大小限制的 multipart 内联文本字段。Swagger formData、tsv/未知 collectionFormat、OpenAPI 3.2+、外部引用、cookie 参数、二进制文件上传和复杂 URL 序列化暂不支持，详细限制见 OpenAPI 与 HTTP 章节。
 
-GraphQL、gRPC、通用 JSON-RPC、SDK 生成及 MCP 资源/提示词/任务/订阅命令未暴露。OAuth 支持显式设备授权、预注册客户端密钥和令牌撤销；企业扩展、代理/私网授权服务器仍不支持。搜索、schema 校验和契约摘要都不能证明业务意图或权限。
+GraphQL、gRPC、通用 JSON-RPC、SDK 生成及 MCP 资源/提示词/原生 Tasks/订阅命令未暴露。OAuth 支持显式设备授权、预注册客户端密钥和令牌撤销；企业扩展、代理/私网授权服务器仍不支持。搜索、schema 校验和契约摘要都不能证明业务意图或权限。
 
 更多：[HTML 手册](expert-guide.html)、[技术设计与交互图 HTML](architecture.html)、[技术设计 Markdown](technical-design.zh-CN.md)、[OAuth](oauth.md)、[凭据](credentials.md)、[公共服务](public-mcp-walkthrough.md)、[历史实验](../benchmarks/DISCOVERY-RESULTS.md)。

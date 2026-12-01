@@ -13,6 +13,7 @@ import (
 	"github.com/wolvever/skill-cli/internal/capability"
 	"github.com/wolvever/skill-cli/internal/outputs"
 	"github.com/wolvever/skill-cli/internal/resultstore"
+	"github.com/wolvever/skill-cli/internal/taskqueue"
 )
 
 func addOutputFlags(root *cobra.Command, o *options) {
@@ -123,6 +124,9 @@ func printOutput(c *cobra.Command, o *options, raw []byte, original error) error
 	fail := func(message string) {
 		original = outputFault(original, message)
 		receipt = map[string]any{"invocation_attempted": o.invocationAttempted, "outcome": map[string]any{"ok": originalOK, "code": originalCode}}
+		if taskqueue.ValidID(o.taskRecoveryID) {
+			receipt["task_id"] = o.taskRecoveryID
+		}
 		raw = capability.Encode(receipt, original)
 	}
 	selected, e := outputs.Select(raw, o.selectPaths, o.maxBytes)
@@ -138,6 +142,9 @@ func printOutput(c *cobra.Command, o *options, raw []byte, original error) error
 				fail(e.Error())
 			} else {
 				receipt = map[string]any{"saved": true, "bytes": len(fileBytes) + 1}
+				if taskqueue.ValidID(o.taskRecoveryID) {
+					receipt["task_id"] = o.taskRecoveryID
+				}
 				raw = capability.Encode(receipt, original)
 			}
 		} else if o.storeResult {
@@ -150,6 +157,9 @@ func printOutput(c *cobra.Command, o *options, raw []byte, original error) error
 					fail(e.Error())
 				} else {
 					receipt = map[string]any{"ref": meta.Ref, "bytes": meta.Bytes, "created_at": meta.Created, "expires_at": meta.Expires}
+					if taskqueue.ValidID(o.taskRecoveryID) {
+						receipt["task_id"] = o.taskRecoveryID
+					}
 					raw = capability.Encode(receipt, original)
 				}
 			}
@@ -167,10 +177,16 @@ func printOutput(c *cobra.Command, o *options, raw []byte, original error) error
 			code = "UPSTREAM_ERROR"
 		}
 		compact := map[string]any{"invocation_attempted": o.invocationAttempted, "outcome_ok": originalOK}
+		if taskqueue.ValidID(o.taskRecoveryID) {
+			compact["task_id"] = o.taskRecoveryID
+		}
 		if ref, ok := receipt["ref"]; ok {
 			compact["ref"] = ref
 		}
 		b, _ = json.Marshal(map[string]any{"ok": false, "code": code, "data": compact, "hint": "Inspect the outcome; do not replay a mutation."})
+		if int64(len(b))+1 > limit {
+			b, _ = json.Marshal(map[string]any{"ok": false, "code": code, "data": compact})
+		}
 		if int64(len(b))+1 > limit {
 			b = []byte(`{"ok":false,"code":"RESPONSE_TOO_LARGE"}`)
 		}
