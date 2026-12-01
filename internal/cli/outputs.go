@@ -114,6 +114,11 @@ func printOutput(c *cobra.Command, o *options, raw []byte, original error) error
 	if original == nil {
 		original = storedFault(raw)
 	}
+	var sourceEnvelope capability.Envelope
+	_ = json.Unmarshal(raw, &sourceEnvelope)
+	encode := func(data any, err error) []byte {
+		return capability.Encode(capability.WithMetadata{Data: data, Meta: sourceEnvelope.Meta}, err)
+	}
 	originalOK := original == nil
 	originalCode := "OK"
 	if original != nil {
@@ -123,7 +128,7 @@ func printOutput(c *cobra.Command, o *options, raw []byte, original error) error
 	fail := func(message string) {
 		original = outputFault(original, message)
 		receipt = map[string]any{"invocation_attempted": o.invocationAttempted, "outcome": map[string]any{"ok": originalOK, "code": originalCode}}
-		raw = capability.Encode(receipt, original)
+		raw = encode(receipt, original)
 	}
 	selected, e := outputs.Select(raw, o.selectPaths, o.maxBytes)
 	if e != nil {
@@ -138,7 +143,7 @@ func printOutput(c *cobra.Command, o *options, raw []byte, original error) error
 				fail(e.Error())
 			} else {
 				receipt = map[string]any{"saved": true, "bytes": len(fileBytes) + 1}
-				raw = capability.Encode(receipt, original)
+				raw = encode(receipt, original)
 			}
 		} else if o.storeResult {
 			store, e := resultStore(o)
@@ -150,7 +155,7 @@ func printOutput(c *cobra.Command, o *options, raw []byte, original error) error
 					fail(e.Error())
 				} else {
 					receipt = map[string]any{"ref": meta.Ref, "bytes": meta.Bytes, "created_at": meta.Created, "expires_at": meta.Expires}
-					raw = capability.Encode(receipt, original)
+					raw = encode(receipt, original)
 				}
 			}
 		}
@@ -167,6 +172,11 @@ func printOutput(c *cobra.Command, o *options, raw []byte, original error) error
 			code = "UPSTREAM_ERROR"
 		}
 		compact := map[string]any{"invocation_attempted": o.invocationAttempted, "outcome_ok": originalOK}
+		if gateway, ok := sourceEnvelope.Meta["gateway"].(map[string]any); ok {
+			if id, ok := gateway["invocation_id"].(string); ok && len(id) == 36 {
+				compact["invocation_id"] = id
+			}
+		}
 		if ref, ok := receipt["ref"]; ok {
 			compact["ref"] = ref
 		}

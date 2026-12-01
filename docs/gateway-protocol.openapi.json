@@ -1,0 +1,602 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "skill-cli remote plugin gateway contract",
+    "version": "1.1.0",
+    "description": "Protocol contract for an independently deployed gateway. Search/Get schemas follow docs/technical-design.zh-CN.md; this document does not deploy a production service."
+  },
+  "servers": [
+    {
+      "url": "https://gateway.example"
+    }
+  ],
+  "security": [
+    {
+      "GatewayBearer": []
+    }
+  ],
+  "paths": {
+    "/api/v1/skills": {
+      "get": {
+        "summary": "Search or browse visible skill summaries",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 5
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "schema_version, visibility_id, items (summaries), next_cursor; never all schemas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/skills/{skill_id}": {
+      "get": {
+        "summary": "Load one authorized revision and schemas; revalidate cache with ETag",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "skill_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "schema_version, visibility_id, id, revision, name, description, operations; ETag and X-Skill-Visibility-ID required"
+          },
+          "304": {
+            "description": "Still authorized and unchanged; ETag and X-Skill-Visibility-ID required"
+          },
+          "404": {
+            "description": "Unavailable; never fall back to cached content"
+          }
+        }
+      }
+    },
+    "/api/v1/skills/{skill_id}/invoke": {
+      "post": {
+        "summary": "Invoke one operation once at the requested revision",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "skill_id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Skill-Invocation-ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^inv_[a-f0-9]{32}$"
+            },
+            "description": "Caller ID; server must bind deduplication to authenticated principal, skill, operation, revision and canonical argument digest, and reject reuse with different input."
+          },
+          {
+            "in": "header",
+            "name": "X-Skill-Approval-Token",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Externally issued secret approval proof. Gateway checks expiry and binding to principal, skill, operation, revision, argument digest and invocation ID."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "operation",
+                  "revision",
+                  "arguments"
+                ],
+                "properties": {
+                  "operation": {
+                    "type": "string"
+                  },
+                  "revision": {
+                    "type": "string"
+                  },
+                  "arguments": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Result or structured tool failure",
+            "headers": {
+              "X-Skill-Invocation-ID": {
+                "description": "Echo the accepted invocation ID only with a deduplication acknowledgement.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Skill-Deduplication": {
+                "description": "recorded or replayed; absence does not promise deduplication.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Skill-Approval-Request-ID": {
+                "description": "Opaque nonsecret approval request reference, never an approval token.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds (0..86400) or an HTTP date, advisory only; the CLI never automatically retries.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "data": {},
+                    "code": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "hint": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or invocation ID reuse with changed input",
+            "headers": {
+              "X-Skill-Invocation-ID": {
+                "description": "Echo the accepted invocation ID only with a deduplication acknowledgement.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Skill-Deduplication": {
+                "description": "recorded or replayed; absence does not promise deduplication.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Skill-Approval-Request-ID": {
+                "description": "Opaque nonsecret approval request reference, never an approval token.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds (0..86400) or an HTTP date, advisory only; the CLI never automatically retries.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "data": {},
+                    "code": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "hint": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "headers": {
+              "X-Skill-Invocation-ID": {
+                "description": "Echo the accepted invocation ID only with a deduplication acknowledgement.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Skill-Deduplication": {
+                "description": "recorded or replayed; absence does not promise deduplication.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Skill-Approval-Request-ID": {
+                "description": "Opaque nonsecret approval request reference, never an approval token.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds (0..86400) or an HTTP date, advisory only; the CLI never automatically retries.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "data": {},
+                    "code": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "hint": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission denied or approval required",
+            "headers": {
+              "X-Skill-Invocation-ID": {
+                "description": "Echo the accepted invocation ID only with a deduplication acknowledgement.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Skill-Deduplication": {
+                "description": "recorded or replayed; absence does not promise deduplication.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Skill-Approval-Request-ID": {
+                "description": "Opaque nonsecret approval request reference, never an approval token.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds (0..86400) or an HTTP date, advisory only; the CLI never automatically retries.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "data": {},
+                    "code": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "hint": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Skill unavailable",
+            "headers": {
+              "X-Skill-Invocation-ID": {
+                "description": "Echo the accepted invocation ID only with a deduplication acknowledgement.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Skill-Deduplication": {
+                "description": "recorded or replayed; absence does not promise deduplication.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Skill-Approval-Request-ID": {
+                "description": "Opaque nonsecret approval request reference, never an approval token.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds (0..86400) or an HTTP date, advisory only; the CLI never automatically retries.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "data": {},
+                    "code": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "hint": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Revision changed; no operation executed",
+            "headers": {
+              "X-Skill-Invocation-ID": {
+                "description": "Echo the accepted invocation ID only with a deduplication acknowledgement.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Skill-Deduplication": {
+                "description": "recorded or replayed; absence does not promise deduplication.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Skill-Approval-Request-ID": {
+                "description": "Opaque nonsecret approval request reference, never an approval token.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds (0..86400) or an HTTP date, advisory only; the CLI never automatically retries.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "data": {},
+                    "code": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "hint": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "headers": {
+              "X-Skill-Invocation-ID": {
+                "description": "Echo the accepted invocation ID only with a deduplication acknowledgement.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Skill-Deduplication": {
+                "description": "recorded or replayed; absence does not promise deduplication.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Skill-Approval-Request-ID": {
+                "description": "Opaque nonsecret approval request reference, never an approval token.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds (0..86400) or an HTTP date, advisory only; the CLI never automatically retries.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "data": {},
+                    "code": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "hint": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Outcome may be unknown; do not blindly retry",
+            "headers": {
+              "X-Skill-Invocation-ID": {
+                "description": "Echo the accepted invocation ID only with a deduplication acknowledgement.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Skill-Deduplication": {
+                "description": "recorded or replayed; absence does not promise deduplication.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Skill-Approval-Request-ID": {
+                "description": "Opaque nonsecret approval request reference, never an approval token.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds (0..86400) or an HTTP date, advisory only; the CLI never automatically retries.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "data": {},
+                    "code": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "hint": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "GatewayBearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Trusted broker may supply a short-lived token; tenant/principal inferred and enforced by gateway, never client-asserted."
+      }
+    }
+  }
+}
