@@ -24,10 +24,15 @@ Metadata discovery runs at most four providers concurrently by default, with a t
 
 Catalog caching is opt-in on the runtime host: `--catalog-ttl 30s` (default `0`, live). Only anonymous HTTP/SSE MCP and uncredentialed OpenAPI metadata are eligible. Credential-bound, query-bearing endpoint and stdio catalogs stay live. No disk index/cache is created; the cache is scoped to one config/principal. `--catalog-max-bytes` bounds serialized cache bytes (default 16 MiB), not total RSS. TTL expiry, explicit `--refresh` and received MCP tool-list changes invalidate entries; failures are not cached, and a failed refresh does not retain its old entry. `list/search/describe --refresh` bypass cached metadata and reload an OpenAPI source. Plans and guards always inspect fresh metadata.
 
-Repeated separate CLI processes only reuse state through a gateway. Configure caching/concurrency on `serve`; client flags do not override gateway policy. Use one gateway per principal. Restart for config/account changes or a broken session; session pooling does not create a multitenant isolation boundary.
+Repeated separate CLI processes only reuse state through a gateway. Configure caching/concurrency on `serve`; client flags do not override gateway policy. Use one gateway per principal. Use explicit admin reload for the original config source, or restart for listener/proxy/token changes. Typed established-session metadata failures can reconnect once; uncertain business calls are never replayed. Session reuse does not create a multitenant isolation boundary.
 
 ## HTTP and protocol limits
 
 `request PROVIDER METHOD /path` uses a configured HTTP/OpenAPI base URL, with repeated `--query key=value`, non-credential `--header Name=value`, and `--body @file` or `--body -` for any single JSON value. Credential/routing header overrides and allowlist bypasses are refused. Bind secrets through operator configuration. Preserve the user's authorization when choosing a method.
 
-Supported: MCP stdio, Streamable HTTP and legacy SSE; OpenAPI 3.0 JSON/YAML with scalar parameters/JSON bodies; raw HTTP; explicit remote-MCP OAuth login and pre-request refresh (see configuration reference). Native GraphQL/gRPC, Swagger 2, OpenAPI 3.1+, and MCP resources/prompts/tasks are not exposed. Report the limitation or use an appropriate authorized alternative. `--match substring --limit 0 --full` restores legacy substring discovery.
+Supported: MCP stdio, Streamable HTTP and legacy SSE; OpenAPI 3.0/3.1 and Swagger 2.0 JSON/YAML with internal refs, JSON bodies, common flat array/object parameters and bounded multipart inline text; raw HTTP JSON; explicit remote-MCP OAuth login and refresh (see configuration reference). Cookie argument injection, external schema refs and binary multipart are not general implicit features. Native GraphQL/gRPC/general JSON-RPC and MCP resources/prompts/tasks are not exposed. Report the limitation or use an appropriate authorized alternative. `--match substring --limit 0 --full` restores legacy substring discovery.
+
+
+## Diagnostics
+
+`--trace` on a tool invocation emits bounded request/action/code/timing JSON to stderr, leaving the normal stdout envelope intact. It omits arguments and error text. `--gateway URL stats` reads process-local action counts/errors/times through gateway authentication; it is not persistent auditing. Stdio stderr redaction covers explicitly injected environment values, not arbitrary business results.
