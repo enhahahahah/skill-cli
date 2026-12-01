@@ -234,9 +234,13 @@ func (p *NetworkPolicy) proxyTunnel(ctx context.Context, target string, roots *x
 	success = true
 	return c, nil
 }
-func newPolicyHTTPClient(resource string, p *NetworkPolicy) (*http.Client, error) {
+func policyRoundTripper(resource string, p *NetworkPolicy, bounded bool) (http.RoundTripper, error) {
 	if p == nil {
-		return newHTTPClient(localResource(resource)), nil
+		transport := newHTTPClient(localResource(resource)).Transport
+		if bounded {
+			return transport, nil
+		}
+		return transport.(*boundedTransport).next, nil
 	}
 	if e := p.validate(resource); e != nil {
 		return nil, e
@@ -277,7 +281,62 @@ func newPolicyHTTPClient(resource string, p *NetworkPolicy) (*http.Client, error
 		}
 		return dialChecked(ctx, addresses)
 	}
-	return &http.Client{Timeout: 20 * time.Second, Transport: &policyTransport{next: &boundedTransport{next: transport, local: local}, policy: p, local: local}, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("OAuth redirects refused") }}, nil
+	var next http.RoundTripper = transport
+	if bounded {
+		next = &boundedTransport{next: transport, local: local}
+	}
+	return &policyTransport{next: next, policy: p, local: local}, nil
+}
+
+func newPolicyHTTPClient(resource string, p *NetworkPolicy) (*http.Client, error) {
+	transport, e := policyRoundTripper(resource, p, true)
+	if e != nil {
+		return nil, e
+	}
+	return &http.Client{Timeout: 20 * time.Second, Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("OAuth redirects refused") }}, nil
+}
+
+// NewResourceTransport applies the same trusted network policy to actual MCP
+// traffic. Metadata's 1MiB/20s limits must never truncate long-lived MCP/SSE.
+// Resource origins are pinned even when the policy also allows an issuer.
+func NewResourceTransport(resource string, p *NetworkPolicy) (http.RoundTripper, error) {
+	if p != nil {
+		copy := *p
+		copy.AllowedOrigins = append([]string(nil), p.AllowedOrigins...)
+		copy.AllowedCIDRs = append([]string(nil), p.AllowedCIDRs...)
+		p = &copy
+	}
+	if secureURL(resource, localResource(resource)) != nil {
+		return nil, errors.New("unsafe OAuth resource URL")
+	}
+	transport, e := policyRoundTripper(resource, p, false)
+	if e != nil {
+		return nil, e
+	}
+	origin, e := networkOrigin(resource)
+	if e != nil {
+		return nil, e
+	}
+	return &resourceTransport{next: transport, origin: origin, local: localResource(resource)}, nil
+}
+
+type resourceTransport struct {
+	next   http.RoundTripper
+	origin string
+	local  bool
+}
+
+func (t *resourceTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	origin, e := networkOrigin(r.URL.String())
+	if e != nil || origin != t.origin || secureURL(r.URL.String(), t.local) != nil {
+		return nil, errors.New("OAuth resource origin change refused")
+	}
+	return t.next.RoundTrip(r)
+}
+func (t *resourceTransport) CloseIdleConnections() {
+	if c, ok := t.next.(interface{ CloseIdleConnections() }); ok {
+		c.CloseIdleConnections()
+	}
 }
 
 type policyTransport struct {

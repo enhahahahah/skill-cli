@@ -841,7 +841,7 @@ skill-cli import api -type=openapi --spec https://specs.example.com/openapi.json
 skill-cli config source-auth delete https://specs.example.com
 ```
 
-settings.json 只保存 origin、Header 名称和 keyring/env 引用，不保存解析后的密钥。set 会替换该 origin 的绑定；删除绑定不删除凭据库条目。匹配包含协议、主机和端口，默认 443 规范化；不是域名后缀匹配，不接受 URL 中的用户信息、查询或片段。生产来源要求 HTTPS；HTTP 回环 IP 仅用于本地测试。每次 GET 重新读取凭据；不跟随重定向，不继承 provider 的 headers。绑定了私有来源的配置/spec 不进入匿名工具目录缓存；已解析的 spec 仍需 refresh 或重载才重新获取。配置/spec 下载沿用系统 TLS 信任与普通代理设置；下文 oauth.network 仅作用于 OAuth。若配置源本身使用私有 CA，需先按组织要求将它加入操作系统信任。
+settings.json 只保存 origin、Header 名称和 keyring/env 引用，不保存解析后的密钥。set 会替换该 origin 的绑定；删除绑定不删除凭据库条目。匹配包含协议、主机和端口，默认 443 规范化；不是域名后缀匹配，不接受 URL 中的用户信息、查询或片段。生产来源要求 HTTPS；HTTP 回环 IP 仅用于本地测试。每次 GET 重新读取凭据；不跟随重定向，不继承 provider 的 headers。绑定了私有来源的配置/spec 不进入匿名工具目录缓存；已解析的 spec 仍需 refresh 或重载才重新获取。配置/spec 下载沿用系统 TLS 信任与普通代理设置；下文 oauth.network 作用于该 OAuth MCP 提供方的认证与 HTTP/SSE 资源连接，不影响配置/spec 下载。若配置源本身使用私有 CA，需先按组织要求将它加入操作系统信任。
 
 来自远端配置 A 的相对或同源 spec 可使用 A 的绑定。若 A 指向另一源 B，CLI 可以在既有目录网络限制下匿名获取 B，但不会读取或发送 B 的本地凭据，即便本机另有 B 的绑定。可信本地配置或用户显式 import 的 B URL 才可使用该绑定。config sync 保留 catalog_source，因此落盘不会把远端配置变成本地信任配置。私有来源的下载/解析错误不输出响应详情；源文件本身及成功返回的业务元数据仍由服务方负责内容安全。
 
@@ -880,7 +880,7 @@ skill-cli --config enterprise.json auth status work --oauth
 
 allowed_origins 是 HTTPS origin 的精确白名单，包含端口；必须包含 MCP 资源、issuer 及实际使用的授权/令牌/注册/设备/撤销/验证页面来源。私网和回环 IP 还需要显式 CIDR 许可，CIDR 同时约束直接连接与代理地址。云元数据、链路本地、未指定、多播等地址不能通过 CIDR 放行。ca_file 相对本地配置文件解析，只读取最多 1 MiB 的普通 PEM 文件，加入系统信任根；不会关闭 TLS 证书或主机名验证。
 
-默认代理模式先在客户端解析并核验目标 IP，再向 HTTP(S) 代理 CONNECT 到这个已核验 IP。内层 TLS SNI 和 HTTP Host 保持原主机名；HTTPS 代理的外层证书也会验证。代理 URL 不接受用户名/密码；代理认证、mTLS 和供应商私有授权扩展未实现。
+默认代理模式先在客户端解析并核验目标 IP，再向 HTTP(S) 代理 CONNECT 到这个已核验 IP。内层 TLS SNI 和 HTTP Host 保持原主机名；HTTPS 代理的外层证书也会验证。同一策略应用于登录/刷新/撤销及实际 MCP list/call；资源始终绑定原 MCP origin，不把 Bearer 令牌发往策略中的其他 issuer origin。资源流不使用认证元数据的 1 MiB/20 秒限制，由 MCP/请求自己的大小和期限限制。代理 URL 不接受用户名/密码；代理认证、mTLS 和供应商私有授权扩展未实现。
 
 只有企业 DNS 必须由代理解析时，才显式设置 `"proxy_dns": true`。此时仍要求精确 origin 白名单，拒绝元数据/链路本地 IP 字面量及已知元数据主机，但**CLI 无法核验代理背后实际解析的地址**。代理管理员必须通过 ACL 拒绝元数据等地址；不能把此模式描述为客户端 DNS/IP 绑定。浏览器使用自己的网络/CA 设置，CLI 不会替浏览器配置代理。
 

@@ -550,4 +550,6 @@ OAuth NetworkPolicy 存在可信本地 provider 的 oauth.network；remote/catal
 
 HTTP Transport 的 Proxy 保持 nil。自定义 DialContext 先连接并验证代理地址；HTTPS 代理先做外层 TLS，再发送有界 CONNECT 到已验证目标 IP:port。返回隧道给 Go Transport，由其对原 URL 主机做内层 TLS，保留原 SNI/Host。CONNECT 总期限服从原请求且最多十秒，响应头最多 32 KiB；不转发 provider/source 凭据给代理。proxy_dns=true 才 CONNECT 原目标主机名；此模式的隐藏 DNS/IP/元数据阻断明确由代理 ACL 承担，CLI 不宣称端到端 IP 绑定。已知元数据主机和危险 IP 字面量仍在客户端拒绝。浏览器的后续网络解析不在 CLI 控制内。
 
+oauthclient.NewResourceTransport 为实际 MCP HTTP/SSE 复用同一地址/CA/CONNECT 策略，再由 authTransport 包裹；额外固定最初 MCP origin，不能因为策略允许 issuer 就向它发送资源 Bearer。资源流不套用认证元数据的 1 MiB/20 秒上限，沿用 MCP 协议限额与调用期限。SDK 会话关闭后释放其 HTTP 空闲连接。
+
 现有 OAuth 发现、issuer/resource/PKCE、DCR、设备码轮询、刷新、撤销与无重放语义复用同一客户端，不新增供应商私有授权协议。配置和用例见使用手册的“私有配置和规范下载”“私网 OAuth、企业代理和本地 CA”。

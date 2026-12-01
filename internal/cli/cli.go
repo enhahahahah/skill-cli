@@ -88,7 +88,12 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 		if err != nil && c.Name() != "version" && c.Name() != "upgrade" {
 			return capability.NewFault("CONFIG_ERROR", "cannot read client settings", "Check the settings.json in SKILL_CLI_HOME or the OS user config directory.", nil)
 		}
-		access, sourceErr := hostutil.NewSourceAccess(s.SourceAuth, o.credentialStore)
+		sourceBindings := s.SourceAuth
+		// These local-only commands must remain usable to inspect/repair settings.
+		if c.Name() == "version" || c.Name() == "upgrade" || (c.Parent() != nil && c.Parent().Name() == "source-auth") {
+			sourceBindings = nil
+		}
+		access, sourceErr := hostutil.NewSourceAccess(sourceBindings, o.credentialStore)
 		if sourceErr != nil {
 			return capability.InvalidArgument(sourceErr.Error())
 		}
