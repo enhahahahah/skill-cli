@@ -25,6 +25,7 @@ var Version = "0.1.0-dev"
 
 type options struct {
 	config, gateway, tokenEnv                    string
+	profile, profileID                           string
 	adminTokenEnv                                string
 	catalogURL, catalogCredential, catalogCursor string
 	timeout                                      time.Duration
@@ -67,6 +68,7 @@ Start with list, search, describe, then call. Operational results are one JSON
 envelope on stdout: {"ok":true,"data":...} or {"ok":false,"error":...}.
 Failures exit 1, including MCP isError results. Help and version are plain text.
 Calls are never automatically replayed. A timeout may have an unknown outcome.`
+	root.PersistentFlags().StringVar(&o.profile, "profile", "", "Use a named profile instead of the saved active profile")
 	root.PersistentFlags().StringVar(&o.catalogURL, "catalog", "", "Remote skill collection URL, e.g. https://gateway.example.com/api/v1/skills")
 	root.PersistentFlags().StringVar(&o.catalogCredential, "catalog-credential", "", "OS keyring alias for the gateway bearer token")
 	root.PersistentFlags().StringVar(&o.config, "config", "skill-cli.json", "Local/HTTPS provider configuration; overrides the saved source")
@@ -83,8 +85,15 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 	root.PersistentFlags().IntVar(&o.discoveryConcurrency, "discovery-concurrency", 4, "Maximum parallel provider discovery operations, 1-32")
 	root.PersistentFlags().DurationVar(&o.providerTimeout, "provider-timeout", 10*time.Second, "Per-provider metadata deadline; 0 uses only the overall request deadline")
 	root.PersistentPreRunE = func(c *cobra.Command, _ []string) error {
-		s, err := readSettings()
-		if err != nil && c.Name() != "version" && c.Name() != "upgrade" {
+		if c.Flags().Changed("profile") && !validProfileName(o.profile) {
+			return capability.InvalidArgument("invalid profile name")
+		}
+		s, selected, err := readSelectedSettings(o.profile)
+		if err == nil {
+			o.profile = selected.Name
+			o.profileID = selected.ID
+		}
+		if err != nil && (c.Flags().Changed("profile") || (c.Name() != "version" && c.Name() != "upgrade")) {
 			return capability.NewFault("CONFIG_ERROR", "cannot read client settings", "Check the settings.json in SKILL_CLI_HOME or the OS user config directory.", nil)
 		}
 		if !c.Flags().Changed("config") && s.ConfigSource != "" {
