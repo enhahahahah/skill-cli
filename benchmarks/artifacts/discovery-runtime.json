@@ -1,0 +1,280 @@
+{
+  "measured_on": "2026-12-01",
+  "measurement": "controlled_local_discovery_not_public_network_or_LLM_performance",
+  "platform": "Windows-10-10.0.26100-SP0",
+  "catalog_size": 46,
+  "providers": 12,
+  "injected_tools_list_delay_ms": 40,
+  "repeats_after_first": 8,
+  "query": "documentation",
+  "tokenizer": "o200k_base",
+  "native_ranked_ids_equal": true,
+  "provider_routing": {
+    "results": [
+      {
+        "name": "astro",
+        "type": "mcp",
+        "description": "Search official Astro framework documentation."
+      },
+      {
+        "name": "nuxt",
+        "type": "mcp",
+        "description": "Nuxt framework documentation, modules, releases, blog, deployment guides and contributors."
+      }
+    ],
+    "provider_rpc_calls": 0,
+    "response_tokens": 56
+  },
+  "rows": [
+    {
+      "mode": "direct_serial",
+      "parallelism": 1,
+      "catalog_ttl": "0s",
+      "persistent_sessions": false,
+      "first_ms": 878.139,
+      "repeat_p50_ms": 669.631,
+      "repeat_p95_ms": 683.742,
+      "samples_ms": [
+        878.139,
+        668.483,
+        686.152,
+        683.742,
+        681.665,
+        664.287,
+        670.163,
+        662.812,
+        669.099
+      ],
+      "tools_list_per_request": [
+        12,
+        12,
+        12,
+        12,
+        12,
+        12,
+        12,
+        12,
+        12
+      ],
+      "response_tokens": [
+        187,
+        187,
+        187,
+        187,
+        187,
+        187,
+        187,
+        187,
+        187
+      ],
+      "selected": [
+        "nuxt.list-documentation-pages",
+        "cloudflare.search_cloudflare_documentation",
+        "svelte.get-documentation"
+      ],
+      "peak_tools_list_concurrency": 1
+    },
+    {
+      "mode": "direct_parallel",
+      "parallelism": 4,
+      "catalog_ttl": "0s",
+      "persistent_sessions": false,
+      "first_ms": 267.15,
+      "repeat_p50_ms": 263.487,
+      "repeat_p95_ms": 273.616,
+      "samples_ms": [
+        267.15,
+        230.452,
+        256.132,
+        258.942,
+        279.197,
+        261.039,
+        265.935,
+        266.304,
+        273.616
+      ],
+      "tools_list_per_request": [
+        12,
+        12,
+        12,
+        12,
+        12,
+        12,
+        12,
+        12,
+        12
+      ],
+      "response_tokens": [
+        187,
+        187,
+        187,
+        187,
+        187,
+        187,
+        187,
+        187,
+        187
+      ],
+      "selected": [
+        "nuxt.list-documentation-pages",
+        "cloudflare.search_cloudflare_documentation",
+        "svelte.get-documentation"
+      ],
+      "peak_tools_list_concurrency": 4
+    },
+    {
+      "mode": "gateway_live_serial",
+      "parallelism": 1,
+      "catalog_ttl": "0s",
+      "persistent_sessions": true,
+      "first_ms": 704.257,
+      "repeat_p50_ms": 611.371,
+      "repeat_p95_ms": 622.724,
+      "samples_ms": [
+        704.257,
+        611.826,
+        625.104,
+        622.724,
+        607.05,
+        612.151,
+        603.849,
+        603.74,
+        610.917
+      ],
+      "tools_list_per_request": [
+        12,
+        12,
+        12,
+        12,
+        12,
+        12,
+        12,
+        12,
+        12
+      ],
+      "response_tokens": [
+        187,
+        187,
+        187,
+        187,
+        187,
+        187,
+        187,
+        187,
+        187
+      ],
+      "selected": [
+        "nuxt.list-documentation-pages",
+        "cloudflare.search_cloudflare_documentation",
+        "svelte.get-documentation"
+      ],
+      "peak_tools_list_concurrency": 1
+    },
+    {
+      "mode": "gateway_live_parallel",
+      "parallelism": 4,
+      "catalog_ttl": "0s",
+      "persistent_sessions": true,
+      "first_ms": 283.088,
+      "repeat_p50_ms": 232.578,
+      "repeat_p95_ms": 238.426,
+      "samples_ms": [
+        283.088,
+        233.375,
+        236.947,
+        231.78,
+        238.426,
+        239.803,
+        230.028,
+        217.771,
+        223.668
+      ],
+      "tools_list_per_request": [
+        12,
+        12,
+        12,
+        12,
+        12,
+        12,
+        12,
+        12,
+        12
+      ],
+      "response_tokens": [
+        187,
+        187,
+        187,
+        187,
+        187,
+        187,
+        187,
+        187,
+        187
+      ],
+      "selected": [
+        "nuxt.list-documentation-pages",
+        "cloudflare.search_cloudflare_documentation",
+        "svelte.get-documentation"
+      ],
+      "peak_tools_list_concurrency": 4
+    },
+    {
+      "mode": "gateway_cached_parallel",
+      "parallelism": 4,
+      "catalog_ttl": "60s",
+      "persistent_sessions": true,
+      "first_ms": 288.558,
+      "repeat_p50_ms": 100.238,
+      "repeat_p95_ms": 103.181,
+      "samples_ms": [
+        288.558,
+        106.073,
+        102.489,
+        101.318,
+        99.158,
+        87.601,
+        89.493,
+        93.852,
+        103.181
+      ],
+      "tools_list_per_request": [
+        12,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "response_tokens": [
+        187,
+        187,
+        187,
+        187,
+        187,
+        187,
+        187,
+        187,
+        187
+      ],
+      "selected": [
+        "nuxt.list-documentation-pages",
+        "cloudflare.search_cloudflare_documentation",
+        "svelte.get-documentation"
+      ],
+      "peak_tools_list_concurrency": 4,
+      "refresh_tools_list_calls": 12
+    }
+  ],
+  "source_sha256": {
+    "internal/capability/discovery.go": "5f6388aeb18174c8d39c7c5997a856f58cb319103559e94b47bada046a193a16",
+    "internal/capability/runtime.go": "c79fb2cf060bf00290b5d1bec4aaaaef44432bc3fdf018b9ebb0a2c443f5360f",
+    "benchmarks/discovery_runtime.py": "f442361b8b5ea006b8858e90d0e81d660ce2666b59e980278bccf7ad5f159887"
+  },
+  "catalog_sha256": "3a6e383f6023c2f91e82c9126b26d1fcc38c843cc68b7b16fe3cc80523a2847a",
+  "actual_model_usage": null,
+  "usd": null,
+  "limits": "Same frozen catalog and top-3 output in all modes. Repeats include a new CLI process each time. Direct repeats are cold, without shared sessions. Gateway first request warms sessions; TTL caching is opt-in and public metadata only. Delay is artificially injected per tools/list; results are not Internet latency or a comparison to native MCP transport speed. Low-sample P95 uses an order statistic. No tool operations or model requests were run."
+}

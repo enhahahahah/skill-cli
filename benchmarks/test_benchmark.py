@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from harness import BENCH,Peer,cli,replay
+from harness import BENCH,Peer,ReplayMetrics,cli,replay
 from metrics import aggregate,paired_bootstrap,selection
 from model_runner import API,BudgetExceeded,cli_dispatch,episode,summarize
 
@@ -65,6 +65,17 @@ class ReplayAndRunnerTest(unittest.TestCase):
                 other=cli(cfg,['search',query,'--limit','3'])['response']
                 self.assertTrue(native['ok']);self.assertTrue(other['ok']);self.assertEqual([c['id'] for c in native['data']],[c['id'] for c in other['data']]);self.assertEqual(len(other['data']),1)
             self.assertIn('Astronomy',cli(cfg,['list'])['response']['data'][0]['description'])
+    def test_provider_routing_has_no_upstream_requests(self):
+        snapshot=copy.deepcopy(self.snapshot);snapshot['search_metadata']={'fixture':{'description':'Astronomy galaxies'}};metrics=ReplayMetrics()
+        with tempfile.TemporaryDirectory() as tmp,replay(snapshot,tmp,metrics=metrics) as cfg:
+            result=cli(cfg,['search','astronomy','--providers'])['response']
+            self.assertTrue(result['ok']);self.assertEqual(result['data'][0]['name'],'fixture');self.assertEqual(metrics.snapshot()['methods'],{})
+    def test_plan_validates_without_call_and_returns_guard(self):
+        metrics=ReplayMetrics()
+        with tempfile.TemporaryDirectory() as tmp,replay(self.snapshot,tmp,metrics=metrics) as cfg:
+            result=cli(cfg,['plan','fixture.echo','--args','-'],stdin='{"message":"hello"}')['response']
+            self.assertTrue(result['ok']);self.assertFalse(result['data']['invoked']);self.assertTrue(result['data']['valid']);self.assertTrue(result['data']['contractHash'].startswith('sha256:'))
+            self.assertNotIn('tools/call',metrics.snapshot()['methods'])
     def test_expanded_corpus_and_public_server_count(self):
         from tasks_10 import TASKS
         cfg=json.loads((BENCH/'public.json').read_text(encoding='utf-8'))

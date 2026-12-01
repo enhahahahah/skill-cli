@@ -8,6 +8,8 @@ This suite compares capability discovery and selection with the same tool catalo
 
 The current [ten-server results](RESULTS-10.md) cover **10 MCP servers, two OpenAPI sources, 46 operations and 80 tasks**, with local BM25 ranking, a metadata ablation, compact listings and an SDK/CLI parity control. The [three-server results](RESULTS.md) remain a historical baseline. A transport smoke test is not scored as model accuracy.
 
+The [discovery runtime measurements](DISCOVERY-RESULTS.md) separately compare sequential, parallel and gateway-cached discovery on the same frozen 46-operation catalog with a controlled per-list delay. Reproduce with `python benchmarks/discovery_runtime.py`; it makes no upstream calls or model requests. These are local latency/RPC-count measurements, not public network performance, new selection accuracy or billing results.
+
 Run `python benchmarks/ranked.py` against the checked-in `artifacts/catalog-10.json`; add `--capture` to refresh public metadata. This is the current expanded benchmark. The original `run.py`, `tasks.py` and older artifacts retain the 40-task substring experiment. That script passes explicit legacy matching flags to the current CLI; its original measurements are pinned to the commit named in RESULTS.md.
 
 ## Public services and provenance

@@ -2,6 +2,8 @@
 
 Research and implementation review: **2026-11-30**. This report separates shipped changes, proposed work, and evidence needed to judge them. No new model inference or paid API benchmark was run.
 
+**2026-12-01 follow-up:** [discovery and plans](../discovery-and-plans.md) now implements bounded parallel discovery, opt-in public catalog caching, provider routing, validated plans/contract guards, and a shorter skill entrypoint. The original priority table below records the November 30 assessment; the [new measurements](../../benchmarks/DISCOVERY-RESULTS.md) describe the follow-up without claiming new LLM accuracy results.
+
 ## What the existing measurements say
 
 The [80-task pilot](../../benchmarks/RESULTS-10.md) has 46 operations from ten MCP servers and two OpenAPI sources. Full-request top-three retrieval found 71/73 required tool occurrences; top five found 72/73. Both top five and top ten reached 98.63% recall, but their mean response sizes were 224.7 and 444.4 tokens. The first result had 71.25% candidate precision across all 80 requests. All 11 unsupported-action prompts still returned candidates.

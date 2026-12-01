@@ -23,10 +23,13 @@ import (
 const Version = "0.1.0-dev"
 
 type options struct {
-	config, gateway, tokenEnv string
-	timeout                   time.Duration
-	maxBytes                  int64
-	credentialStore           credentials.Store
+	config, gateway, tokenEnv   string
+	timeout                     time.Duration
+	maxBytes                    int64
+	credentialStore             credentials.Store
+	catalogTTL, providerTimeout time.Duration
+	discoveryConcurrency        int
+	catalogMaxBytes             int64
 }
 
 func Run() int {
@@ -63,16 +66,24 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 	root.PersistentFlags().StringVar(&o.tokenEnv, "gateway-token-env", "SKILL_CLI_GATEWAY_TOKEN", "Environment variable holding the gateway bearer token")
 	root.PersistentFlags().DurationVar(&o.timeout, "timeout", 30*time.Second, "Total request deadline, including discovery and connection")
 	root.PersistentFlags().Int64Var(&o.maxBytes, "max-bytes", 16<<20, "Maximum JSON input/output and HTTP response bytes")
+	root.PersistentFlags().DurationVar(&o.catalogTTL, "catalog-ttl", 0, "In-memory public catalog TTL; 0 keeps live discovery (configure on the gateway host)")
+	root.PersistentFlags().Int64Var(&o.catalogMaxBytes, "catalog-max-bytes", 16<<20, "Total serialized in-memory catalog budget on the runtime host")
+	root.PersistentFlags().IntVar(&o.discoveryConcurrency, "discovery-concurrency", 4, "Maximum parallel provider discovery operations, 1-32")
+	root.PersistentFlags().DurationVar(&o.providerTimeout, "provider-timeout", 10*time.Second, "Per-provider metadata deadline; 0 uses only the overall request deadline")
 	root.PersistentPreRunE = func(*cobra.Command, []string) error {
 		if o.timeout <= 0 || o.maxBytes <= 0 || o.maxBytes > 1<<30 {
 			return capability.InvalidArgument("timeout must be positive and max-bytes must be between 1 and 1073741824")
+		}
+		if o.catalogTTL < 0 || o.providerTimeout < 0 || o.discoveryConcurrency < 1 || o.discoveryConcurrency > 32 || o.catalogMaxBytes < 1 || o.catalogMaxBytes > 1<<30 {
+			return capability.InvalidArgument("catalog TTL/provider timeout must be nonnegative; discovery concurrency 1-32; catalog max bytes 1-1073741824")
 		}
 		return nil
 	}
 	var listLimit int
 	var listFull bool
+	var listRefresh bool
 	list := &cobra.Command{Use: "list [provider]", Short: "List providers, or concise operations without schemas", Args: cobra.MaximumNArgs(1), RunE: func(c *cobra.Command, a []string) error {
-		r := capability.Request{Action: "list", Limit: listLimit, Full: listFull}
+		r := capability.Request{Action: "list", Limit: listLimit, Full: listFull, Refresh: listRefresh}
 		if len(a) > 0 {
 			r.Target = a[0]
 		}
@@ -80,28 +91,39 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 	}}
 	list.Flags().IntVar(&listLimit, "limit", 0, "Maximum entries sorted by ID (0 returns all)")
 	list.Flags().BoolVar(&listFull, "full", false, "Include complete descriptions and annotations, without schemas")
+	list.Flags().BoolVar(&listRefresh, "refresh", false, "Bypass catalog cache; reload an OpenAPI spec")
 	search := &cobra.Command{Use: "search <text>", Short: "Rank tools using names, descriptions, arguments and skill metadata", Args: cobra.ExactArgs(1)}
 	var provider string
 	var limit int
 	var match string
 	var full bool
 	var bestEffort bool
+	var providersOnly, searchRefresh bool
 	search.Flags().StringVar(&provider, "provider", "", "Search only this provider")
 	search.Flags().IntVar(&limit, "limit", 10, "Maximum returned operations (0 returns all)")
 	search.Flags().StringVar(&match, "match", "ranked", "ranked (local BM25) or substring (legacy ID order)")
 	search.Flags().BoolVar(&full, "full", false, "Include complete descriptions and annotations, without schemas")
 	search.Flags().BoolVar(&bestEffort, "best-effort", false, "Return data.items plus completeness and failed-provider codes when discovery is partial")
+	search.Flags().BoolVar(&providersOnly, "providers", false, "Search configured provider/skill descriptions without opening any server")
+	search.Flags().BoolVar(&searchRefresh, "refresh", false, "Bypass catalog cache; reload an OpenAPI spec")
+	search.MarkFlagsMutuallyExclusive("providers", "best-effort")
+	search.MarkFlagsMutuallyExclusive("providers", "refresh")
 	search.RunE = func(c *cobra.Command, a []string) error {
-		return execute(c, o, capability.Request{Action: "search", Target: provider, Query: a[0], Limit: limit, Match: match, Full: full, BestEffort: bestEffort})
+		return execute(c, o, capability.Request{Action: "search", Target: provider, Query: a[0], Limit: limit, Match: match, Full: full, BestEffort: bestEffort, ProvidersOnly: providersOnly, Refresh: searchRefresh})
 	}
+	var describeRefresh bool
 	describe := &cobra.Command{Use: "describe <provider.operation>", Short: "Load the input/output schema for one operation", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, a []string) error {
-		return execute(c, o, capability.Request{Action: "describe", Target: a[0]})
+		return execute(c, o, capability.Request{Action: "describe", Target: a[0], Refresh: describeRefresh})
 	}}
+	describe.Flags().BoolVar(&describeRefresh, "refresh", false, "Bypass catalog cache; reload an OpenAPI spec")
 	call := &cobra.Command{Use: "call <provider.operation>", Short: "Invoke once with JSON arguments", Example: "  skill-cli call docs.search --args '{\"query\":\"MCP\"}'\n  skill-cli call docs.search --args @args.json\n  cat args.json | skill-cli call docs.search --args -", Args: cobra.ExactArgs(1)}
 	var argText string
 	var dryRun bool
+	var expectedContract string
 	call.Flags().StringVar(&argText, "args", "{}", "JSON object, @file, or - for stdin")
 	call.Flags().BoolVar(&dryRun, "dry-run", false, "Validate arguments using server/spec metadata without sending tools/call or the API operation")
+	call.Flags().StringVar(&expectedContract, "expect-contract", "", "Require the fresh contract digest returned by plan before invoking")
+	call.MarkFlagsMutuallyExclusive("dry-run", "expect-contract")
 	call.RunE = func(c *cobra.Command, a []string) error {
 		args, err := readArgs(argText, c.InOrStdin(), o.maxBytes)
 		if err != nil {
@@ -111,8 +133,17 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 		if dryRun {
 			action = "validate"
 		}
-		return execute(c, o, capability.Request{Action: action, Target: a[0], Args: args})
+		return execute(c, o, capability.Request{Action: action, Target: a[0], Args: args, ExpectedContract: expectedContract})
 	}
+	var planArgs string
+	plan := &cobra.Command{Use: "plan <provider.operation>", Short: "Validate arguments and inspect a fresh contract without invoking", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, a []string) error {
+		args, err := readArgs(planArgs, c.InOrStdin(), o.maxBytes)
+		if err != nil {
+			return err
+		}
+		return execute(c, o, capability.Request{Action: "plan", Target: a[0], Args: args})
+	}}
+	plan.Flags().StringVar(&planArgs, "args", "{}", "JSON object, @file, or - for stdin")
 	request := &cobra.Command{Use: "request <provider> <method> </path>", Short: "Make an HTTP request against a configured base URL", Args: cobra.ExactArgs(3)}
 	var bodyText string
 	request.Flags().StringVar(&bodyText, "args", "", "Optional JSON object body, @file, or - for stdin")
@@ -169,7 +200,7 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 		}
 		return serveGateway(c.Context(), o, listen, c.ErrOrStderr())
 	}
-	root.AddCommand(list, search, describe, call, request, serve, authCommand(o))
+	root.AddCommand(list, search, describe, call, plan, request, serve, authCommand(o))
 	return root
 }
 func readArgs(s string, stdin io.Reader, limit int64) (map[string]any, error) {
@@ -220,7 +251,7 @@ func execute(c *cobra.Command, o *options, req capability.Request) error {
 		var cfg capability.Config
 		cfg, err = capability.LoadConfig(o.config)
 		if err == nil {
-			r := capability.NewWithCredentials(cfg, o.maxBytes, credentials.New(cfg.Credentials, o.credentialStore))
+			r := newRuntime(cfg, o)
 			defer r.Close()
 			data, err = r.Execute(ctx, req)
 		}
@@ -315,7 +346,7 @@ func serveGateway(ctx context.Context, o *options, listen string, logs io.Writer
 	if err != nil {
 		return err
 	}
-	runtime := capability.NewWithCredentials(cfg, o.maxBytes, credentials.New(cfg.Credentials, o.credentialStore))
+	runtime := newRuntime(cfg, o)
 	defer runtime.Close()
 	listener, err := net.Listen("tcp", listen)
 	if err != nil {

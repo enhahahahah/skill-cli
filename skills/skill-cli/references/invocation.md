@@ -1,0 +1,33 @@
+# Invocation details
+
+## Arguments and results
+
+Arguments must be a JSON object. Prefer `--args @file.json`; stdin is `--args -` (`Get-Content -Raw args.json | ...` in PowerShell, `cat args.json | ...` in POSIX shells). OpenAPI JSON bodies go under the `body` argument, whose type is constrained by the operation schema. Large integer literals are preserved.
+
+Operational stdout is one envelope: `{"ok":true,"data":...}` or `{"ok":false,"error":"...","code":"...","hint":"...","data":...}`. Help/version are plain text. Exit status is nonzero for failures, including MCP `isError`. MCP data can contain `content` blocks and/or `structuredContent`; do not assume a text block contains JSON. HTTP data contains `status`, `contentType`, and `body`. Follow the code/hint and retain relevant upstream error data.
+
+`--timeout` is the overall request deadline. `--max-bytes` bounds JSON input/output and supported response/event payloads; it is not a complete memory budget. A timeout/disconnect can leave an operation's outcome unknown. Verify before retrying a mutation. Filtering saves model context only when the full output is not also displayed.
+
+## Plans and drift guards
+
+`plan PROVIDER.OP --args @args.json` reads fresh metadata, validates arguments and returns `target`, `args`, `contract`, `contractHash`, `valid:true`, and `invoked:false`. The full contract includes descriptions, schemas and available annotations. It can replace a separate describe/dry-run when arguments are already known. If the operation is unfamiliar, describe it before constructing arguments.
+
+`call PROVIDER.OP --args @args.json --expect-contract HASH` inspects fresh metadata and validates arguments again before one invocation. A changed contract/provider config yields `CONTRACT_CHANGED` and sends no operation. OpenAPI sources are reloaded for plans/guards. Hashes are conservative: changes in descriptions or configured destinations/paths can require replanning. They do not include secret values, freeze remote state, sign an approval or guarantee the server won't change after inspection. Preserve existing authorization independently. Review unsupported-action matches; a schema-valid documentation search still cannot deploy software.
+
+`call ... --dry-run` checks arguments without producing a reusable contract hash. It cannot combine with `--expect-contract`. Dry runs/plans can initialize a connection, start a stdio server or fetch a spec/catalog; they do not send `tools/call` or the API operation. Normal unguarded calls do not automatically add these discovery steps.
+
+## Discovery and gateway controls
+
+`search --providers` ranks configured names, descriptions, keywords and skill summaries without server connections. Its results have `name/type/description`, not operation IDs. Choose a provider explicitly and search its tools; the router does not silently exclude other providers. It cannot combine with `--best-effort` or `--refresh`.
+
+Metadata discovery runs at most four providers concurrently by default, with a ten-second per-provider deadline inside the overall request deadline. Runtime-host flags are `--discovery-concurrency 1..32` and `--provider-timeout DURATION` (`0` uses only the overall deadline). Search result ordering is deterministic. `--best-effort` preserves healthy results and per-provider failures; if all selected providers fail it still exits nonzero. Default search fails on any selected provider failure.
+
+Catalog caching is opt-in on the runtime host: `--catalog-ttl 30s` (default `0`, live). Only anonymous HTTP/SSE MCP and uncredentialed OpenAPI metadata are eligible. Credential-bound, query-bearing endpoint and stdio catalogs stay live. No disk index/cache is created; the cache is scoped to one config/principal. `--catalog-max-bytes` bounds serialized cache bytes (default 16 MiB), not total RSS. TTL expiry, explicit `--refresh` and received MCP tool-list changes invalidate entries; failures are not cached, and a failed refresh does not retain its old entry. `list/search/describe --refresh` bypass cached metadata and reload an OpenAPI source. Plans and guards always inspect fresh metadata.
+
+Repeated separate CLI processes only reuse state through a gateway. Configure caching/concurrency on `serve`; client flags do not override gateway policy. Use one gateway per principal. Restart for config/account changes or a broken session; session pooling does not create a multitenant isolation boundary.
+
+## HTTP and protocol limits
+
+`request PROVIDER METHOD /path` uses a configured HTTP/OpenAPI base URL, with repeated `--query key=value`, non-credential `--header Name=value`, and `--body @file` or `--body -` for any single JSON value. Credential/routing header overrides and allowlist bypasses are refused. Bind secrets through operator configuration. Preserve the user's authorization when choosing a method.
+
+Supported: MCP stdio, Streamable HTTP and legacy SSE; OpenAPI 3.0 JSON/YAML with scalar parameters/JSON bodies; raw HTTP. Native GraphQL/gRPC, Swagger 2, OpenAPI 3.1+, browser OAuth/refresh, and MCP resources/prompts/tasks are not exposed. Report the limitation or use an appropriate authorized alternative. `--match substring --limit 0 --full` restores legacy substring discovery.

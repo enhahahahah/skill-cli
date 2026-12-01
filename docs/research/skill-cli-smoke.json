@@ -2,11 +2,12 @@
   {
     "case": "list",
     "exit_code": 0,
-    "elapsed_ms": 123.7,
+    "elapsed_ms": 119.7,
     "output": {
       "ok": true,
       "data": [
         {
+          "description": "Demo arithmetic and echo",
           "name": "demo",
           "type": "mcp"
         },
@@ -36,7 +37,7 @@
   {
     "case": "discover",
     "exit_code": 0,
-    "elapsed_ms": 116.89,
+    "elapsed_ms": 101.04,
     "output": {
       "ok": true,
       "data": [
@@ -66,7 +67,7 @@
   {
     "case": "search",
     "exit_code": 0,
-    "elapsed_ms": 113.81,
+    "elapsed_ms": 102.68,
     "output": {
       "ok": true,
       "data": [
@@ -81,7 +82,7 @@
   {
     "case": "bounded_search",
     "exit_code": 0,
-    "elapsed_ms": 133.22,
+    "elapsed_ms": 102.07,
     "output": {
       "ok": true,
       "data": [
@@ -101,7 +102,7 @@
   {
     "case": "describe",
     "exit_code": 0,
-    "elapsed_ms": 113.44,
+    "elapsed_ms": 110.3,
     "output": {
       "ok": true,
       "data": {
@@ -129,9 +130,256 @@
     }
   },
   {
+    "case": "provider_routing",
+    "exit_code": 0,
+    "elapsed_ms": 104.21,
+    "output": {
+      "ok": true,
+      "data": [
+        {
+          "name": "demo",
+          "type": "mcp",
+          "description": "Demo arithmetic and echo"
+        }
+      ]
+    }
+  },
+  {
+    "case": "list_refresh",
+    "exit_code": 0,
+    "elapsed_ms": 127.44,
+    "output": {
+      "ok": true,
+      "data": [
+        {
+          "id": "demo.add",
+          "description": "Add two numbers",
+          "protocol": "mcp"
+        },
+        {
+          "id": "demo.echo",
+          "description": "Echo a message and optional nested JSON",
+          "protocol": "mcp"
+        },
+        {
+          "id": "demo.fail",
+          "description": "Return a tool execution error",
+          "protocol": "mcp"
+        },
+        {
+          "id": "demo.search_issues",
+          "description": "Search demo issues by query",
+          "protocol": "mcp"
+        }
+      ]
+    }
+  },
+  {
+    "case": "describe_refresh",
+    "exit_code": 0,
+    "elapsed_ms": 125.17,
+    "output": {
+      "ok": true,
+      "data": {
+        "id": "demo.add",
+        "description": "Add two numbers",
+        "protocol": "mcp",
+        "inputSchema": {
+          "additionalProperties": false,
+          "properties": {
+            "a": {
+              "type": "number"
+            },
+            "b": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "a",
+            "b"
+          ],
+          "type": "object"
+        },
+        "annotations": null
+      }
+    }
+  },
+  {
+    "case": "mcp_plan",
+    "exit_code": 0,
+    "elapsed_ms": 113.49,
+    "output": {
+      "ok": true,
+      "data": {
+        "target": "demo.add",
+        "args": {
+          "a": 2,
+          "b": 3
+        },
+        "contractHash": "sha256:630f4a98113c338467cd8cde057a4ddaf49f0afe3668a56e6afdaf1f474689fd",
+        "contract": {
+          "id": "demo.add",
+          "description": "Add two numbers",
+          "protocol": "mcp",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "a": {
+                "type": "number"
+              },
+              "b": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "a",
+              "b"
+            ],
+            "type": "object"
+          },
+          "annotations": null
+        },
+        "valid": true,
+        "invoked": false
+      }
+    }
+  },
+  {
+    "case": "guarded_mcp_call",
+    "exit_code": 0,
+    "elapsed_ms": 114.26,
+    "output": {
+      "ok": true,
+      "data": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\"sum\":5}"
+          }
+        ],
+        "structuredContent": {
+          "sum": 5
+        }
+      }
+    }
+  },
+  {
+    "case": "mismatched_contract_stops_call",
+    "exit_code": 1,
+    "elapsed_ms": 111.54,
+    "output": {
+      "ok": false,
+      "error": "operation contract changed since planning",
+      "code": "CONTRACT_CHANGED",
+      "hint": "Run plan again and review the new operation contract before invoking. No operation was sent."
+    }
+  },
+  {
+    "case": "openapi_plan",
+    "exit_code": 0,
+    "elapsed_ms": 107.09,
+    "output": {
+      "ok": true,
+      "data": {
+        "target": "pets.getPet",
+        "args": {
+          "id": "42"
+        },
+        "contractHash": "sha256:e1d7bace627587c0b0f71c16d637f913eedac63ea459d498577ce6bc335aa90a",
+        "contract": {
+          "id": "pets.getPet",
+          "description": "Retrieve a pet by ID",
+          "protocol": "openapi",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "verbose": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "type": "object"
+          },
+          "annotations": {
+            "method": "GET",
+            "path": "/pets/{id}"
+          }
+        },
+        "valid": true,
+        "invoked": false
+      }
+    }
+  },
+  {
+    "case": "guarded_openapi_call",
+    "exit_code": 0,
+    "elapsed_ms": 98.08,
+    "output": {
+      "ok": true,
+      "data": {
+        "status": 200,
+        "contentType": "application/json",
+        "body": {
+          "id": "42",
+          "name": "Mochi",
+          "verbose": ""
+        }
+      }
+    }
+  },
+  {
+    "case": "plan_rejects_invalid_args",
+    "exit_code": 1,
+    "elapsed_ms": 111.13,
+    "output": {
+      "ok": false,
+      "error": "jsonschema validation failed with 'https://skill-cli.invalid/input-schema.json#'\n- at '': missing properties 'a', 'b'",
+      "code": "INVALID_ARGUMENT",
+      "hint": "Correct arguments against describe; no tool call was sent."
+    }
+  },
+  {
+    "case": "invalid_discovery_concurrency",
+    "exit_code": 1,
+    "elapsed_ms": 108.25,
+    "output": {
+      "ok": false,
+      "error": "catalog TTL/provider timeout must be nonnegative; discovery concurrency 1-32; catalog max bytes 1-1073741824",
+      "code": "INVALID_ARGUMENT",
+      "hint": "Inspect --help or describe the operation, then correct the input."
+    }
+  },
+  {
+    "case": "invalid_catalog_ttl",
+    "exit_code": 1,
+    "elapsed_ms": 111.6,
+    "output": {
+      "ok": false,
+      "error": "catalog TTL/provider timeout must be nonnegative; discovery concurrency 1-32; catalog max bytes 1-1073741824",
+      "code": "INVALID_ARGUMENT",
+      "hint": "Inspect --help or describe the operation, then correct the input."
+    }
+  },
+  {
+    "case": "provider_search_mode_conflict",
+    "exit_code": 1,
+    "elapsed_ms": 116.28,
+    "output": {
+      "ok": false,
+      "error": "if any flags in the group [providers best-effort] are set none of the others can be; [best-effort providers] were all set",
+      "code": "INVALID_ARGUMENT",
+      "hint": "Inspect --help or describe the operation, then correct the input."
+    }
+  },
+  {
     "case": "mcp_dry_run",
     "exit_code": 0,
-    "elapsed_ms": 116.13,
+    "elapsed_ms": 124.23,
     "output": {
       "ok": true,
       "data": {
@@ -144,7 +392,7 @@
   {
     "case": "mcp_dry_run_invalid",
     "exit_code": 1,
-    "elapsed_ms": 119.98,
+    "elapsed_ms": 121.92,
     "output": {
       "ok": false,
       "error": "jsonschema validation failed with 'https://skill-cli.invalid/input-schema.json#'\n- at '/a': got string, want number",
@@ -155,7 +403,7 @@
   {
     "case": "openapi_dry_run",
     "exit_code": 0,
-    "elapsed_ms": 130.4,
+    "elapsed_ms": 112.38,
     "output": {
       "ok": true,
       "data": {
@@ -168,7 +416,7 @@
   {
     "case": "complete_best_effort_search",
     "exit_code": 0,
-    "elapsed_ms": 134.53,
+    "elapsed_ms": 117.39,
     "output": {
       "ok": true,
       "data": {
@@ -187,7 +435,7 @@
   {
     "case": "partial_best_effort_search",
     "exit_code": 0,
-    "elapsed_ms": 202.92,
+    "elapsed_ms": 189.31,
     "output": {
       "ok": true,
       "data": {
@@ -222,10 +470,10 @@
   {
     "case": "default_search_still_reports_failure",
     "exit_code": 1,
-    "elapsed_ms": 128.32,
+    "elapsed_ms": 159.26,
     "output": {
       "ok": false,
-      "error": "calling \"initialize\": sending \"initialize\": rejected by transport: Post \"http://127.0.0.1:52961/mcp\": required credential environment variable is unset: SKILL_CLI_SMOKE_DELIBERATELY_MISSING",
+      "error": "private discovery failed: calling \"initialize\": sending \"initialize\": rejected by transport: Post \"http://127.0.0.1:64561/mcp\": required credential environment variable is unset: SKILL_CLI_SMOKE_DELIBERATELY_MISSING",
       "code": "AUTH_FAILED",
       "hint": "Set the credential in the trusted host environment; do not put secrets in command arguments."
     }
@@ -233,7 +481,7 @@
   {
     "case": "all_failed_best_effort_search",
     "exit_code": 1,
-    "elapsed_ms": 130.96,
+    "elapsed_ms": 131.08,
     "output": {
       "ok": false,
       "data": {
@@ -255,7 +503,7 @@
   {
     "case": "demo_call",
     "exit_code": 0,
-    "elapsed_ms": 129.61,
+    "elapsed_ms": 124.78,
     "output": {
       "ok": true,
       "data": {
@@ -274,7 +522,7 @@
   {
     "case": "legacy_call",
     "exit_code": 0,
-    "elapsed_ms": 129.55,
+    "elapsed_ms": 122.29,
     "output": {
       "ok": true,
       "data": {
@@ -293,7 +541,7 @@
   {
     "case": "stdio_call",
     "exit_code": 0,
-    "elapsed_ms": 137.65,
+    "elapsed_ms": 153.95,
     "output": {
       "ok": true,
       "data": {
@@ -319,7 +567,7 @@
   {
     "case": "nested_stdin",
     "exit_code": 0,
-    "elapsed_ms": 121.68,
+    "elapsed_ms": 113.29,
     "output": {
       "ok": true,
       "data": {
@@ -345,7 +593,7 @@
   {
     "case": "tool_error",
     "exit_code": 1,
-    "elapsed_ms": 111.25,
+    "elapsed_ms": 102.97,
     "output": {
       "ok": false,
       "data": {
@@ -365,7 +613,7 @@
   {
     "case": "invalid_input",
     "exit_code": 1,
-    "elapsed_ms": 117.92,
+    "elapsed_ms": 114.01,
     "output": {
       "ok": false,
       "data": {
@@ -385,7 +633,7 @@
   {
     "case": "openapi_call",
     "exit_code": 0,
-    "elapsed_ms": 104.71,
+    "elapsed_ms": 113.42,
     "output": {
       "ok": true,
       "data": {
@@ -402,7 +650,7 @@
   {
     "case": "raw_http",
     "exit_code": 0,
-    "elapsed_ms": 106.74,
+    "elapsed_ms": 110.6,
     "output": {
       "ok": true,
       "data": {
@@ -419,7 +667,7 @@
   {
     "case": "issue_search_mcp",
     "exit_code": 0,
-    "elapsed_ms": 114.09,
+    "elapsed_ms": 123.75,
     "output": {
       "ok": true,
       "data": {
@@ -445,7 +693,7 @@
   {
     "case": "issue_search_openapi",
     "exit_code": 0,
-    "elapsed_ms": 105.04,
+    "elapsed_ms": 109.66,
     "output": {
       "ok": true,
       "data": {
@@ -467,7 +715,7 @@
   {
     "case": "http_query_header_array",
     "exit_code": 0,
-    "elapsed_ms": 105.51,
+    "elapsed_ms": 108.98,
     "output": {
       "ok": true,
       "data": {
@@ -493,7 +741,7 @@
   {
     "case": "http_null",
     "exit_code": 0,
-    "elapsed_ms": 113.52,
+    "elapsed_ms": 112.39,
     "output": {
       "ok": true,
       "data": {
@@ -510,7 +758,7 @@
   {
     "case": "http_credential_override",
     "exit_code": 1,
-    "elapsed_ms": 112.69,
+    "elapsed_ms": 97.3,
     "output": {
       "ok": false,
       "error": "credential headers must use provider credential bindings",
@@ -521,22 +769,23 @@
   {
     "case": "unknown_provider",
     "exit_code": 1,
-    "elapsed_ms": 102.17,
+    "elapsed_ms": 101.26,
     "output": {
       "ok": false,
-      "error": "unknown provider \"missing\"; run skill-cli list",
+      "error": "missing discovery failed: unknown provider",
       "code": "NOT_FOUND",
-      "hint": "Run skill-cli list to discover configured providers."
+      "hint": "Run list to discover configured provider names."
     }
   },
   {
     "case": "thin_gateway_list",
     "exit_code": 0,
-    "elapsed_ms": 90.64,
+    "elapsed_ms": 103.46,
     "output": {
       "ok": true,
       "data": [
         {
+          "description": "Demo arithmetic and echo",
           "name": "demo",
           "type": "mcp"
         },
@@ -564,9 +813,97 @@
     }
   },
   {
+    "case": "gateway_provider_routing",
+    "exit_code": 0,
+    "elapsed_ms": 103.37,
+    "output": {
+      "ok": true,
+      "data": [
+        {
+          "description": "Demo arithmetic and echo",
+          "name": "demo",
+          "type": "mcp"
+        }
+      ]
+    }
+  },
+  {
+    "case": "gateway_plan",
+    "exit_code": 0,
+    "elapsed_ms": 116.44,
+    "output": {
+      "ok": true,
+      "data": {
+        "args": {
+          "a": 2,
+          "b": 3
+        },
+        "contract": {
+          "description": "Add two numbers",
+          "id": "demo.add",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "a": {
+                "type": "number"
+              },
+              "b": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "a",
+              "b"
+            ],
+            "type": "object"
+          },
+          "protocol": "mcp"
+        },
+        "contractHash": "sha256:630f4a98113c338467cd8cde057a4ddaf49f0afe3668a56e6afdaf1f474689fd",
+        "invoked": false,
+        "target": "demo.add",
+        "valid": true
+      }
+    }
+  },
+  {
+    "case": "gateway_guarded_call",
+    "exit_code": 0,
+    "elapsed_ms": 102.46,
+    "output": {
+      "ok": true,
+      "data": {
+        "content": [
+          {
+            "text": "{\"sum\":5}",
+            "type": "text"
+          }
+        ],
+        "structuredContent": {
+          "sum": 5
+        }
+      }
+    }
+  },
+  {
+    "case": "gateway_catalog_refresh",
+    "exit_code": 0,
+    "elapsed_ms": 104.79,
+    "output": {
+      "ok": true,
+      "data": [
+        {
+          "description": "Add two numbers",
+          "id": "demo.add",
+          "protocol": "mcp"
+        }
+      ]
+    }
+  },
+  {
     "case": "gateway_call_0",
     "exit_code": 0,
-    "elapsed_ms": 108.89,
+    "elapsed_ms": 101.02,
     "output": {
       "ok": true,
       "data": {
@@ -585,7 +922,7 @@
   {
     "case": "gateway_call_1",
     "exit_code": 0,
-    "elapsed_ms": 85.88,
+    "elapsed_ms": 101.63,
     "output": {
       "ok": true,
       "data": {
@@ -604,7 +941,7 @@
   {
     "case": "gateway_call_2",
     "exit_code": 0,
-    "elapsed_ms": 99.66,
+    "elapsed_ms": 95.95,
     "output": {
       "ok": true,
       "data": {
@@ -623,7 +960,7 @@
   {
     "case": "gateway_allowlist",
     "exit_code": 1,
-    "elapsed_ms": 90.68,
+    "elapsed_ms": 106.66,
     "output": {
       "ok": false,
       "error": "gateway: operation denied by provider allowlist",
@@ -634,7 +971,7 @@
   {
     "case": "gateway_http_options",
     "exit_code": 0,
-    "elapsed_ms": 91.18,
+    "elapsed_ms": 107.08,
     "output": {
       "ok": true,
       "data": {
@@ -660,7 +997,7 @@
   {
     "case": "gateway_search_limit",
     "exit_code": 0,
-    "elapsed_ms": 72.5,
+    "elapsed_ms": 100.86,
     "output": {
       "ok": true,
       "data": [
@@ -680,7 +1017,7 @@
   {
     "case": "gateway_dry_run",
     "exit_code": 0,
-    "elapsed_ms": 81.71,
+    "elapsed_ms": 94.34,
     "output": {
       "ok": true,
       "data": {
@@ -693,7 +1030,7 @@
   {
     "case": "gateway_best_effort_search",
     "exit_code": 0,
-    "elapsed_ms": 91.09,
+    "elapsed_ms": 98.91,
     "output": {
       "ok": true,
       "data": {

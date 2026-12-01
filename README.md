@@ -6,6 +6,8 @@ A Go CLI for AI agents and scripts to discover, inspect, and invoke MCP tools an
 
 Named credentials now support the OS keyring, environment variables and existing secret-manager commands. Agents can validate calls with `--dry-run` and request explicitly marked partial discovery with `search --best-effort`. See the [credential guide](docs/credentials.md) and [prioritized agent-calling research](docs/research/agent-calling-improvements.md).
 
+The next batch adds connection-free provider search, bounded parallel discovery, optional gateway catalog caching and validated plans with fresh contract guards. See [discovery and plans](docs/discovery-and-plans.md) and the [controlled measurements](benchmarks/DISCOVERY-RESULTS.md).
+
 ## Try it locally
 
 Requires Go 1.25 or newer to build. The resulting executable needs no Go, Node, or Python runtime. A configured stdio server may require its own runtime.
@@ -61,9 +63,12 @@ The last two commands return the same issue-search data through MCP and OpenAPI.
 | `list` | Provider names, protocols and configured descriptions; does not connect |
 | `list <provider> [--limit N] [--full]` | Operation IDs and short descriptions, without schemas |
 | `search <text> [--provider name] [--limit N]` | Local BM25 ranking; top 10 short candidates, no schemas |
+| `search <text> --providers` | Rank configured provider/skill summaries without connections |
 | `describe <provider.operation>` | One input schema and available output schema/annotations |
+| `plan <provider.operation> --args @file` | Validate arguments and return a fresh full contract plus digest; do not invoke |
 | `call <provider.operation> --args JSON\|@file\|-` | Invoke once with a JSON object |
 | `call <provider.operation> --args @file --dry-run` | Validate arguments using metadata; do not invoke the operation |
+| `call <provider.operation> --args @file --expect-contract HASH` | Require a matching fresh contract/config digest and valid arguments, then invoke once |
 | `request <provider> <method> </path>` | HTTP request with optional `--query`, `--header`, `--body` |
 | `serve` | Persistent gateway for one trusted configuration and principal |
 | `auth set <name> --stdin\|--from-env NAME [--replace]` | Store/rotate one named OS keyring item; never print its value |
@@ -91,6 +96,8 @@ Use `--` before option-like positional values. Provider names allow letters, dig
 By default, an unavailable provider fails a cross-provider search. `search TEXT --best-effort` instead returns `data.items`, `data.complete` and `data.failures` (provider/code/hint), so healthy providers can still be used. This opt-in mode changes the search data shape from an array to an object. If all selected providers fail, the command exits nonzero and preserves failure details. An incomplete search cannot establish that an operation is unavailable.
 
 `call ID --args @args.json --dry-run` validates MCP arguments against the discovered schema or OpenAPI arguments through the existing mapper. It returns `{"id":"provider.operation","valid":true,"invoked":false}` on success. It may initialize/start an MCP server or fetch metadata/specs; it sends no `tools/call` or API operation. Local MCP validation supports draft-07 and 2020-12, rejects external schema fetches and preserves numeric inputs. Schema validation does not prove business correctness, credential scope or authorization. Normal calls still invoke once, without an implicit validation/discovery round trip.
+
+`plan ID --args @args.json` combines fresh inspection and argument validation, returning `target`, `args`, full `contract`, `contractHash`, `valid:true` and `invoked:false`. Use its digest with `call ... --expect-contract HASH` to detect changed schemas, descriptions or configured destinations before sending the operation. `CONTRACT_CHANGED` stops the call. Plans/guards reload OpenAPI sources; the guard does not freeze remote state, authorize an action or replace upstream validation. See the [full PowerShell example and limits](docs/discovery-and-plans.md).
 
 `--timeout 30s` covers connection setup and invocation. `--max-bytes 16777216` bounds CLI input/output, HTTP response bodies, spec files, gateway payloads, and individual MCP HTTP SSE events. It is **not** a pre-allocation memory limit for SDK-decoded MCP stdio results or a limit on the number of discovered schemas. A timeout can leave an unknown execution outcome. Calls and multi-round continuations are never automatically replayed.
 
@@ -138,6 +145,7 @@ Try the public catalog (10 MCP servers and two OpenAPI sources):
 
 ```sh
 skill-cli --config benchmarks/public.json list
+skill-cli --config benchmarks/public.json search "framework documentation" --providers --limit 3
 skill-cli --config benchmarks/public.json search "Svelte component fixes" --provider svelte --limit 3
 skill-cli --config benchmarks/public.json list nuxt --limit 5
 skill-cli --config benchmarks/public.json describe svelte.svelte-autofixer
@@ -173,7 +181,9 @@ skill-cli --gateway http://127.0.0.1:7331 list
 skill-cli --gateway http://127.0.0.1:7331 call docs.search --args @args.json
 ```
 
-No local provider config is read in gateway mode. The foreground service lazily opens one MCP session per configured provider and retains it until shutdown. Requests share those sessions; tool catalogs are queried live, without a disk schema cache. OpenAPI documents are loaded once per provider per gateway lifetime. Restart to load config/spec changes or recover a broken MCP session; this alpha does not implement automatic reconnect, OAuth refresh, idle eviction, or multiple principals.
+No local provider config is read in gateway mode. The foreground service lazily opens one MCP session per configured provider and retains it until shutdown. Discovery defaults to four providers concurrently, with a ten-second per-provider metadata deadline inside the overall request deadline. Configure the runtime host with `--discovery-concurrency 1..32` and `--provider-timeout DURATION`; `1` and `0` restore sequential/overall-deadline discovery. Metadata results remain deterministic. Persistent HTTP/SSE session lifetime is independent of the first discovery request.
+
+Tool catalogs are live by default. Opt into in-memory **public** catalog reuse on the gateway host with `--catalog-ttl 30s`; `--catalog-max-bytes` defaults to a 16 MiB serialized cache budget, not a peak RSS limit. Credential-bound/stdio catalogs remain live. TTL expiry, received MCP tool-list changes and explicit `--refresh` invalidate metadata; failed refreshes do not retain their old entry. No disk cache is written. OpenAPI sources reload on refresh, enabled-cache expiry, plans and guarded calls. Restart to load provider config/account changes or recover a broken session; automatic reconnect, OAuth refresh, idle eviction and multiple principals remain unimplemented.
 
 Provider credentials may come from the gateway host's OS keyring, environment or configured secret-manager command. HTTP requests pick up source rotation; open streams and stdio process environments need a session restart to reauthenticate. Credential-management commands are local-only and cannot be called through `--gateway`. OS storage alone does not isolate secrets from another process with the same OS-user privileges.
 

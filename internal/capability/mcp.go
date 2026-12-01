@@ -48,48 +48,54 @@ func (p *mcpProvider) Validate(ctx context.Context, op string, args map[string]a
 		return err
 	}
 	for _, cap := range caps {
-		if cap.ID != op {
-			continue
+		if cap.ID == op {
+			return validateMCPSchema(cap.InputSchema, args)
 		}
-		raw, err := json.Marshal(cap.InputSchema)
-		if err != nil || len(raw) > 1<<20 {
-			return NewFault("SCHEMA_UNSUPPORTED", "input schema could not be validated locally", "Inspect describe and the provider schema; no tool call was sent.", nil)
-		}
-		doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
-		if err != nil {
-			return NewFault("SCHEMA_UNSUPPORTED", "input schema could not be parsed locally", "Inspect describe; no tool call was sent.", nil)
-		}
-		schema, _ := doc.(map[string]any)
-		version, _ := schema["$schema"].(string)
-		switch version {
-		case "", "http://json-schema.org/draft-07/schema#", "https://json-schema.org/draft-07/schema#", "https://json-schema.org/draft/2020-12/schema":
-		default:
-			return NewFault("SCHEMA_UNSUPPORTED", "input schema version is not supported locally", "Local validation supports draft-07 and 2020-12; no tool call was sent.", nil)
-		}
-		compiler := jsonschema.NewCompiler()
-		compiler.DefaultDraft(jsonschema.Draft2020)
-		compiler.UseLoader(jsonschema.SchemeURLLoader{})
-		const schemaURL = "https://skill-cli.invalid/input-schema.json"
-		if err := compiler.AddResource(schemaURL, doc); err != nil {
-			return NewFault("SCHEMA_UNSUPPORTED", "invalid input schema resource", "Inspect describe; no tool call was sent.", nil)
-		}
-		resolved, err := compiler.Compile(schemaURL)
-		if err != nil {
-			return NewFault("SCHEMA_UNSUPPORTED", "input schema uses an invalid or unsupported reference", "Remote schema fetching is disabled; inspect describe. No tool call was sent.", nil)
-		}
-		if args == nil {
-			args = map[string]any{}
-		}
-		if err := resolved.Validate(args); err != nil {
-			return NewFault("INVALID_ARGUMENT", err.Error(), "Correct arguments against describe; no tool call was sent.", nil)
-		}
-		return nil
 	}
 	return NewFault("NOT_FOUND", "unknown operation", "List the provider and use an exact tool ID.", nil)
 }
+func validateMCPSchema(inputSchema any, args map[string]any) error {
+	raw, err := json.Marshal(inputSchema)
+	if err != nil || len(raw) > 1<<20 {
+		return NewFault("SCHEMA_UNSUPPORTED", "input schema could not be validated locally", "Inspect describe and the provider schema; no tool call was sent.", nil)
+	}
+	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
+	if err != nil {
+		return NewFault("SCHEMA_UNSUPPORTED", "input schema could not be parsed locally", "Inspect describe; no tool call was sent.", nil)
+	}
+	schema, _ := doc.(map[string]any)
+	version, _ := schema["$schema"].(string)
+	switch version {
+	case "", "http://json-schema.org/draft-07/schema#", "https://json-schema.org/draft-07/schema#", "https://json-schema.org/draft/2020-12/schema":
+	default:
+		return NewFault("SCHEMA_UNSUPPORTED", "input schema version is not supported locally", "Local validation supports draft-07 and 2020-12; no tool call was sent.", nil)
+	}
+	compiler := jsonschema.NewCompiler()
+	compiler.DefaultDraft(jsonschema.Draft2020)
+	compiler.UseLoader(jsonschema.SchemeURLLoader{})
+	const schemaURL = "https://skill-cli.invalid/input-schema.json"
+	if err := compiler.AddResource(schemaURL, doc); err != nil {
+		return NewFault("SCHEMA_UNSUPPORTED", "invalid input schema resource", "Inspect describe; no tool call was sent.", nil)
+	}
+	resolved, err := compiler.Compile(schemaURL)
+	if err != nil {
+		return NewFault("SCHEMA_UNSUPPORTED", "input schema uses an invalid or unsupported reference", "Remote schema fetching is disabled; inspect describe. No tool call was sent.", nil)
+	}
+	if args == nil {
+		args = map[string]any{}
+	}
+	if err := resolved.Validate(args); err != nil {
+		return NewFault("INVALID_ARGUMENT", err.Error(), "Correct arguments against describe; no tool call was sent.", nil)
+	}
+	return nil
+}
 
 func newMCP(ctx context.Context, c ProviderConfig, maxBytes int64) (Provider, error) {
-	client := mcp.NewClient(&mcp.Implementation{Name: "skill-cli", Version: "0.1.0"}, &mcp.ClientOptions{Capabilities: &mcp.ClientCapabilities{}, MultiRoundTrip: &mcp.MultiRoundTripOptions{Disabled: true}})
+	client := mcp.NewClient(&mcp.Implementation{Name: "skill-cli", Version: "0.1.0"}, &mcp.ClientOptions{Capabilities: &mcp.ClientCapabilities{}, MultiRoundTrip: &mcp.MultiRoundTripOptions{Disabled: true}, ToolListChangedHandler: func(context.Context, *mcp.ToolListChangedRequest) {
+		if c.onToolsChanged != nil {
+			c.onToolsChanged()
+		}
+	}})
 	var transport mcp.Transport
 	if c.Transport == "stdio" {
 		// No shell interpolation. Session owns the subprocess beyond this request.

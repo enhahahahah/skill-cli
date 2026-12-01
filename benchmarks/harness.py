@@ -1,5 +1,6 @@
 """Benchmark plumbing: real CLI subprocesses, official-SDK peer, frozen catalogs."""
 import contextlib
+import collections
 import json
 import os
 import pathlib
@@ -54,23 +55,34 @@ def brief(c):
     return {k:v for k,v in c.items() if k not in ['inputSchema','outputSchema']}
 
 @contextlib.contextmanager
-def replay(snapshot,directory):
+def replay(snapshot,directory,delay_ms=0,metrics=None):
     """Expose captured public schemas as local MCP. No calls reach upstream."""
     catalogs=snapshot['catalogs']
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*_):pass
         def reply(self,status,data):
-            payload=compact(data).encode();self.send_response(status);self.send_header('Content-Type','application/json');self.send_header('Content-Length',str(len(payload)));self.end_headers();self.wfile.write(payload)
+            payload=compact(data).encode();self.send_response(status);self.send_header('Content-Type','application/json');self.send_header('Content-Length',str(len(payload)));self.end_headers()
+            try:self.wfile.write(payload)
+            except (BrokenPipeError,ConnectionResetError):pass
         def do_GET(self):self.reply(405,{'error':'no standalone stream'})
         def do_DELETE(self):self.reply(200,{})
         def do_POST(self):
             provider=self.path.strip('/');items=catalogs.get(provider)
             if items is None:self.reply(404,{'error':'unknown provider'});return
             request=json.loads(self.rfile.read(int(self.headers.get('Content-Length','0'))));method=request.get('method')
+            if metrics:metrics.record(provider,method)
             if 'id' not in request:self.reply(202,{});return
             out={'jsonrpc':'2.0','id':request['id']}
             if method=='initialize':out['result']={'protocolVersion':'2025-11-25','capabilities':{'tools':{}},'serverInfo':{'name':'public-catalog-replay','version':'1'}}
-            elif method=='tools/list':out['result']={'tools':[dict(name=c['id'].split('.',1)[1],description=c.get('description',''),inputSchema=c.get('inputSchema') or {'type':'object'},**({'outputSchema':c['outputSchema']} if c.get('outputSchema') else {}),**({'annotations':c['annotations']} if c.get('annotations') else {})) for c in items]}
+            elif method=='tools/list':
+                if metrics:metrics.begin_list()
+                try:
+                    if delay_ms:time.sleep(delay_ms/1000)
+                    out['result']={'tools':[dict(name=c['id'].split('.',1)[1],description=c.get('description',''),inputSchema=c.get('inputSchema') or {'type':'object'},**({'outputSchema':c['outputSchema']} if c.get('outputSchema') else {}),**({'annotations':c['annotations']} if c.get('annotations') else {})) for c in items]}
+                    self.reply(200,out)
+                finally:
+                    if metrics:metrics.end_list()
+                return
             elif method=='ping':out['result']={}
             else:out['error']={'code':-32601,'message':'selection-only replay: invocation unavailable'}
             self.reply(200,out)
@@ -81,3 +93,15 @@ def replay(snapshot,directory):
     config=pathlib.Path(directory)/'replay.json';config.write_text(json.dumps({'providers':providers},indent=2),encoding='utf-8')
     try:yield config
     finally:server.shutdown();server.server_close();thread.join(timeout=2)
+
+class ReplayMetrics:
+    def __init__(self):
+        self.lock=threading.Lock();self.methods=collections.Counter();self.providers=collections.Counter();self.active=0;self.peak=0
+    def record(self,provider,method):
+        with self.lock:self.methods[method]+=1;self.providers[provider]+=1
+    def begin_list(self):
+        with self.lock:self.active+=1;self.peak=max(self.peak,self.active)
+    def end_list(self):
+        with self.lock:self.active-=1
+    def snapshot(self):
+        with self.lock:return dict(methods=dict(self.methods),providers=dict(self.providers),active=self.active,peak=self.peak)

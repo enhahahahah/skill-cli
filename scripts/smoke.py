@@ -35,7 +35,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix='skill-cli-smoke-') as tmp:
         tmp=pathlib.Path(tmp);base='http://127.0.0.1:'+str(port());gateway='http://127.0.0.1:'+str(port())
         config={'providers':{
-            'demo':{'type':'mcp','transport':'http','url':base+'/mcp','allow':['add','echo','fail','search_issues']},
+            'demo':{'type':'mcp','transport':'http','url':base+'/mcp','allow':['add','echo','fail','search_issues'],'description':'Demo arithmetic and echo'},
             'legacy':{'type':'mcp','transport':'sse','url':base+'/sse'},
             'stdio':{'type':'mcp','transport':'stdio','command':[str(DEMO)]},
             'pets':{'type':'openapi','spec':str(ROOT/'examples/petstore.yaml'),'url':base},
@@ -63,6 +63,21 @@ def main():
             limited=run('bounded_search',common+['search','','--provider','demo','--limit','2'])
             assert len(limited['data'])==2
             run('describe',common+['describe','demo.add'])
+            routed=run('provider_routing',common+['search','arithmetic','--providers'])
+            assert routed['data'][0]['name']=='demo' and 'id' not in routed['data'][0]
+            run('list_refresh',common+['list','demo','--refresh'])
+            run('describe_refresh',common+['describe','demo.add','--refresh'])
+            planned=run('mcp_plan',common+['plan','demo.add','--args',json.dumps({'a':2,'b':3})])
+            assert planned['data']['valid'] and not planned['data']['invoked']
+            run('guarded_mcp_call',common+['call','demo.add','--args',json.dumps({'a':2,'b':3}),'--expect-contract',planned['data']['contractHash']])
+            mismatch=run('mismatched_contract_stops_call',common+['call','demo.add','--args',json.dumps({'a':2,'b':3}),'--expect-contract','sha256:'+'0'*64],want=1)
+            assert mismatch['code']=='CONTRACT_CHANGED'
+            planned=run('openapi_plan',common+['plan','pets.getPet','--args',json.dumps({'id':'42'})])
+            run('guarded_openapi_call',common+['call','pets.getPet','--args',json.dumps({'id':'42'}),'--expect-contract',planned['data']['contractHash']])
+            run('plan_rejects_invalid_args',common+['plan','demo.add','--args','{}'],want=1)
+            run('invalid_discovery_concurrency',common+['--discovery-concurrency','0','list'],want=1)
+            run('invalid_catalog_ttl',common+['--catalog-ttl=-1s','list'],want=1)
+            run('provider_search_mode_conflict',common+['search','demo','--providers','--best-effort'],want=1)
             validated=run('mcp_dry_run',common+['call','demo.add','--dry-run','--args',json.dumps({'a':2,'b':3})])
             assert validated['data']['valid'] and not validated['data']['invoked']
             run('mcp_dry_run_invalid',common+['call','demo.add','--dry-run','--args',json.dumps({'a':'bad','b':3})],want=1)
@@ -101,10 +116,14 @@ def main():
             assert null['data']['body']['body'] is None
             run('http_credential_override',common+['request','rest','GET','/pets/42','--header','Authorization=example'],want=1)
             run('unknown_provider',common+['list','missing'],want=1)
-            service=subprocess.Popen([str(CLI),'--config',str(path),'serve','--listen',gateway.removeprefix('http://')],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,**flags)
+            service=subprocess.Popen([str(CLI),'--config',str(path),'--catalog-ttl','30s','serve','--listen',gateway.removeprefix('http://')],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,**flags)
             wait_ready(gateway+'/v1/invoke',{'Authorization':'Bearer '+env['SKILL_CLI_GATEWAY_TOKEN']})
             thin=['--gateway',gateway,'--config',str(tmp/'absent.json')]
             run('thin_gateway_list',thin+['list'])
+            run('gateway_provider_routing',thin+['search','arithmetic','--providers'])
+            planned=run('gateway_plan',thin+['plan','demo.add','--args',json.dumps({'a':2,'b':3})])
+            run('gateway_guarded_call',thin+['call','demo.add','--args',json.dumps({'a':2,'b':3}),'--expect-contract',planned['data']['contractHash']])
+            run('gateway_catalog_refresh',thin+['search','add','--provider','demo','--refresh'])
             for i in range(3):
                 run('gateway_call_'+str(i),thin+['call','demo.add','--args',json.dumps({'a':2,'b':3})])
             run('gateway_allowlist',thin+['call','demo.denied'],want=1)

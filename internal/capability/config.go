@@ -37,6 +37,7 @@ type ProviderConfig struct {
 	HeaderCredentials map[string]string `json:"header_credentials,omitempty"`
 	EnvCredentials    map[string]string `json:"env_credentials,omitempty"`
 	resolver          *credentials.Resolver
+	onToolsChanged    func()
 }
 
 func LoadConfig(path string) (c Config, err error) {

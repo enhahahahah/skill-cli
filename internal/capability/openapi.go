@@ -224,7 +224,14 @@ func (p *openAPIProvider) Describe(_ context.Context, id string) (Capability, er
 	if !ok {
 		return Capability{}, NewFault("NOT_FOUND", fmt.Sprintf("unknown operation %q", id), "List the provider to discover exact operation IDs.", nil)
 	}
-	return Capability{ID: id, Description: o.op.Summary, Protocol: "openapi", InputSchema: schemaFor(o, p.definitions), Annotations: map[string]any{"method": o.method, "path": o.path}}, nil
+	description := o.op.Summary
+	if o.op.Description != "" {
+		if description != "" {
+			description += "\n\n"
+		}
+		description += o.op.Description
+	}
+	return Capability{ID: id, Description: description, Protocol: "openapi", InputSchema: schemaFor(o, p.definitions), Annotations: map[string]any{"method": o.method, "path": o.path}}, nil
 }
 func scalar(v any) (string, error) {
 	switch v.(type) {
