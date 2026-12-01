@@ -1100,6 +1100,38 @@ allowed_origins 是 HTTPS origin 的精确白名单，包含端口；必须包�
 
 网络策略参与 OAuth 会话身份，改变策略后按新配置重新登录。PKCE、issuer/resource 绑定、设备码期限、刷新和撤销检查保持不变；普通调用不发起登录、不自动重放。该能力支持标准 OAuth 的网络部署需求，不代表完整企业授权协议支持。
 
+### 远端网关：临时身份、审批与调用确认
+
+网关仍只有搜索、获取单个 skill、调用操作三个接口，均使用 `/api/v1/skills` 前缀。上游密钥、租户权限、审批、审计与去重由独立网关负责。
+
+可信凭据代理把临时令牌写入环境变量后，Bash 和 PowerShell 均可运行以下命令。命令只保存变量名；CLI 每次启动读取当前值，不自动获取或续签网关令牌。令牌轮换会生成新的目录缓存身份。
+
+```text
+skill-cli catalog use https://gateway.example/api/v1/skills --token-env PLUGIN_GATEWAY_TOKEN
+skill-cli search "查询任务" --limit 5
+skill-cli describe tasks.get
+skill-cli call tasks.get id=42
+```
+
+也可使用 `catalog use URL --credential work` 引用系统凭据库；`--token-env` 与 `--credential` 二选一。临时令牌由你的可信环境提供，不应把令牌值写入参数或配置。
+
+每次真正调用会生成 `inv_` 加 32 位十六进制调用 ID，输出在 `meta.gateway.invocation_id`。`deduplication: not_confirmed` 表示网关尚未确认去重；只有匹配的网关响应才能返回 `recorded` 或 `replayed`。发生网络中断时先核对业务结果；CLI 不会自动重放调用。需要明确重试相同操作时，可复用原调用 ID：
+
+```text
+skill-cli call tasks.get id=42 --invocation-id inv_0123456789abcdef0123456789abcdef
+```
+
+复用 ID 的参数、操作、版本和身份必须完全一致；是否能重试仍取决于网关的去重保留期限和业务规则。调用 ID 本身不保证只执行一次。
+
+需要审批时，网关返回 `APPROVAL_REQUIRED`，可携带 `meta.gateway.approval_request_id`。在外部完成审批、由可信环境取得审批证明后，把它存入系统凭据库，再明确发起调用：
+
+```text
+skill-cli auth set plugin-approval --from-env PLUGIN_APPROVAL_TOKEN
+skill-cli call tasks.get id=42 --approval-credential plugin-approval --invocation-id inv_0123456789abcdef0123456789abcdef
+```
+
+审批证明只在参数和契约检查通过后发送给 invoke，不发送给搜索、describe 或 dry-run；CLI 不会自动审批。`Retry-After` 转换为 `meta.gateway.retry_after_seconds`，仅供调度参考，不触发自动重试。`--select` 只筛选业务 data，保留这些调用元数据。
+
 ## 7. 参数验证与契约检查
 
 ```bash
@@ -1407,36 +1439,3 @@ GraphQL、gRPC、通用 JSON-RPC、SDK 生成及 MCP 资源/提示词/原生 Tas
 
 
 更多：[HTML 手册](expert-guide.html)、[技术设计与交互图 HTML](architecture.html)、[技术设计 Markdown](technical-design.zh-CN.md)、[OAuth](oauth.md)、[凭据](credentials.md)、[公共服务](public-mcp-walkthrough.md)、[历史实验](../benchmarks/DISCOVERY-RESULTS.md)。
-
-
-## 远端网关：临时身份、审批与调用确认
-
-网关仍只有搜索、获取单个 skill、调用操作三个接口，均使用 `/api/v1/skills` 前缀。上游密钥、租户权限、审批、审计与去重由独立网关负责。
-
-可信凭据代理把临时令牌写入环境变量后，Bash 和 PowerShell 均可运行以下命令。命令只保存变量名；CLI 每次启动读取当前值，不自动获取或续签网关令牌。令牌轮换会生成新的目录缓存身份。
-
-```text
-skill-cli catalog use https://gateway.example/api/v1/skills --token-env PLUGIN_GATEWAY_TOKEN
-skill-cli search "查询任务" --limit 5
-skill-cli describe tasks.get
-skill-cli call tasks.get id=42
-```
-
-也可使用 `catalog use URL --credential work` 引用系统凭据库；`--token-env` 与 `--credential` 二选一。临时令牌由你的可信环境提供，不应把令牌值写入参数或配置。
-
-每次真正调用会生成 `inv_` 加 32 位十六进制调用 ID，输出在 `meta.gateway.invocation_id`。`deduplication: not_confirmed` 表示网关尚未确认去重；只有匹配的网关响应才能返回 `recorded` 或 `replayed`。发生网络中断时先核对业务结果；CLI 不会自动重放调用。需要明确重试相同操作时，可复用原调用 ID：
-
-```text
-skill-cli call tasks.get id=42 --invocation-id inv_0123456789abcdef0123456789abcdef
-```
-
-复用 ID 的参数、操作、版本和身份必须完全一致；是否能重试仍取决于网关的去重保留期限和业务规则。调用 ID 本身不保证只执行一次。
-
-需要审批时，网关返回 `APPROVAL_REQUIRED`，可携带 `meta.gateway.approval_request_id`。在外部完成审批、由可信环境取得审批证明后，把它存入系统凭据库，再明确发起调用：
-
-```text
-skill-cli auth set plugin-approval --from-env PLUGIN_APPROVAL_TOKEN
-skill-cli call tasks.get id=42 --approval-credential plugin-approval --invocation-id inv_0123456789abcdef0123456789abcdef
-```
-
-审批证明只在参数和契约检查通过后发送给 invoke，不发送给搜索、describe 或 dry-run；CLI 不会自动审批。`Retry-After` 转换为 `meta.gateway.retry_after_seconds`，仅供调度参考，不触发自动重试。`--select` 只筛选业务 data，保留这些调用元数据。
