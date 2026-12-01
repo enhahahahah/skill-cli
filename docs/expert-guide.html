@@ -394,6 +394,85 @@ skill-cli --config swagger-config.json call swagger.getPet --string id=42
 </code></pre>
 <p>转换使用已有 kin-openapi 的 openapi2/openapi2conv，不额外安装工具。Swagger 的 definitions、全局参数内部引用和 JSON body 统一转换后再校验。query 数组的 collectionFormat 支持 csv（未填写也按 csv）、multi、ssv、pipes；非 query 数组仅支持 csv。Swagger formData 不做隐式转换，请使用 OpenAPI 的 multipart 定义。外部引用仍被拒绝；securityDefinitions 只描述鉴权要求，不自动读凭据、登录或发送密钥。<code>--url</code> 明确指定服务地址时，调用继续绑定到这个地址。</p>
 <p>不支持的格式会在调用前明确报错：Swagger formData、tsv/未知 collectionFormat、OpenAPI 3.2+、外部 <code>$ref</code>、自定义文档 schema dialect、cookie 参数、<code>allowReserved</code>、参数 <code>content</code>、matrix/label 样式、嵌套 URL/header 数组或对象、multipart 二进制文件和 <code>encoding</code> 覆盖。Cookie 等认证信息继续由配置中的 headers 和可信凭据绑定管理，不能通过工具参数覆盖。规范中的 <code>securitySchemes</code> 不会自动创建凭据。</p>
+<h3 id="_7">显式读取多页结果</h3>
+<p><code>--paginate</code> 只用于已配置分页映射的 HTTP/OpenAPI <strong>GET</strong>，默认仍只请求一页；不会从 MCP 工具注解或 API 返回值猜测分页。下面的配置和本机演示可以直接运行。</p>
+<p><strong>Bash：</strong></p>
+<pre><code class="language-bash"># 终端一：启动本机演示服务
+go run ./examples/demo-server --listen 127.0.0.1:8080
+# 终端二：分别体验 HTTP cursor、HTTP Link、OpenAPI
+skill-cli --config examples/pagination.json request records GET /paged-records --paginate
+skill-cli --config examples/pagination.json request records GET /linked-records --paginate
+skill-cli --config examples/pagination.json call recordsapi.listRecords --paginate
+skill-cli --config examples/pagination.json plan recordsapi.listRecords --paginate --max-pages 3
+skill-cli --config examples/pagination.json call recordsapi.listRecords --paginate --dry-run
+</code></pre>
+<p><strong>PowerShell：</strong></p>
+<pre><code class="language-powershell"># 终端一：启动本机演示服务
+go run ./examples/demo-server --listen 127.0.0.1:8080
+# 终端二
+skill-cli --config examples/pagination.json request records GET /paged-records --paginate
+skill-cli --config examples/pagination.json request records GET /linked-records --paginate
+skill-cli --config examples/pagination.json call recordsapi.listRecords --paginate
+skill-cli --config examples/pagination.json plan recordsapi.listRecords --paginate --max-pages 3
+skill-cli --config examples/pagination.json call recordsapi.listRecords --paginate --dry-run
+</code></pre>
+<p>完整读取会在 <code>data</code> 中返回 <code>items</code>、<code>pages</code>、<code>bytes</code>、<code>complete:true</code>。演示服务有 5 条记录，每页 2 条，共读取 3 页。普通单页调用的输出格式保持不变；<code>plan</code> 和 <code>--dry-run</code> 只验证分页策略与参数，不发送业务请求。<code>plan</code> 显示选定的分页预算，契约摘要仍用于检查提供方配置与操作 schema 的变化。</p>
+<p><code>examples/pagination.json</code> 使用以下映射格式。HTTP 的键为精确的 <code>GET /path</code>（不含查询参数），OpenAPI 的键为操作 ID：</p>
+<pre><code class="language-json">{
+  &quot;providers&quot;: {
+    &quot;records&quot;: {
+      &quot;type&quot;: &quot;http&quot;,
+      &quot;url&quot;: &quot;http://127.0.0.1:8080&quot;,
+      &quot;pagination&quot;: {
+        &quot;GET /paged-records&quot;: {
+          &quot;mode&quot;: &quot;cursor&quot;,
+          &quot;items_pointer&quot;: &quot;/items&quot;,
+          &quot;cursor_pointer&quot;: &quot;/next_cursor&quot;,
+          &quot;parameter&quot;: &quot;cursor&quot;
+        },
+        &quot;GET /linked-records&quot;: {
+          &quot;mode&quot;: &quot;link&quot;,
+          &quot;items_pointer&quot;: &quot;&quot;,
+          &quot;parameter&quot;: &quot;page&quot;
+        }
+      }
+    }
+  }
+}
+</code></pre>
+<p>指针相对于每页的 HTTP <strong>响应正文</strong>，使用 RFC6901，例如 <code>/data/items</code>；空的 <code>items_pointer</code> 选择根数组。cursor 模式要求 cursor 指针存在，值为字符串或数字，只有明确的 null 或空字符串表示结束；缺失或其他类型返回错误。Link 模式读取 <code>rel="next"</code>，没有 next 关系表示结束，多个 next 关系会报错。</p>
+<table>
+<thead>
+<tr>
+<th>预算</th>
+<th>默认值</th>
+<th>可设置范围</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--max-pages</code></td>
+<td>10</td>
+<td>1–100</td>
+</tr>
+<tr>
+<td><code>--max-items</code></td>
+<td>1,000</td>
+<td>1–100,000</td>
+</tr>
+<tr>
+<td><code>--max-bytes</code></td>
+<td>16 MiB</td>
+<td>与原有输入/响应限制相同；分页时也是累计响应正文预算</td>
+</tr>
+</tbody>
+</table>
+<p>页数和条数预算仅在 <code>--paginate</code> 时可设置。所有页面共用一次命令的总超时；每页使用独立的 HTTP/1 连接，避免 Go 传输层在连接失效或 HTTP/2 流重置时自动重放 GET。服务端失败、断连或取消不会重试任何页面。为了检测字节溢出，读取器最多额外探测一个字节，超限页不加入结果。</p>
+<pre><code class="language-bash"># 此例故意只读一页，返回部分结果并以非零状态退出
+skill-cli --config examples/pagination.json call recordsapi.listRecords --paginate --max-pages 1
+</code></pre>
+<p>当还有下一页却达到预算，或后续页面失败时，返回已收集的 <code>items</code>、<code>complete:false</code> 和 <code>reason</code>，同时 <code>ok:false</code>、非零退出。达到条数预算时可能只保留当前页的前几条记录；不能把部分结果当作完整集合。上游 401/403/429 等错误保留其错误码，并在 <code>page_error</code> 中保留失败页的 HTTP 状态与响应。返回的分页汇总不承诺提供自动续传位置。</p>
+<p>下一页严格保留首次请求的协议、主机、端口和编码后的路径，只能更改映射中指定的一个查询参数，其他查询值和原始编码保留。Link 跳转到其他端点、增加签名/认证参数、改变过滤条件、携带用户信息或片段都会被拒绝；重复 cursor/页面也会停止。OpenAPI 分页参数必须是明确声明的 string/integer/number 查询参数，每个下一页值仍需通过参数 schema。分页不支持 POST、GET 请求体、MCP、远端插件目录调用或猜测 offset 规则；本机 <code>--gateway</code> 可使用同一 Runtime 分页能力。</p>
 </section><section id="section-6-oauth"><h2 id="6-oauth">6. 凭据与 OAuth</h2>
 <h3 id="headers-env">选择 headers 或 env</h3>
 <table>
@@ -733,7 +812,7 @@ skill-cli --config oauth.json auth logout linear
 </table>
 <p>账号需具备服务要求的权限。支持 PKCE S256、本机回调、state/issuer 检查和预请求刷新；普通调用不会自动弹出登录页或重放被拒绝的操作。OAuth 可搭配非 Authorization 的业务 headers，不可混用其他认证绑定。</p>
 <p>会话绑定配置来源、提供方、服务地址和 OAuth 选项，改变这些信息后需重新登录。OAuth 发现、令牌交换和刷新保持直连。飞书等配置示例见 examples/oauth.json，实际可用操作取决于服务与组织授权。</p>
-<h3 id="_7">预注册客户端、设备码与远端撤销</h3>
+<h3 id="_8">预注册客户端、设备码与远端撤销</h3>
 <p>若服务要求客户端密钥，在可信本地配置的 oauth 对象中增加以下字段。<code>client_secret_credential</code> 是系统凭据库条目的名字，不是密钥正文；先由可信环境提供变量，再保存。Bash 与 PowerShell 使用同一条 skill-cli 命令：</p>
 <pre><code class="language-bash">skill-cli auth set service-client --from-env SERVICE_CLIENT_SECRET
 </code></pre>
@@ -802,9 +881,9 @@ skill-cli --gateway http://127.0.0.1:7331 list demo --refresh
 </code></pre>
 <p>网关保留 MCP 会话；匿名工具目录的内存缓存默认关闭，TTL 非零才启用。配置了 headers、凭据、OAuth、env 的提供方，以及 stdio 提供方，不进入该缓存。TTL、列表变更通知和 refresh 触发失效；刷新失败不静默使用旧目录。这里的“目录”指工具元数据集合，不是文件夹；没有跨 CLI 进程共享的磁盘工具缓存。实现与实际存储位置见“skill-cli 内部设计”。</p>
 <p>一个网关对应一个配置与身份；配置/账号变化或连接损坏时重启，没有自动恢复、多租户连接池或完整审批引擎。auth/config/proxy/upgrade 都是在本机管理，不能远程管理可信网关宿主。</p>
-<h3 id="_8">连接恢复</h3>
+<h3 id="_9">连接恢复</h3>
 <p>常驻 Runtime 中，已经连接的 MCP 会话若在读取工具目录时明确失效，会在原有超时时间内重建连接并再读取一次。认证失败、限流、工具错误和取消不会触发这个恢复。业务 call 从不自动重放；断连返回 CONNECTION_LOST，结果可能未知，应先查询服务端状态再决定是否再次调用。若会话在 describe/plan 期间切换，可能返回 CONTRACT_CHANGED；重新检查即可。</p>
-<h3 id="_9">在不中断旧请求的情况下重载配置</h3>
+<h3 id="_10">在不中断旧请求的情况下重载配置</h3>
 <p>由可信宿主提供两个不同的随机令牌，分别用于业务调用和管理。设置了管理令牌才开放重载接口；不要把管理令牌交给 agent。下面假设这两个环境变量已经通过秘密管理器设置，值均至少 24 字符：</p>
 <pre><code class="language-bash"># Bash：在可信宿主启动
 skill-cli --config providers.json serve --listen 127.0.0.1:7331
@@ -1012,7 +1091,7 @@ skill-cli upgrade --version v0.2.0
 <text x="762" y="1122" class="detail">协调跨进程刷新与退出</text>
 <text x="762" y="1147" class="detail">只存锁，不存 token</text>
 <text x="32" y="1208" class="note">一次性 CLI 退出即释放内存；serve 模式复用 Runtime。客户端校验不能替代服务端权限控制。</text></svg></figure>
-<h3 id="_10">核心概念</h3>
+<h3 id="_11">核心概念</h3>
 <table>
 <thead>
 <tr>
@@ -1065,7 +1144,7 @@ skill-cli upgrade --version v0.2.0
 </tbody>
 </table>
 <p>操作白名单限制本 Runtime 可以调用什么；计划摘要用于检测契约变化。两者不代表用户授权，也不能替代上游账号权限检查。</p>
-<h3 id="_11">模块与实际依赖</h3>
+<h3 id="_12">模块与实际依赖</h3>
 <table>
 <thead>
 <tr>
@@ -1185,7 +1264,7 @@ skill-cli upgrade --version v0.2.0
 </table>
 <p>schema 文本提取受大小、深度和属性数限制：序列化上限 1 MiB、递归深度最多 4、最多访问 128 个属性、单条描述最多取 256 个字符。这里不会把所有 schema 都塞入模型上下文，但上游 MCP 的 tools/list 本身仍可能返回完整 schema，不能把输出变短等同于上游只加载一个 schema。</p>
 <p>分词会切分驼峰、符号和空白，转为小写，过滤内置英文停用词，并做保守的英文复数归一化。中文连续文本使用有界汉字二元片段补充召回，不使用词典分词；近似匹配也不是语义检索。跨语言同义词不会自动对齐，需要时在 description/keywords 中补充准确关键词，或在可信本地配置中提供 search_aliases。每次 search 都重建 SearchIndex，当前不跨请求持久复用检索索引。</p>
-<h3 id="_12">“公共目录缓存”到底是什么</h3>
+<h3 id="_13">“公共目录缓存”到底是什么</h3>
 <p>准确说法是<strong>匿名工具元数据的进程内缓存</strong>。“公共”表示没有配置认证上下文的提供方，不表示跨用户共享；“目录”是 catalog，不是磁盘文件夹。每个 Runtime 单独保存，不存在公共 SQLite 数据库或公共工具缓存路径。</p>
 <table>
 <thead>
@@ -1238,7 +1317,7 @@ skill-cli upgrade --version v0.2.0
 </tbody>
 </table>
 <p>缓存命中减少元数据拉取；不能绕过调用时的权限、schema 和契约检查。schema 已保存在缓存时，search 输出仍省略 schema；describe 才向 agent 展示完整定义。</p>
-<h3 id="_13">本地究竟有哪些文件</h3>
+<h3 id="_14">本地究竟有哪些文件</h3>
 <table>
 <thead>
 <tr>
@@ -1282,7 +1361,7 @@ skill-cli upgrade --version v0.2.0
 </table>
 <p>Windows 设置通常位于 <code>%APPDATA%\skill-cli\settings.json</code>，OAuth 锁通常位于 <code>%LOCALAPPDATA%\skill-cli\oauth-locks\</code>。macOS 分别使用 <code>~/Library/Application Support/skill-cli/</code> 与 <code>~/Library/Caches/skill-cli/</code>；Linux 分别遵循 XDG_CONFIG_HOME（默认 ~/.config）与 XDG_CACHE_HOME（默认 ~/.cache）。SKILL_CLI_HOME 只切换 settings.json 的目录，不改变 OS 凭据库或 OAuth 锁的位置。</p>
 <p>普通配置文件采用原子写入；新建目录/文件的目标权限为 0700/0600。Windows 的有效访问控制取决于 OS ACL，不能把 POSIX 模式位当作独立的 Windows 安全隔离。认证信息不自动写入规范快照；规范本身若含敏感示例，仍应由发布方清理。</p>
-<h3 id="_14">凭据怎样保护、何时会成为明文</h3>
+<h3 id="_15">凭据怎样保护、何时会成为明文</h3>
 <figure class="architecture implementation"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 865" role="img" aria-labelledby="skill-cli-credentials-title skill-cli-credentials-desc">
 <title id="skill-cli-credentials-title">凭据在哪里解密、使用与保护</title><desc id="skill-cli-credentials-desc">凭据引用保存在配置，密钥存放于系统凭据库或可信宿主。Runtime 解析引用后在内存使用明文，通过 HTTPS Header 或可信 stdio 子进程环境传递。网关客户端只持有网关令牌。</desc>
 <defs><marker id="skill-cli-credentials-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10" fill="#537184"/></marker></defs>
@@ -1336,7 +1415,7 @@ skill-cli upgrade --version v0.2.0
 <p>密钥在使用期间会以明文存在进程内存。当前没有保证内存擦除、阻止调试器或隔离同 OS 用户进程的机制。删除本地凭据不等于撤销上游授权；不应把 Keyring 理解为“agent 无论如何都读不到密钥”。</p>
 <p>使用 --gateway 时，agent 端只需要网关令牌，提供方凭据留在可信宿主。网关验证回环监听、Host、Origin、请求体限制与访问令牌，令牌比较使用常量时间比较；服务仍是单身份，不是多租户权限系统。若 agent 能直接读取宿主同一用户的环境或凭据库，应先由 OS/容器边界隔离，不能只依靠 CLI。</p>
 <p>源码入口：<a href="https://github.com/wolvever/skill-cli/blob/main/internal/credentials/credentials.go">凭据存储与错误处理</a>、<a href="https://github.com/wolvever/skill-cli/blob/main/internal/capability/bindings.go">模板解析</a>、<a href="https://github.com/wolvever/skill-cli/blob/main/internal/oauthclient/store.go">OAuth 分块与锁</a>、<a href="https://github.com/wolvever/skill-cli/blob/main/internal/cli/cli.go">网关限制</a>。</p>
-<h3 id="_15">调用诊断与运行统计</h3>
+<h3 id="_16">调用诊断与运行统计</h3>
 <pre><code class="language-bash">skill-cli --trace call demo.add a=2 b=3
 skill-cli --gateway http://127.0.0.1:8765 stats
 </code></pre>
