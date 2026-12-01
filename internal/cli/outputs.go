@@ -182,6 +182,14 @@ func printOutput(c *cobra.Command, o *options, raw []byte, original error) error
 		}
 		b, _ = json.Marshal(map[string]any{"ok": false, "code": code, "data": compact, "hint": "Inspect the outcome; do not replay a mutation."})
 		if int64(len(b))+1 > limit {
+			// Prioritize recovery handles and the original outcome over prose.
+			b, _ = json.Marshal(map[string]any{"ok": false, "code": code, "data": compact})
+		}
+		if int64(len(b))+1 > limit {
+			// IDs are fixed-size, but caller-supplied fault codes may be long.
+			b, _ = json.Marshal(map[string]any{"ok": false, "code": "RESULT_OUTPUT_FAILED", "data": compact})
+		}
+		if int64(len(b))+1 > limit {
 			b = []byte(`{"ok":false,"code":"RESPONSE_TOO_LARGE"}`)
 		}
 		if int64(len(b))+1 > limit {

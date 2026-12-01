@@ -205,7 +205,7 @@ func executeCatalog(ctx context.Context, o *options, req capability.Request) (an
 	result, err := client.InvokeDetailed(ctx, skill.ID, op.ID, skill.Revision, req.Args, catalog.InvocationOptions{ID: o.invocationID, ApprovalToken: approval})
 	code, _ := capability.ErrorDetails(err)
 	if code == "REVISION_CHANGED" {
-		fresh, reloadErr := client.Get(ctx, skill.ID)
+		fresh, reloadErr := client.GetWithSecrets(ctx, skill.ID, approval)
 		info := map[string]any{"invoked": false, "previous_revision": skill.Revision}
 		if reloadErr == nil {
 			info["current_revision"] = fresh.Revision

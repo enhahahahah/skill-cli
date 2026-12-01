@@ -285,6 +285,9 @@ func (c *Client) Search(ctx context.Context, query string, limit int, cursor str
 		}
 		seen[s.ID] = true
 	}
+	if c.containsJSONSecret(result) {
+		return SearchResult{}, invalidResponse()
+	}
 	return result, nil
 }
 
@@ -373,6 +376,9 @@ func (c *Client) Get(ctx context.Context, id string) (Skill, error) {
 	if err != nil {
 		return Skill{}, invalidResponse()
 	}
+	if c.containsJSONSecret(entry) {
+		return Skill{}, invalidResponse()
+	}
 	if err = hostutil.AtomicWrite(path, encoded, 0600); err != nil {
 		return Skill{}, fault("CACHE_ERROR", "cannot publish catalog cache", "The new configuration was not published completely.")
 	}
@@ -391,6 +397,10 @@ func (c *Client) loadCache(path, id string) (cacheEntry, bool) {
 	}
 	if decode(b, &entry) != nil || entry.Identity != c.identity || validateSkill(entry.Skill, id) != nil || entry.ETag != "" && !validText(entry.ETag, 8192) {
 		return entry, false
+	}
+	if c.containsJSONSecret(entry) {
+		_ = os.Remove(path)
+		return cacheEntry{}, false
 	}
 	return entry, true
 }

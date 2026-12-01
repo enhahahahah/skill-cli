@@ -1,9 +1,11 @@
 package catalog
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -114,4 +116,31 @@ func (c *Client) redactString(s string) string {
 		}
 	}
 	return s
+}
+
+// GetWithSecrets revalidates metadata in the same invocation secret scope.
+// Secrets are never sent on GET; reflected values are rejected before caching.
+func (c *Client) GetWithSecrets(ctx context.Context, id string, secrets ...string) (Skill, error) {
+	local := *c
+	local.secrets = append(append([]string(nil), c.secrets...), secrets...)
+	local.observe = nil
+	local.dispatched = nil
+	return local.Get(ctx, id)
+}
+func (c *Client) containsJSONSecret(value any) bool {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return true
+	}
+	secrets := append([]string{c.token}, c.secrets...)
+	for _, s := range secrets {
+		if s == "" {
+			continue
+		}
+		quoted, _ := json.Marshal(s)
+		if bytes.Contains(raw, quoted[1:len(quoted)-1]) {
+			return true
+		}
+	}
+	return false
 }
