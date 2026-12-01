@@ -13,7 +13,7 @@ import (
 )
 
 func authCommand(o *options) *cobra.Command {
-	auth := &cobra.Command{Use: "auth", Short: "Manage named credentials without printing their values", Long: "Store named secrets in the OS keyring. Environment and secret-manager command sources are configured separately. No plaintext fallback or credential export command is provided."}
+	auth := &cobra.Command{Use: "auth", Short: "Manage named credentials and explicit MCP OAuth logins", Long: "Store named secrets and OAuth sessions in the OS keyring. OAuth login uses public clients, PKCE and a loopback callback. No plaintext fallback or credential export command is provided."}
 	local := func() error {
 		if o.gateway != "" {
 			return capability.InvalidArgument("auth commands run on the trusted credential host; omit --gateway")
@@ -66,6 +66,7 @@ func authCommand(o *options) *cobra.Command {
 		return printResult(c, o, map[string]any{"name": args[0], "source": "keyring", "state": "deleted"}, nil)
 	}}
 	var check bool
+	var oauth bool
 	status := &cobra.Command{Use: "status [name]", Short: "Check configured credential sources without displaying secrets", Args: cobra.MaximumNArgs(1), RunE: func(c *cobra.Command, args []string) error {
 		if err := local(); err != nil {
 			return err
@@ -81,6 +82,9 @@ func authCommand(o *options) *cobra.Command {
 				return err
 			}
 			cfg = capability.Config{}
+		}
+		if oauth {
+			return oauthStatus(c, o, args, cfg)
 		}
 		names := []string{}
 		if len(args) == 1 {
@@ -113,6 +117,9 @@ func authCommand(o *options) *cobra.Command {
 		return printResult(c, o, items, failure)
 	}}
 	status.Flags().BoolVar(&check, "check", false, "Also execute configured secret-manager commands to check their output (10s per command maximum)")
+	status.Flags().BoolVar(&oauth, "oauth", false, "Inspect local OAuth session state for provider names; never refresh or contact the provider")
+	status.MarkFlagsMutuallyExclusive("check", "oauth")
 	auth.AddCommand(set, status, remove)
+	auth.AddCommand(oauthCommands(o)...)
 	return auth
 }

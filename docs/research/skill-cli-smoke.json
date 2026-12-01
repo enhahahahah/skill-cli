@@ -2,7 +2,7 @@
   {
     "case": "list",
     "exit_code": 0,
-    "elapsed_ms": 119.7,
+    "elapsed_ms": 122.93,
     "output": {
       "ok": true,
       "data": [
@@ -37,7 +37,7 @@
   {
     "case": "discover",
     "exit_code": 0,
-    "elapsed_ms": 101.04,
+    "elapsed_ms": 94.36,
     "output": {
       "ok": true,
       "data": [
@@ -57,6 +57,11 @@
           "protocol": "mcp"
         },
         {
+          "id": "demo.number_string",
+          "description": "Accept an integer encoded as a string of 1-128 ASCII digits. No commas, signs, spaces or decimals. This local demo has no side effects.",
+          "protocol": "mcp"
+        },
+        {
           "id": "demo.search_issues",
           "description": "Search demo issues by query",
           "protocol": "mcp"
@@ -65,9 +70,115 @@
     }
   },
   {
+    "case": "all_tools_pretty",
+    "exit_code": 0,
+    "elapsed_ms": 104.66,
+    "output": {
+      "ok": true,
+      "data": [
+        {
+          "id": "demo.add",
+          "description": "Add two numbers",
+          "protocol": "mcp"
+        },
+        {
+          "id": "demo.echo",
+          "description": "Echo a message and optional nested JSON",
+          "protocol": "mcp"
+        },
+        {
+          "id": "demo.fail",
+          "description": "Return a tool execution error",
+          "protocol": "mcp"
+        },
+        {
+          "id": "demo.number_string",
+          "description": "Accept an integer encoded as a string of 1-128 ASCII digits. No commas, signs, spaces or decimals. This local demo has no side effects.",
+          "protocol": "mcp"
+        },
+        {
+          "id": "demo.search_issues",
+          "description": "Search demo issues by query",
+          "protocol": "mcp"
+        },
+        {
+          "id": "issues.searchIssues",
+          "description": "Search demo issues",
+          "protocol": "openapi"
+        },
+        {
+          "id": "legacy.add",
+          "description": "Add two numbers",
+          "protocol": "mcp"
+        },
+        {
+          "id": "legacy.echo",
+          "description": "Echo a message and optional nested JSON",
+          "protocol": "mcp"
+        },
+        {
+          "id": "legacy.fail",
+          "description": "Return a tool execution error",
+          "protocol": "mcp"
+        },
+        {
+          "id": "legacy.number_string",
+          "description": "Accept an integer encoded as a string of 1-128 ASCII digits. No commas, signs, spaces or decimals. This local demo has no side effects.",
+          "protocol": "mcp"
+        },
+        {
+          "id": "legacy.search_issues",
+          "description": "Search demo issues by query",
+          "protocol": "mcp"
+        },
+        {
+          "id": "pets.getPet",
+          "description": "Retrieve a pet by ID",
+          "protocol": "openapi"
+        },
+        {
+          "id": "stdio.add",
+          "description": "Add two numbers",
+          "protocol": "mcp"
+        },
+        {
+          "id": "stdio.echo",
+          "description": "Echo a message and optional nested JSON",
+          "protocol": "mcp"
+        },
+        {
+          "id": "stdio.fail",
+          "description": "Return a tool execution error",
+          "protocol": "mcp"
+        },
+        {
+          "id": "stdio.number_string",
+          "description": "Accept an integer encoded as a string of 1-128 ASCII digits. No commas, signs, spaces or decimals. This local demo has no side effects.",
+          "protocol": "mcp"
+        },
+        {
+          "id": "stdio.search_issues",
+          "description": "Search demo issues by query",
+          "protocol": "mcp"
+        }
+      ]
+    }
+  },
+  {
+    "case": "list_tools_rejects_provider",
+    "exit_code": 1,
+    "elapsed_ms": 66.46,
+    "output": {
+      "ok": false,
+      "error": "allTools requires list without a provider target",
+      "code": "INVALID_ARGUMENT",
+      "hint": "Inspect --help or describe the operation, then correct the input."
+    }
+  },
+  {
     "case": "search",
     "exit_code": 0,
-    "elapsed_ms": 102.68,
+    "elapsed_ms": 77.19,
     "output": {
       "ok": true,
       "data": [
@@ -82,7 +193,7 @@
   {
     "case": "bounded_search",
     "exit_code": 0,
-    "elapsed_ms": 102.07,
+    "elapsed_ms": 70.11,
     "output": {
       "ok": true,
       "data": [
@@ -102,7 +213,7 @@
   {
     "case": "describe",
     "exit_code": 0,
-    "elapsed_ms": 110.3,
+    "elapsed_ms": 82.22,
     "output": {
       "ok": true,
       "data": {
@@ -132,7 +243,7 @@
   {
     "case": "provider_routing",
     "exit_code": 0,
-    "elapsed_ms": 104.21,
+    "elapsed_ms": 103.31,
     "output": {
       "ok": true,
       "data": [
@@ -147,7 +258,7 @@
   {
     "case": "list_refresh",
     "exit_code": 0,
-    "elapsed_ms": 127.44,
+    "elapsed_ms": 112.77,
     "output": {
       "ok": true,
       "data": [
@@ -167,6 +278,11 @@
           "protocol": "mcp"
         },
         {
+          "id": "demo.number_string",
+          "description": "Accept an integer encoded as a string of 1-128 ASCII digits. No commas, signs, spaces or decimals. This local demo has no side effects.",
+          "protocol": "mcp"
+        },
+        {
           "id": "demo.search_issues",
           "description": "Search demo issues by query",
           "protocol": "mcp"
@@ -177,7 +293,7 @@
   {
     "case": "describe_refresh",
     "exit_code": 0,
-    "elapsed_ms": 125.17,
+    "elapsed_ms": 102.34,
     "output": {
       "ok": true,
       "data": {
@@ -207,7 +323,7 @@
   {
     "case": "mcp_plan",
     "exit_code": 0,
-    "elapsed_ms": 113.49,
+    "elapsed_ms": 108.34,
     "output": {
       "ok": true,
       "data": {
@@ -216,7 +332,7 @@
           "a": 2,
           "b": 3
         },
-        "contractHash": "sha256:630f4a98113c338467cd8cde057a4ddaf49f0afe3668a56e6afdaf1f474689fd",
+        "contractHash": "sha256:c100b95266483407d9c3fc1e818e6fd29ee0cacc3c45ba90fdb0be9ae36da873",
         "contract": {
           "id": "demo.add",
           "description": "Add two numbers",
@@ -247,7 +363,7 @@
   {
     "case": "guarded_mcp_call",
     "exit_code": 0,
-    "elapsed_ms": 114.26,
+    "elapsed_ms": 166.77,
     "output": {
       "ok": true,
       "data": {
@@ -266,7 +382,7 @@
   {
     "case": "mismatched_contract_stops_call",
     "exit_code": 1,
-    "elapsed_ms": 111.54,
+    "elapsed_ms": 108.88,
     "output": {
       "ok": false,
       "error": "operation contract changed since planning",
@@ -277,7 +393,7 @@
   {
     "case": "openapi_plan",
     "exit_code": 0,
-    "elapsed_ms": 107.09,
+    "elapsed_ms": 106.72,
     "output": {
       "ok": true,
       "data": {
@@ -285,7 +401,7 @@
         "args": {
           "id": "42"
         },
-        "contractHash": "sha256:e1d7bace627587c0b0f71c16d637f913eedac63ea459d498577ce6bc335aa90a",
+        "contractHash": "sha256:9b6a96ff798bece5ed41c5e57665d63bd2d247235646c146cb206f36c0ab722f",
         "contract": {
           "id": "pets.getPet",
           "description": "Retrieve a pet by ID",
@@ -318,7 +434,7 @@
   {
     "case": "guarded_openapi_call",
     "exit_code": 0,
-    "elapsed_ms": 98.08,
+    "elapsed_ms": 89.81,
     "output": {
       "ok": true,
       "data": {
@@ -335,7 +451,7 @@
   {
     "case": "plan_rejects_invalid_args",
     "exit_code": 1,
-    "elapsed_ms": 111.13,
+    "elapsed_ms": 102.59,
     "output": {
       "ok": false,
       "error": "jsonschema validation failed with 'https://skill-cli.invalid/input-schema.json#'\n- at '': missing properties 'a', 'b'",
@@ -346,7 +462,7 @@
   {
     "case": "invalid_discovery_concurrency",
     "exit_code": 1,
-    "elapsed_ms": 108.25,
+    "elapsed_ms": 75.72,
     "output": {
       "ok": false,
       "error": "catalog TTL/provider timeout must be nonnegative; discovery concurrency 1-32; catalog max bytes 1-1073741824",
@@ -357,7 +473,7 @@
   {
     "case": "invalid_catalog_ttl",
     "exit_code": 1,
-    "elapsed_ms": 111.6,
+    "elapsed_ms": 87.88,
     "output": {
       "ok": false,
       "error": "catalog TTL/provider timeout must be nonnegative; discovery concurrency 1-32; catalog max bytes 1-1073741824",
@@ -368,7 +484,7 @@
   {
     "case": "provider_search_mode_conflict",
     "exit_code": 1,
-    "elapsed_ms": 116.28,
+    "elapsed_ms": 77.25,
     "output": {
       "ok": false,
       "error": "if any flags in the group [providers best-effort] are set none of the others can be; [best-effort providers] were all set",
@@ -379,7 +495,7 @@
   {
     "case": "mcp_dry_run",
     "exit_code": 0,
-    "elapsed_ms": 124.23,
+    "elapsed_ms": 109.99,
     "output": {
       "ok": true,
       "data": {
@@ -392,7 +508,7 @@
   {
     "case": "mcp_dry_run_invalid",
     "exit_code": 1,
-    "elapsed_ms": 121.92,
+    "elapsed_ms": 112.84,
     "output": {
       "ok": false,
       "error": "jsonschema validation failed with 'https://skill-cli.invalid/input-schema.json#'\n- at '/a': got string, want number",
@@ -403,7 +519,7 @@
   {
     "case": "openapi_dry_run",
     "exit_code": 0,
-    "elapsed_ms": 112.38,
+    "elapsed_ms": 85.14,
     "output": {
       "ok": true,
       "data": {
@@ -416,7 +532,7 @@
   {
     "case": "complete_best_effort_search",
     "exit_code": 0,
-    "elapsed_ms": 117.39,
+    "elapsed_ms": 87.69,
     "output": {
       "ok": true,
       "data": {
@@ -435,7 +551,7 @@
   {
     "case": "partial_best_effort_search",
     "exit_code": 0,
-    "elapsed_ms": 189.31,
+    "elapsed_ms": 127.44,
     "output": {
       "ok": true,
       "data": {
@@ -470,10 +586,10 @@
   {
     "case": "default_search_still_reports_failure",
     "exit_code": 1,
-    "elapsed_ms": 159.26,
+    "elapsed_ms": 112.95,
     "output": {
       "ok": false,
-      "error": "private discovery failed: calling \"initialize\": sending \"initialize\": rejected by transport: Post \"http://127.0.0.1:64561/mcp\": required credential environment variable is unset: SKILL_CLI_SMOKE_DELIBERATELY_MISSING",
+      "error": "private discovery failed: calling \"initialize\": sending \"initialize\": rejected by transport: Post \"http://127.0.0.1:51696/mcp\": required credential environment variable is unset: SKILL_CLI_SMOKE_DELIBERATELY_MISSING",
       "code": "AUTH_FAILED",
       "hint": "Set the credential in the trusted host environment; do not put secrets in command arguments."
     }
@@ -481,7 +597,7 @@
   {
     "case": "all_failed_best_effort_search",
     "exit_code": 1,
-    "elapsed_ms": 131.08,
+    "elapsed_ms": 99.55,
     "output": {
       "ok": false,
       "data": {
@@ -503,7 +619,7 @@
   {
     "case": "demo_call",
     "exit_code": 0,
-    "elapsed_ms": 124.78,
+    "elapsed_ms": 103.29,
     "output": {
       "ok": true,
       "data": {
@@ -522,7 +638,7 @@
   {
     "case": "legacy_call",
     "exit_code": 0,
-    "elapsed_ms": 122.29,
+    "elapsed_ms": 97.13,
     "output": {
       "ok": true,
       "data": {
@@ -541,7 +657,7 @@
   {
     "case": "stdio_call",
     "exit_code": 0,
-    "elapsed_ms": 153.95,
+    "elapsed_ms": 130.84,
     "output": {
       "ok": true,
       "data": {
@@ -567,7 +683,7 @@
   {
     "case": "nested_stdin",
     "exit_code": 0,
-    "elapsed_ms": 113.29,
+    "elapsed_ms": 104.17,
     "output": {
       "ok": true,
       "data": {
@@ -593,7 +709,7 @@
   {
     "case": "tool_error",
     "exit_code": 1,
-    "elapsed_ms": 102.97,
+    "elapsed_ms": 94.5,
     "output": {
       "ok": false,
       "data": {
@@ -605,15 +721,121 @@
         ],
         "isError": true
       },
-      "error": "MCP tool reported an execution error; inspect data.content",
+      "error": "MCP tool reported an execution error; inspect data.structuredContent or data.content",
       "code": "TOOL_ERROR",
-      "hint": "Inspect data.content and correct the request; do not blindly replay a mutation."
+      "hint": "Inspect the provider error details and correct the request; do not blindly replay a mutation."
+    }
+  },
+  {
+    "case": "number_string_format_error",
+    "exit_code": 1,
+    "elapsed_ms": 82.03,
+    "output": {
+      "ok": false,
+      "data": {
+        "content": [
+          {
+            "type": "text",
+            "text": "value must be a string of 1-128 ASCII digits (0-9). No operation was performed; see structuredContent.error for the correction."
+          }
+        ],
+        "structuredContent": {
+          "error": {
+            "code": "INVALID_NUMBER_STRING",
+            "example": {
+              "value": "1234"
+            },
+            "expected": "^[0-9]{1,128}$",
+            "field": "value",
+            "hint": "For the number 1,234, send {\"value\":\"1234\"}; keep the intended numeric value. No operation was performed.",
+            "message": "value must be a JSON string containing 1-128 ASCII digits (0-9), without commas, signs, spaces or decimals.",
+            "sideEffects": false
+          }
+        },
+        "isError": true
+      },
+      "error": "MCP tool reported an execution error; inspect data.structuredContent or data.content",
+      "code": "TOOL_ERROR",
+      "hint": "Inspect the provider error details and correct the request; do not blindly replay a mutation."
+    }
+  },
+  {
+    "case": "number_string_corrected",
+    "exit_code": 0,
+    "elapsed_ms": 85.04,
+    "output": {
+      "ok": true,
+      "data": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\"accepted\":true,\"value\":\"1234\"}"
+          }
+        ],
+        "structuredContent": {
+          "accepted": true,
+          "value": "1234"
+        }
+      }
+    }
+  },
+  {
+    "case": "number_string_wrong_json_type",
+    "exit_code": 1,
+    "elapsed_ms": 70.39,
+    "output": {
+      "ok": false,
+      "data": {
+        "content": [
+          {
+            "type": "text",
+            "text": "validating \"arguments\": validating root: validating /properties/value: type: 1234 has type \"integer\", want \"string\""
+          }
+        ],
+        "isError": true
+      },
+      "error": "MCP tool reported an execution error; inspect data.structuredContent or data.content",
+      "code": "TOOL_ERROR",
+      "hint": "Inspect the provider error details and correct the request; do not blindly replay a mutation."
+    }
+  },
+  {
+    "case": "number_string_rejects_decimal",
+    "exit_code": 1,
+    "elapsed_ms": 65.61,
+    "output": {
+      "ok": false,
+      "data": {
+        "content": [
+          {
+            "type": "text",
+            "text": "value must be a string of 1-128 ASCII digits (0-9). No operation was performed; see structuredContent.error for the correction."
+          }
+        ],
+        "structuredContent": {
+          "error": {
+            "code": "INVALID_NUMBER_STRING",
+            "example": {
+              "value": "1234"
+            },
+            "expected": "^[0-9]{1,128}$",
+            "field": "value",
+            "hint": "For the number 1,234, send {\"value\":\"1234\"}; keep the intended numeric value. No operation was performed.",
+            "message": "value must be a JSON string containing 1-128 ASCII digits (0-9), without commas, signs, spaces or decimals.",
+            "sideEffects": false
+          }
+        },
+        "isError": true
+      },
+      "error": "MCP tool reported an execution error; inspect data.structuredContent or data.content",
+      "code": "TOOL_ERROR",
+      "hint": "Inspect the provider error details and correct the request; do not blindly replay a mutation."
     }
   },
   {
     "case": "invalid_input",
     "exit_code": 1,
-    "elapsed_ms": 114.01,
+    "elapsed_ms": 71.99,
     "output": {
       "ok": false,
       "data": {
@@ -625,15 +847,15 @@
         ],
         "isError": true
       },
-      "error": "MCP tool reported an execution error; inspect data.content",
+      "error": "MCP tool reported an execution error; inspect data.structuredContent or data.content",
       "code": "TOOL_ERROR",
-      "hint": "Inspect data.content and correct the request; do not blindly replay a mutation."
+      "hint": "Inspect the provider error details and correct the request; do not blindly replay a mutation."
     }
   },
   {
     "case": "openapi_call",
     "exit_code": 0,
-    "elapsed_ms": 113.42,
+    "elapsed_ms": 70.76,
     "output": {
       "ok": true,
       "data": {
@@ -650,7 +872,7 @@
   {
     "case": "raw_http",
     "exit_code": 0,
-    "elapsed_ms": 110.6,
+    "elapsed_ms": 66.41,
     "output": {
       "ok": true,
       "data": {
@@ -667,7 +889,7 @@
   {
     "case": "issue_search_mcp",
     "exit_code": 0,
-    "elapsed_ms": 123.75,
+    "elapsed_ms": 72.38,
     "output": {
       "ok": true,
       "data": {
@@ -693,7 +915,7 @@
   {
     "case": "issue_search_openapi",
     "exit_code": 0,
-    "elapsed_ms": 109.66,
+    "elapsed_ms": 64.64,
     "output": {
       "ok": true,
       "data": {
@@ -715,7 +937,7 @@
   {
     "case": "http_query_header_array",
     "exit_code": 0,
-    "elapsed_ms": 108.98,
+    "elapsed_ms": 59.89,
     "output": {
       "ok": true,
       "data": {
@@ -741,7 +963,7 @@
   {
     "case": "http_null",
     "exit_code": 0,
-    "elapsed_ms": 112.39,
+    "elapsed_ms": 56.1,
     "output": {
       "ok": true,
       "data": {
@@ -758,7 +980,7 @@
   {
     "case": "http_credential_override",
     "exit_code": 1,
-    "elapsed_ms": 97.3,
+    "elapsed_ms": 55.79,
     "output": {
       "ok": false,
       "error": "credential headers must use provider credential bindings",
@@ -769,7 +991,7 @@
   {
     "case": "unknown_provider",
     "exit_code": 1,
-    "elapsed_ms": 101.26,
+    "elapsed_ms": 57.7,
     "output": {
       "ok": false,
       "error": "missing discovery failed: unknown provider",
@@ -780,7 +1002,7 @@
   {
     "case": "thin_gateway_list",
     "exit_code": 0,
-    "elapsed_ms": 103.46,
+    "elapsed_ms": 69.47,
     "output": {
       "ok": true,
       "data": [
@@ -813,9 +1035,137 @@
     }
   },
   {
+    "case": "gateway_all_tools",
+    "exit_code": 0,
+    "elapsed_ms": 99.08,
+    "output": {
+      "ok": true,
+      "data": [
+        {
+          "description": "Add two numbers",
+          "id": "demo.add",
+          "protocol": "mcp"
+        },
+        {
+          "description": "Echo a message and optional nested JSON",
+          "id": "demo.echo",
+          "protocol": "mcp"
+        },
+        {
+          "description": "Return a tool execution error",
+          "id": "demo.fail",
+          "protocol": "mcp"
+        },
+        {
+          "description": "Accept an integer encoded as a string of 1-128 ASCII digits. No commas, signs, spaces or decimals. This local demo has no side effects.",
+          "id": "demo.number_string",
+          "protocol": "mcp"
+        },
+        {
+          "description": "Search demo issues by query",
+          "id": "demo.search_issues",
+          "protocol": "mcp"
+        },
+        {
+          "description": "Search demo issues",
+          "id": "issues.searchIssues",
+          "protocol": "openapi"
+        },
+        {
+          "description": "Add two numbers",
+          "id": "legacy.add",
+          "protocol": "mcp"
+        },
+        {
+          "description": "Echo a message and optional nested JSON",
+          "id": "legacy.echo",
+          "protocol": "mcp"
+        },
+        {
+          "description": "Return a tool execution error",
+          "id": "legacy.fail",
+          "protocol": "mcp"
+        },
+        {
+          "description": "Accept an integer encoded as a string of 1-128 ASCII digits. No commas, signs, spaces or decimals. This local demo has no side effects.",
+          "id": "legacy.number_string",
+          "protocol": "mcp"
+        },
+        {
+          "description": "Search demo issues by query",
+          "id": "legacy.search_issues",
+          "protocol": "mcp"
+        },
+        {
+          "description": "Retrieve a pet by ID",
+          "id": "pets.getPet",
+          "protocol": "openapi"
+        },
+        {
+          "description": "Add two numbers",
+          "id": "stdio.add",
+          "protocol": "mcp"
+        },
+        {
+          "description": "Echo a message and optional nested JSON",
+          "id": "stdio.echo",
+          "protocol": "mcp"
+        },
+        {
+          "description": "Return a tool execution error",
+          "id": "stdio.fail",
+          "protocol": "mcp"
+        },
+        {
+          "description": "Accept an integer encoded as a string of 1-128 ASCII digits. No commas, signs, spaces or decimals. This local demo has no side effects.",
+          "id": "stdio.number_string",
+          "protocol": "mcp"
+        },
+        {
+          "description": "Search demo issues by query",
+          "id": "stdio.search_issues",
+          "protocol": "mcp"
+        }
+      ]
+    }
+  },
+  {
+    "case": "gateway_number_string_error",
+    "exit_code": 1,
+    "elapsed_ms": 70.98,
+    "output": {
+      "ok": false,
+      "data": {
+        "content": [
+          {
+            "text": "value must be a string of 1-128 ASCII digits (0-9). No operation was performed; see structuredContent.error for the correction.",
+            "type": "text"
+          }
+        ],
+        "isError": true,
+        "structuredContent": {
+          "error": {
+            "code": "INVALID_NUMBER_STRING",
+            "example": {
+              "value": "1234"
+            },
+            "expected": "^[0-9]{1,128}$",
+            "field": "value",
+            "hint": "For the number 1,234, send {\"value\":\"1234\"}; keep the intended numeric value. No operation was performed.",
+            "message": "value must be a JSON string containing 1-128 ASCII digits (0-9), without commas, signs, spaces or decimals.",
+            "sideEffects": false
+          }
+        }
+      },
+      "error": "gateway: MCP tool reported an execution error; inspect data.structuredContent or data.content",
+      "code": "TOOL_ERROR",
+      "hint": "Inspect the provider error details and correct the request; do not blindly replay a mutation."
+    }
+  },
+  {
     "case": "gateway_provider_routing",
     "exit_code": 0,
-    "elapsed_ms": 103.37,
+    "elapsed_ms": 60.08,
     "output": {
       "ok": true,
       "data": [
@@ -830,7 +1180,7 @@
   {
     "case": "gateway_plan",
     "exit_code": 0,
-    "elapsed_ms": 116.44,
+    "elapsed_ms": 62.83,
     "output": {
       "ok": true,
       "data": {
@@ -859,7 +1209,7 @@
           },
           "protocol": "mcp"
         },
-        "contractHash": "sha256:630f4a98113c338467cd8cde057a4ddaf49f0afe3668a56e6afdaf1f474689fd",
+        "contractHash": "sha256:c100b95266483407d9c3fc1e818e6fd29ee0cacc3c45ba90fdb0be9ae36da873",
         "invoked": false,
         "target": "demo.add",
         "valid": true
@@ -869,7 +1219,7 @@
   {
     "case": "gateway_guarded_call",
     "exit_code": 0,
-    "elapsed_ms": 102.46,
+    "elapsed_ms": 65.33,
     "output": {
       "ok": true,
       "data": {
@@ -888,7 +1238,7 @@
   {
     "case": "gateway_catalog_refresh",
     "exit_code": 0,
-    "elapsed_ms": 104.79,
+    "elapsed_ms": 62.12,
     "output": {
       "ok": true,
       "data": [
@@ -903,7 +1253,7 @@
   {
     "case": "gateway_call_0",
     "exit_code": 0,
-    "elapsed_ms": 101.02,
+    "elapsed_ms": 68.44,
     "output": {
       "ok": true,
       "data": {
@@ -922,7 +1272,7 @@
   {
     "case": "gateway_call_1",
     "exit_code": 0,
-    "elapsed_ms": 101.63,
+    "elapsed_ms": 62.32,
     "output": {
       "ok": true,
       "data": {
@@ -941,7 +1291,7 @@
   {
     "case": "gateway_call_2",
     "exit_code": 0,
-    "elapsed_ms": 95.95,
+    "elapsed_ms": 81.08,
     "output": {
       "ok": true,
       "data": {
@@ -960,7 +1310,7 @@
   {
     "case": "gateway_allowlist",
     "exit_code": 1,
-    "elapsed_ms": 106.66,
+    "elapsed_ms": 64.61,
     "output": {
       "ok": false,
       "error": "gateway: operation denied by provider allowlist",
@@ -971,7 +1321,7 @@
   {
     "case": "gateway_http_options",
     "exit_code": 0,
-    "elapsed_ms": 107.08,
+    "elapsed_ms": 67.86,
     "output": {
       "ok": true,
       "data": {
@@ -997,7 +1347,7 @@
   {
     "case": "gateway_search_limit",
     "exit_code": 0,
-    "elapsed_ms": 100.86,
+    "elapsed_ms": 58.7,
     "output": {
       "ok": true,
       "data": [
@@ -1017,7 +1367,7 @@
   {
     "case": "gateway_dry_run",
     "exit_code": 0,
-    "elapsed_ms": 94.34,
+    "elapsed_ms": 68.3,
     "output": {
       "ok": true,
       "data": {
@@ -1030,7 +1380,7 @@
   {
     "case": "gateway_best_effort_search",
     "exit_code": 0,
-    "elapsed_ms": 98.91,
+    "elapsed_ms": 65.9,
     "output": {
       "ok": true,
       "data": {

@@ -1,6 +1,6 @@
 # Discovery, caching and guarded call plans
 
-This update adds bounded parallel metadata discovery, optional public catalog caching, provider routing without connections and validated plans with contract drift checks. It does not add semantic action classification, automatic mutation retries or native OAuth login.
+This update adds bounded parallel metadata discovery, optional public catalog caching, provider routing without connections and validated plans with contract drift checks. It does not add semantic action classification or automatic mutation retries. A subsequent [OAuth implementation](oauth.md) adds explicit login and refresh; OAuth catalogs remain excluded from caching.
 
 ## Find a provider before loading its catalog
 
@@ -91,4 +91,4 @@ Dry runs, describes and plans may initialize connections, start a configured std
 
 Tests cover bounded concurrency across simultaneous requests, parallel initialization, per-provider timeouts, coalesced misses, TTL/refresh/notification invalidation, failed refresh, cache ownership/byte limits, private credential changes, persistent HTTP/SSE session lifetime, source reloads, full contract hashes, malformed plans/guards and pre-connection allowlist enforcement. Compiled CLI checks cover the same plan/guard/routing commands through a gateway.
 
-See the [controlled discovery measurements](../benchmarks/DISCOVERY-RESULTS.md). These changes do not establish improved final agent precision, automatic rejection of unsupported actions or lower billed LLM cost. Semantic verification, output projection, independent model evaluation and native OAuth remain separate work.
+See the [controlled discovery measurements](../benchmarks/DISCOVERY-RESULTS.md). These changes do not establish improved final agent precision, automatic rejection of unsupported actions or lower billed LLM cost. Semantic verification, output projection and independent model evaluation remain separate work. See [OAuth login](oauth.md) for the subsequent authentication work.

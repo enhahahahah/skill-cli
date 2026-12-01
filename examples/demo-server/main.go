@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"regexp"
 	"strconv"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -33,6 +34,25 @@ func main() {
 	})
 	mcp.AddTool(server, &mcp.Tool{Name: "fail", Description: "Return a tool execution error"}, func(ctx context.Context, r *mcp.CallToolRequest, in struct{}) (*mcp.CallToolResult, any, error) {
 		return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: "deliberate demo error"}}}, nil, nil
+	})
+	// The schema requires a string; the handler demonstrates an actionable
+	// application-format error that an agent can use to correct its next call.
+	type numberStringArgs struct {
+		Value string `json:"value"`
+	}
+	digits := regexp.MustCompile(`^[0-9]{1,128}$`)
+	mcp.AddTool(server, &mcp.Tool{Name: "number_string", Description: "Accept an integer encoded as a string of 1-128 ASCII digits. No commas, signs, spaces or decimals. This local demo has no side effects."}, func(_ context.Context, _ *mcp.CallToolRequest, in numberStringArgs) (*mcp.CallToolResult, any, error) {
+		if !digits.MatchString(in.Value) {
+			detail := map[string]any{"error": map[string]any{
+				"code": "INVALID_NUMBER_STRING", "field": "value",
+				"message":  "value must be a JSON string containing 1-128 ASCII digits (0-9), without commas, signs, spaces or decimals.",
+				"expected": "^[0-9]{1,128}$", "example": map[string]any{"value": "1234"},
+				"hint":        "For the number 1,234, send {\"value\":\"1234\"}; keep the intended numeric value. No operation was performed.",
+				"sideEffects": false,
+			}}
+			return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: "value must be a string of 1-128 ASCII digits (0-9). No operation was performed; see structuredContent.error for the correction."}}, StructuredContent: detail}, nil, nil
+		}
+		return nil, map[string]any{"value": in.Value, "accepted": true}, nil
 	})
 	// Preserve the issue-search contract from the original Skillhub fixtures.
 	searchIssues := func(query string, limit int) map[string]any {

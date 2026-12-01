@@ -18,7 +18,7 @@ skill-cli --config providers.json describe docs.search
 
 `list` and `search --providers` use provider/skill summaries without opening servers. Tool search ranks lexical evidence with BM25; it cannot establish that an action is supported. Reject documentation about deployment when the user needs a deployment operation. Use exact IDs from discovery and inspect full contracts; do not invent parameter names.
 
-Search defaults to 10 candidates; start smaller and expand when useful. `list PROVIDER --limit 10` is a fallback; `--limit 0` enumerates all. Search/list omit schemas and shorten descriptions; `--full` restores descriptions/annotations. `--refresh` bypasses a catalog cache. `search --best-effort` changes `data` from an array to `{items,complete,failures}`; inspect completeness before concluding no matching tool exists. Narrow with `--provider` to isolate failures.
+Search defaults to 10 candidates; start smaller and expand when useful. `list PROVIDER --limit 10` is a fallback; `list --tools --limit 0` connects to all providers and enumerates operations. Search/list omit schemas and shorten descriptions; `--full` restores descriptions/annotations. `--refresh` bypasses a catalog cache. `--best-effort` on search or `list --tools` changes `data` from an array to `{items,complete,failures}`; inspect completeness before concluding no matching tool exists. Narrow with `--provider` to isolate failures.
 
 ## Invoke once
 
@@ -28,8 +28,8 @@ Use a JSON object via `--args @args.json` or stdin (`--args -`). OpenAPI JSON bo
 skill-cli --config providers.json call docs.search --args @args.json
 ```
 
-Stdout is one JSON envelope with `ok`, `data`, or `error/code/hint`; invocation failures exit nonzero, including MCP `isError`. Preserve useful error data. After a timeout/disconnect, verify the outcome before repeating a mutation; calls are never automatically replayed. Keep large results in files and filter in code before showing relevant records to the model.
+Stdout is one JSON envelope with `ok`, `data`, or `error/code/hint`; `--pretty` indents it for humans. Invocation failures exit nonzero, including MCP `isError`. Inspect `data.structuredContent` and `data.content` for field/rule/correction details; preserve user intent when correcting inputs. After a timeout/disconnect, verify the outcome before repeating a mutation; calls are never automatically replayed. Keep large results in files and filter in code before showing relevant records to the model.
 
-For an existing `--gateway URL`, credentials stay on the trusted host and no local provider config is read. On auth errors, check `auth status [name] --check` on that host; local readiness is not upstream scope/expiry validation. Never put secrets in args/config or ask for them in chat.
+For an existing `--gateway URL`, credentials stay on the trusted host and no local provider config is read. On auth errors, check `auth status [name] --check`, or `auth status [provider] --oauth` for OAuth, on that host; local readiness is not upstream authorization validation. Explicit OAuth setup uses `auth discover` then `auth login`; ordinary calls never start consent. Never put secrets in args/config or ask for them in chat.
 
 Read [invocation.md](references/invocation.md) for guarded plans, HTTP requests, output shapes, cache/concurrency controls and protocol limits. Read [configuration.md](references/configuration.md) for provider setup, credential storage/rotation or gateway setup. Load only the reference needed for the task.

@@ -54,6 +54,16 @@ func (t *authTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 		r.Header.Set("Authorization", "Bearer "+v)
 	}
+	if t.cfg.OAuth != nil {
+		if t.cfg.oauthManager == nil {
+			return nil, NewFault("CONFIG_ERROR", "OAuth session manager is unavailable", "Use the configured runtime on the trusted host.", nil)
+		}
+		token, err := t.cfg.oauthManager.Token(req.Context())
+		if err != nil {
+			return nil, CredentialFault(err)
+		}
+		r.Header.Set("Authorization", "Bearer "+token)
+	}
 	if t.cfg.BearerCredential != "" {
 		value, err := resolveCredential(req.Context(), t.cfg, t.cfg.BearerCredential)
 		if err != nil {

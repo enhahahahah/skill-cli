@@ -2,6 +2,8 @@
 
 Measured **2026-12-01**, Windows amd64, Go 1.25.0. [Raw observations and source hashes](artifacts/discovery-runtime.json), [runner](discovery_runtime.py), [usage and limits](../docs/discovery-and-plans.md).
 
+These measurements describe the implementation merged in `9801772`. Subsequent OAuth, output-format and skill updates have not been rebenchmarked here; the skill token counts below are historical snapshots, not counts of the current entrypoint.
+
 This is a **controlled local metadata benchmark**, not Internet latency, native-MCP transport speed, final agent accuracy or billed LLM cost. No external tool operation or model request was executed.
 
 ## Fixture and comparison

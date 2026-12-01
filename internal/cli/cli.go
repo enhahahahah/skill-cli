@@ -30,6 +30,7 @@ type options struct {
 	catalogTTL, providerTimeout time.Duration
 	discoveryConcurrency        int
 	catalogMaxBytes             int64
+	pretty                      bool
 }
 
 func Run() int {
@@ -43,7 +44,8 @@ func Run() int {
 			if !errors.As(err, &fault) && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 				err = capability.InvalidArgument(err.Error())
 			}
-			fmt.Fprintln(os.Stdout, string(capability.Encode(nil, err)))
+			pretty, _ := root.PersistentFlags().GetBool("pretty")
+			fmt.Fprintln(os.Stdout, string(formatJSON(capability.Encode(nil, err), pretty)))
 		}
 		return 1
 	}
@@ -62,6 +64,7 @@ envelope on stdout: {"ok":true,"data":...} or {"ok":false,"error":...}.
 Failures exit 1, including MCP isError results. Help and version are plain text.
 Calls are never automatically replayed. A timeout may have an unknown outcome.`
 	root.PersistentFlags().StringVar(&o.config, "config", "skill-cli.json", "Provider configuration file")
+	root.PersistentFlags().BoolVar(&o.pretty, "pretty", false, "Indent JSON output for reading; compact JSON remains the default for agents")
 	root.PersistentFlags().StringVar(&o.gateway, "gateway", "", "Invoke through a trusted gateway URL; no local provider config required")
 	root.PersistentFlags().StringVar(&o.tokenEnv, "gateway-token-env", "SKILL_CLI_GATEWAY_TOKEN", "Environment variable holding the gateway bearer token")
 	root.PersistentFlags().DurationVar(&o.timeout, "timeout", 30*time.Second, "Total request deadline, including discovery and connection")
@@ -82,8 +85,9 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 	var listLimit int
 	var listFull bool
 	var listRefresh bool
+	var listTools, listBestEffort bool
 	list := &cobra.Command{Use: "list [provider]", Short: "List providers, or concise operations without schemas", Args: cobra.MaximumNArgs(1), RunE: func(c *cobra.Command, a []string) error {
-		r := capability.Request{Action: "list", Limit: listLimit, Full: listFull, Refresh: listRefresh}
+		r := capability.Request{Action: "list", Limit: listLimit, Full: listFull, Refresh: listRefresh, AllTools: listTools, BestEffort: listBestEffort}
 		if len(a) > 0 {
 			r.Target = a[0]
 		}
@@ -92,6 +96,8 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 	list.Flags().IntVar(&listLimit, "limit", 0, "Maximum entries sorted by ID (0 returns all)")
 	list.Flags().BoolVar(&listFull, "full", false, "Include complete descriptions and annotations, without schemas")
 	list.Flags().BoolVar(&listRefresh, "refresh", false, "Bypass catalog cache; reload an OpenAPI spec")
+	list.Flags().BoolVar(&listTools, "tools", false, "Discover tools across all configured providers; connects to remote servers")
+	list.Flags().BoolVar(&listBestEffort, "best-effort", false, "With --tools, return healthy tools plus completeness and provider failures")
 	search := &cobra.Command{Use: "search <text>", Short: "Rank tools using names, descriptions, arguments and skill metadata", Args: cobra.ExactArgs(1)}
 	var provider string
 	var limit int
@@ -259,10 +265,10 @@ func execute(c *cobra.Command, o *options, req capability.Request) error {
 	return printResult(c, o, data, err)
 }
 func printResult(c *cobra.Command, o *options, data any, err error) error {
-	b := capability.Encode(data, err)
+	b := formatJSON(capability.Encode(data, err), o.pretty)
 	if int64(len(b)) > o.maxBytes {
 		err = capability.NewFault("RESPONSE_TOO_LARGE", "result exceeds max-bytes; increase the limit or request a smaller result", "Request a smaller result or explicitly increase --max-bytes.", nil)
-		b = capability.Encode(nil, err)
+		b = formatJSON(capability.Encode(nil, err), o.pretty)
 	}
 	// Print errors here too to preserve tool-error data, then signal exit without double printing.
 	fmt.Fprintln(c.OutOrStdout(), string(b))
@@ -270,6 +276,17 @@ func printResult(c *cobra.Command, o *options, data any, err error) error {
 		return &printedError{err}
 	}
 	return nil
+}
+
+func formatJSON(b []byte, pretty bool) []byte {
+	if !pretty {
+		return b
+	}
+	var out bytes.Buffer
+	if json.Indent(&out, b, "", "  ") != nil {
+		return b
+	}
+	return out.Bytes()
 }
 
 type printedError struct{ error }

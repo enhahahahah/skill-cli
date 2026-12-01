@@ -1,0 +1,20 @@
+{
+  "providers": {
+    "feishu": {
+      "type": "mcp",
+      "transport": "http",
+      "url": "https://mcp.feishu.cn/mcp",
+      "description": "Feishu remote MCP. This example requests read-only document search and fetch scopes.",
+      "oauth": {
+        "scopes": ["mcp-tool:docs:search-doc", "mcp-tool:docs:fetch-doc"]
+      }
+    },
+    "linear": {
+      "type": "mcp",
+      "transport": "http",
+      "url": "https://mcp.linear.app/mcp/readonly",
+      "description": "Linear issue tracking with the read-only endpoint and read scope.",
+      "oauth": {"scopes": ["read"]}
+    }
+  }
+}

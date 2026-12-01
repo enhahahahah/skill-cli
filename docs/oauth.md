@@ -1,0 +1,86 @@
+# MCP OAuth login
+
+`skill-cli auth login PROVIDER` performs an explicit authorization-code flow with PKCE S256 and a local HTTP callback. Ordinary discovery/invocation never opens a browser, registers a client, requests additional scopes or automatically replays a rejected operation. MCP HTTP and legacy SSE are supported; this is an initial implementation, not a claim of complete MCP authorization conformance.
+
+## Feishu: discover, consent, then read
+
+The [official Feishu guide](https://open.larkoffice.com/document/mcp_open_tools/end-user-use-remote-mcp-server) documents OAuth-required remote MCP. The included [configuration](../examples/oauth.json) selects document search/fetch scopes; it does not request document writes or messaging scopes.
+
+From the checkout in PowerShell:
+
+```powershell
+$cli = ".\bin\skill-cli.exe"
+$cfg = "examples/oauth.json"
+
+# Public metadata only: no registration, token or account data.
+& $cli --pretty --config $cfg auth discover feishu
+
+# Explicit consent: prints a URL on stderr and waits up to five minutes.
+# --browser additionally opens the system browser.
+& $cli --pretty --config $cfg auth login feishu --browser
+
+# Local session state only; does not contact Feishu or refresh a token.
+& $cli --pretty --config $cfg auth status feishu --oauth
+
+# Now discover actual tool IDs and schemas using your granted access.
+& $cli --pretty --config $cfg list feishu --limit 10
+& $cli --pretty --config $cfg search "search document" --provider feishu --limit 3
+# Use the discovered ID with describe, then call and JSON arguments.
+
+# Delete this local login. This does not revoke the provider's grant.
+& $cli --pretty --config $cfg auth logout feishu
+```
+
+Live metadata discovery on **2026-12-01** succeeded: resource `https://mcp.feishu.cn/mcp`, issuer `https://accounts.feishu.cn/mcp`, registration endpoint `https://open.feishu.cn/open-apis/app/v1/dcr`. The server advertised search/fetch scopes and PKCE S256. No user account consent or authenticated Feishu tool call was performed during this implementation. User sign-in/organization policy can still block authorization.
+
+[Linear](https://linear.app/docs/mcp) is a second documented OAuth example in the config, with the `/mcp/readonly` endpoint and `read` scope. Its live metadata discovery also succeeded. It is an international service, not a China-specific provider. Tencent Docs personal tokens and AMap keys are distinct from MCP OAuth; see the [public walkthrough](public-mcp-walkthrough.md).
+
+## Client identification and scopes
+
+Add `"oauth": {}` only to an MCP HTTP/SSE provider with a pinned URL. OAuth cannot combine with other credential/environment bindings. The resource URL must have no query or fragment. For user-requested scopes, configure:
+
+```json
+{
+  "providers": {
+    "service": {
+      "type": "mcp",
+      "transport": "http",
+      "url": "https://mcp.example.com/mcp",
+      "oauth": {
+        "client_id": "YOUR_REGISTERED_PUBLIC_CLIENT_ID",
+        "redirect_url": "http://127.0.0.1:7332/oauth/callback",
+        "issuer": "https://auth.example.com",
+        "scopes": ["read"]
+      }
+    }
+  }
+}
+```
+
+Choose one identification method:
+
+- `client_id`: a pre-registered public client; configure the exact, fixed loopback redirect URL registered with the provider. Operator-supplied client secrets are not supported.
+- `client_id_metadata_url`: your HTTPS client metadata document, when advertised by the authorization server. Its redirect rules must match the callback. This project does not host a shared metadata document.
+- Neither: dynamic client registration (DCR) using a native client and loopback callback, with an ephemeral port by default. Each explicit login registers a new client. DCR-issued secrets, if required by a server, remain in the secure session. Supported token authentication methods are `none`, `client_secret_post` and `client_secret_basic`.
+
+An optional `issuer` pins one advertised authorization server. Configured scopes are requested rather than all advertised scopes. If `offline_access` is advertised by the authorization server, it is added to request refresh capability. No automatic scope escalation occurs; consent and upstream policy determine granted access. Use a provider-enforced read-only endpoint where available.
+
+Discovery follows `WWW-Authenticate` protected-resource metadata or path/root well-known metadata, then OAuth/OIDC authorization-server metadata. Resource and issuer are validated; PKCE S256 must be advertised. Legacy guessed `/authorize`, `/token`, `/register` endpoints, device grants, enterprise extensions and token revocation are not implemented.
+
+## Storage, refresh and operational limits
+
+Access/refresh tokens, DCR credentials and the token endpoint are stored in the OS keyring, in bounded chunks under the `skill-cli` service. A manifest is published after its chunks, preserving the previous session on ordinary write failures. There is no plaintext fallback. Lock files contain no tokens. An OS file lock serializes reads/refresh/logout across processes on the same host; this is not a distributed lock for a keyring shared across machines. Process termination during a write can leave unused keyring chunks.
+
+Session identity includes the absolute config filename, provider name, endpoint and OAuth options. Moving the config or changing its OAuth options requires login again. OS storage is available to the same OS user; use a trusted gateway host to keep provider credentials outside agent execution environments. Native keyring calls can prompt and are not context-cancellable; provision an unlocked keyring before unattended use.
+
+Before a new upstream request, the session is read and an expired token is refreshed if possible. Refresh-token rotation is persisted before returning an access token. Refresh failure stops before the operation. Server-rejected tokens return an error without silent reauthorization or request replay. Open SSE streams retain their original authentication until reconnect; restart the gateway after account/config changes or logout. Logout does not undo operations already in progress or revoke an upstream grant.
+
+OAuth HTTP requests use bounded responses, HTTPS, no redirects, and direct DNS-checked connections that reject private/reserved addresses. HTTP loopback-IP resource configurations allow loopback endpoints for local tests. Private corporate authorization servers and proxy-dependent OAuth connectivity are not supported in this first version. Browser destination addresses are checked before presenting the URL; a client cannot control a browser's later DNS resolution.
+
+The final result is one JSON envelope on stdout; the login URL is on stderr. `--login-timeout 5m` controls consent waiting. Provider error bodies, token values, codes and verifiers are not included in errors or status. The printed authorization URL contains a client ID, scopes, state and a PKCE challenge, not tokens or the verifier.
+
+## Validation
+
+Local fake authorization/resource servers test PKCE proof, state/issuer checks, resource binding on code exchange and refresh, registration, persisted rotation, concurrent refresh coalescing, large tokens, partial storage failures, logout, callback denial/cancellation and private destinations. Runtime integration tests cover both MCP HTTP and SSE, missing-login failure before HTTP, authenticated invocation and no replay after a rejected mutation. These fixtures do not establish live Feishu/Linear account interoperability.
+
+Reference: [MCP authorization specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization).

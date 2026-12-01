@@ -8,6 +8,8 @@ Named credentials now support the OS keyring, environment variables and existing
 
 The next batch adds connection-free provider search, bounded parallel discovery, optional gateway catalog caching and validated plans with fresh contract guards. See [discovery and plans](docs/discovery-and-plans.md) and the [controlled measurements](benchmarks/DISCOVERY-RESULTS.md).
 
+Explicit [MCP OAuth login](docs/oauth.md) now supports discovery, PKCE, a loopback callback, OS keyring sessions and pre-request refresh. Try the [public-service walkthrough](docs/public-mcp-walkthrough.md) or the [actionable demo error](docs/demo-errors.md). Use `--pretty` for readable JSON and `list --tools` to enumerate operations across providers.
+
 ## Try it locally
 
 Requires Go 1.25 or newer to build. The resulting executable needs no Go, Node, or Python runtime. A configured stdio server may require its own runtime.
@@ -62,6 +64,7 @@ The last two commands return the same issue-search data through MCP and OpenAPI.
 | --- | --- |
 | `list` | Provider names, protocols and configured descriptions; does not connect |
 | `list <provider> [--limit N] [--full]` | Operation IDs and short descriptions, without schemas |
+| `list --tools [--limit N] [--best-effort]` | Discover operations across all providers, optionally returning completeness/failures |
 | `search <text> [--provider name] [--limit N]` | Local BM25 ranking; top 10 short candidates, no schemas |
 | `search <text> --providers` | Rank configured provider/skill summaries without connections |
 | `describe <provider.operation>` | One input schema and available output schema/annotations |
@@ -74,8 +77,12 @@ The last two commands return the same issue-search data through MCP and OpenAPI.
 | `auth set <name> --stdin\|--from-env NAME [--replace]` | Store/rotate one named OS keyring item; never print its value |
 | `auth status [name] [--check]` | Check source readiness; command sources run only with `--check` |
 | `auth delete <name>` | Delete one local OS item; does not revoke the upstream token |
+| `auth discover <provider>` | Inspect public OAuth metadata without registration or login |
+| `auth login <provider> [--browser]` | Explicit OAuth consent with PKCE; store the session in the OS keyring |
+| `auth status [provider] --oauth` | Read local OAuth state without refreshing or contacting the provider |
+| `auth logout <provider>` | Delete the local OAuth session; does not revoke the provider grant |
 
-Operational stdout is exactly one JSON envelope. Help/version are plain text. Both protocol errors and MCP `isError` results exit **1**, preserving tool-error data when available:
+Operational stdout is exactly one JSON envelope. Global `--pretty` indents it; compact output remains the default. Help/version are plain text; OAuth login URLs go to stderr. Both protocol errors and MCP `isError` results exit **1**, preserving tool-error data when available:
 
 ```json
 {"ok":true,"data":{"structuredContent":{"sum":5}}}
@@ -183,7 +190,7 @@ skill-cli --gateway http://127.0.0.1:7331 call docs.search --args @args.json
 
 No local provider config is read in gateway mode. The foreground service lazily opens one MCP session per configured provider and retains it until shutdown. Discovery defaults to four providers concurrently, with a ten-second per-provider metadata deadline inside the overall request deadline. Configure the runtime host with `--discovery-concurrency 1..32` and `--provider-timeout DURATION`; `1` and `0` restore sequential/overall-deadline discovery. Metadata results remain deterministic. Persistent HTTP/SSE session lifetime is independent of the first discovery request.
 
-Tool catalogs are live by default. Opt into in-memory **public** catalog reuse on the gateway host with `--catalog-ttl 30s`; `--catalog-max-bytes` defaults to a 16 MiB serialized cache budget, not a peak RSS limit. Credential-bound/stdio catalogs remain live. TTL expiry, received MCP tool-list changes and explicit `--refresh` invalidate metadata; failed refreshes do not retain their old entry. No disk cache is written. OpenAPI sources reload on refresh, enabled-cache expiry, plans and guarded calls. Restart to load provider config/account changes or recover a broken session; automatic reconnect, OAuth refresh, idle eviction and multiple principals remain unimplemented.
+Tool catalogs are live by default. Opt into in-memory **public** catalog reuse on the gateway host with `--catalog-ttl 30s`; `--catalog-max-bytes` defaults to a 16 MiB serialized cache budget, not a peak RSS limit. Credential-bound/OAuth/stdio catalogs remain live. TTL expiry, received MCP tool-list changes and explicit `--refresh` invalidate metadata; failed refreshes do not retain their old entry. No disk cache is written. OpenAPI sources reload on refresh, enabled-cache expiry, plans and guarded calls. Restart to load provider config/account changes or recover a broken session; automatic reconnect, idle eviction and multiple principals remain unimplemented. OAuth refresh happens before new HTTP requests on the trusted host; already-open streams retain their initial authentication.
 
 Provider credentials may come from the gateway host's OS keyring, environment or configured secret-manager command. HTTP requests pick up source rotation; open streams and stdio process environments need a session restart to reauthenticate. Credential-management commands are local-only and cannot be called through `--gateway`. OS storage alone does not isolate secrets from another process with the same OS-user privileges.
 
@@ -193,7 +200,7 @@ The gateway binds only to loopback, validates Host, rejects browser Origins, lim
 
 OpenAPI 3.0 JSON/YAML supports operation IDs (fallback: `get:/path`), path/query/header scalar parameters, JSON bodies validated against the schema, internal references, and configured/environment authentication. `describe` bundles only transitively referenced schema components. Parameter location/name collisions and body-name collisions fail explicitly. Path/operation server overrides, cookie/array/object parameters, multipart, external references, Swagger 2, and OpenAPI 3.1+ are not implemented. Unsupported parameter forms fail before invocation when supplied. `securitySchemes` do not automatically authenticate; use explicit environment bindings.
 
-GraphQL, gRPC, general JSON-RPC, semantic search, SDK/CLI generation, result storage, async tasks, prompts/resources/subscriptions, native OAuth login/refresh, cross-principal session pools, audit logging, rate limits, and approval policies remain roadmap items. Storing an already-provisioned access token is supported; it does not implement OAuth discovery/PKCE/refresh or establish full MCP authorization conformance. Protocol-specific interfaces should own those lifecycle features rather than overloading synchronous invocation.
+GraphQL, gRPC, general JSON-RPC, semantic search, SDK/CLI generation, result storage, async tasks, prompts/resources/subscriptions, cross-principal session pools, audit logging, rate limits, and approval policies remain roadmap items. Initial OAuth login/refresh supports remote MCP with published metadata and public-client registration options; device grants, operator-supplied confidential clients, enterprise extensions and token revocation remain unsupported. See [OAuth scope and validation](docs/oauth.md); this is not full MCP authorization conformance. Protocol-specific interfaces should own those lifecycle features rather than overloading synchronous invocation.
 
 ## Development and provenance
 

@@ -156,12 +156,18 @@ func (r *Runtime) loadProvider(ctx context.Context, name string, refresh bool) (
 		}
 	}()
 	c.resolver = r.credentials
+	var err error
+	if c.OAuth != nil {
+		c.oauthManager, err = OAuthManager(name, c, r.credentials.StoreBackend())
+		if err != nil {
+			return nil, err
+		}
+	}
 	c.onToolsChanged = func() { r.invalidateCatalog(name) }
 	if err := validateAuthBindings(c, r.config.Credentials); err != nil {
 		return nil, err
 	}
 	var p Provider
-	var err error
 	switch c.Type {
 	case "mcp":
 		p, err = newMCP(connectCtx, c, r.maxBytes)
@@ -239,6 +245,7 @@ type Request struct {
 	BestEffort       bool                `json:"bestEffort,omitempty"`
 	Refresh          bool                `json:"refresh,omitempty"`
 	ProvidersOnly    bool                `json:"providersOnly,omitempty"`
+	AllTools         bool                `json:"allTools,omitempty"`
 	ExpectedContract string              `json:"expectedContract,omitempty"`
 	HTTPQuery        map[string][]string `json:"httpQuery,omitempty"`
 	Headers          map[string]string   `json:"headers,omitempty"`
@@ -255,8 +262,11 @@ func (r *Runtime) Execute(ctx context.Context, req Request) (any, error) {
 	if req.ExpectedContract != "" && (req.Action != "call" || !validContractHash(req.ExpectedContract)) {
 		return nil, InvalidArgument("expectedContract requires call and a sha256: digest returned by plan")
 	}
-	if req.BestEffort && req.Action != "search" {
-		return nil, InvalidArgument("bestEffort is only supported for search")
+	if req.AllTools && (req.Action != "list" || req.Target != "") {
+		return nil, InvalidArgument("allTools requires list without a provider target")
+	}
+	if req.BestEffort && req.Action != "search" && !(req.Action == "list" && req.AllTools) {
+		return nil, InvalidArgument("bestEffort requires search or list --tools")
 	}
 	if req.ProvidersOnly && (req.Action != "search" || req.BestEffort || req.Refresh) {
 		return nil, InvalidArgument("providersOnly requires search and cannot combine with bestEffort or refresh")
@@ -272,7 +282,7 @@ func (r *Runtime) Execute(ctx context.Context, req Request) (any, error) {
 		if req.ProvidersOnly {
 			return r.searchProviders(req)
 		}
-		if req.Action == "list" && req.Target == "" {
+		if req.Action == "list" && req.Target == "" && !req.AllTools {
 			names := []map[string]string{}
 			keys := []string{}
 			for k := range r.config.Providers {

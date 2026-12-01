@@ -35,7 +35,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix='skill-cli-smoke-') as tmp:
         tmp=pathlib.Path(tmp);base='http://127.0.0.1:'+str(port());gateway='http://127.0.0.1:'+str(port())
         config={'providers':{
-            'demo':{'type':'mcp','transport':'http','url':base+'/mcp','allow':['add','echo','fail','search_issues'],'description':'Demo arithmetic and echo'},
+            'demo':{'type':'mcp','transport':'http','url':base+'/mcp','allow':['add','echo','fail','search_issues','number_string'],'description':'Demo arithmetic and echo'},
             'legacy':{'type':'mcp','transport':'sse','url':base+'/sse'},
             'stdio':{'type':'mcp','transport':'stdio','command':[str(DEMO)]},
             'pets':{'type':'openapi','spec':str(ROOT/'examples/petstore.yaml'),'url':base},
@@ -59,6 +59,9 @@ def main():
             common=['--config',str(path)]
             run('list',common+['list'])
             run('discover',common+['list','demo'])
+            all_tools=run('all_tools_pretty',common+['--pretty','list','--tools','--limit','0'])
+            assert any(t['id']=='demo.number_string' for t in all_tools['data'])
+            run('list_tools_rejects_provider',common+['list','demo','--tools'],want=1)
             run('search',common+['search','add','--provider','demo'])
             limited=run('bounded_search',common+['search','','--provider','demo','--limit','2'])
             assert len(limited['data'])==2
@@ -101,6 +104,16 @@ def main():
                 assert data['data']['structuredContent']['sum']==5
             run('nested_stdin',common+['call','demo.echo','--args','-'],stdin=json.dumps({'message':'hello','payload':{'items':[1,True,None]}}))
             run('tool_error',common+['call','demo.fail'],want=1)
+            error=run('number_string_format_error',common+['--pretty','call','demo.number_string','--args',json.dumps({'value':'1,234'})],want=1)
+            assert error['code']=='TOOL_ERROR'
+            detail=error['data']['structuredContent']['error']
+            assert detail['code']=='INVALID_NUMBER_STRING' and detail['field']=='value' and not detail['sideEffects']
+            # This is a deterministic harness correction using the known input,
+            # not a measured LLM decision or an automatic CLI retry.
+            fixed=run('number_string_corrected',common+['call','demo.number_string','--args',json.dumps({'value':'1234'})])
+            assert fixed['data']['structuredContent']=={'value':'1234','accepted':True}
+            run('number_string_wrong_json_type',common+['call','demo.number_string','--args',json.dumps({'value':1234})],want=1)
+            run('number_string_rejects_decimal',common+['call','demo.number_string','--args',json.dumps({'value':'1.2'})],want=1)
             run('invalid_input',common+['call','demo.add','--args','{"a":"bad"}'],want=1)
             run('openapi_call',common+['call','pets.getPet','--args',json.dumps({'id':'42','verbose':True})])
             run('raw_http',common+['request','rest','GET','/pets/42'])
@@ -120,6 +133,9 @@ def main():
             wait_ready(gateway+'/v1/invoke',{'Authorization':'Bearer '+env['SKILL_CLI_GATEWAY_TOKEN']})
             thin=['--gateway',gateway,'--config',str(tmp/'absent.json')]
             run('thin_gateway_list',thin+['list'])
+            tools=run('gateway_all_tools',thin+['--pretty','list','--tools'])
+            assert any(t['id']=='demo.number_string' for t in tools['data'])
+            run('gateway_number_string_error',thin+['call','demo.number_string','--args',json.dumps({'value':'1,234'})],want=1)
             run('gateway_provider_routing',thin+['search','arithmetic','--providers'])
             planned=run('gateway_plan',thin+['plan','demo.add','--args',json.dumps({'a':2,'b':3})])
             run('gateway_guarded_call',thin+['call','demo.add','--args',json.dumps({'a':2,'b':3}),'--expect-contract',planned['data']['contractHash']])

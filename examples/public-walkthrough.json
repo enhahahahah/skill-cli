@@ -1,0 +1,24 @@
+{
+  "providers": {
+    "deepwiki": {
+      "type": "mcp",
+      "transport": "http",
+      "url": "https://mcp.deepwiki.com/mcp",
+      "description": "Read public repository documentation, including Vue, Alibaba and Tencent open-source projects.",
+      "keywords": ["Vue", "repository", "architecture", "开源", "代码"]
+    },
+    "context7": {
+      "type": "mcp",
+      "transport": "http",
+      "url": "https://mcp.context7.com/mcp",
+      "description": "Find current framework and library documentation, including Vue and popular frontend tools.",
+      "keywords": ["Vue", "documentation", "examples", "文档"]
+    },
+    "edgeone": {
+      "type": "mcp",
+      "transport": "http",
+      "url": "https://mcp-on-edge.edgeone.site/mcp-server",
+      "description": "Tencent EdgeOne public HTML preview service. Inspect tools before using; deployments publish content."
+    }
+  }
+}

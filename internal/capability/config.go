@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/wolvever/skill-cli/internal/credentials"
+	"github.com/wolvever/skill-cli/internal/oauthclient"
 	"go.yaml.in/yaml/v4"
 )
 
@@ -20,22 +21,25 @@ type Config struct {
 	Credentials map[string]credentials.Definition `json:"credentials,omitempty"`
 }
 type ProviderConfig struct {
-	Type              string            `json:"type"`
-	Transport         string            `json:"transport,omitempty"`
-	Command           []string          `json:"command,omitempty"`
-	URL               string            `json:"url,omitempty"`
-	Spec              string            `json:"spec,omitempty"`
-	BearerEnv         string            `json:"bearer_env,omitempty"`
-	HeadersEnv        map[string]string `json:"headers_env,omitempty"`
-	Env               map[string]string `json:"env,omitempty"`
-	Allow             []string          `json:"allow,omitempty"`
-	Description       string            `json:"description,omitempty"`
-	Keywords          []string          `json:"keywords,omitempty"`
-	SkillFiles        []string          `json:"skill_files,omitempty"`
-	SkillDescriptions []string          `json:"skill_descriptions,omitempty"`
-	BearerCredential  string            `json:"bearer_credential,omitempty"`
-	HeaderCredentials map[string]string `json:"header_credentials,omitempty"`
-	EnvCredentials    map[string]string `json:"env_credentials,omitempty"`
+	Type              string              `json:"type"`
+	Transport         string              `json:"transport,omitempty"`
+	Command           []string            `json:"command,omitempty"`
+	URL               string              `json:"url,omitempty"`
+	Spec              string              `json:"spec,omitempty"`
+	BearerEnv         string              `json:"bearer_env,omitempty"`
+	HeadersEnv        map[string]string   `json:"headers_env,omitempty"`
+	Env               map[string]string   `json:"env,omitempty"`
+	Allow             []string            `json:"allow,omitempty"`
+	Description       string              `json:"description,omitempty"`
+	Keywords          []string            `json:"keywords,omitempty"`
+	SkillFiles        []string            `json:"skill_files,omitempty"`
+	SkillDescriptions []string            `json:"skill_descriptions,omitempty"`
+	BearerCredential  string              `json:"bearer_credential,omitempty"`
+	HeaderCredentials map[string]string   `json:"header_credentials,omitempty"`
+	EnvCredentials    map[string]string   `json:"env_credentials,omitempty"`
+	OAuth             *oauthclient.Config `json:"oauth,omitempty"`
+	OAuthProfile      string              `json:"-"`
+	oauthManager      *oauthclient.Manager
 	resolver          *credentials.Resolver
 	onToolsChanged    func()
 }
@@ -69,6 +73,13 @@ func LoadConfig(path string) (c Config, err error) {
 	for name, p := range c.Providers {
 		if !valid.MatchString(name) {
 			return c, fmt.Errorf("invalid provider name %q", name)
+		}
+		if p.OAuth != nil {
+			absolute, e := filepath.Abs(path)
+			if e != nil {
+				return c, fmt.Errorf("could not resolve OAuth config identity")
+			}
+			p.OAuthProfile = absolute + "#" + name
 		}
 		if err := validateAuthBindings(p, c.Credentials); err != nil {
 			return c, err

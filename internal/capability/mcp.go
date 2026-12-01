@@ -16,7 +16,7 @@ type mcpProvider struct{ session *mcp.ClientSession }
 
 // The SDK's HTTP transport otherwise turns these into generic connection
 // errors. Preserve actionable status codes for agents without returning bodies.
-// This client uses provisioned bearer/API keys, not automatic OAuth onboarding.
+// Explicit login and pre-request refresh never replay a rejected operation.
 type mcpStatusTransport struct{ next http.RoundTripper }
 
 func (t *mcpStatusTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -27,7 +27,7 @@ func (t *mcpStatusTransport) RoundTrip(req *http.Request) (*http.Response, error
 	code, hint := "", ""
 	switch resp.StatusCode {
 	case 401:
-		code, hint = "AUTH_FAILED", "Check auth status --check on the trusted host and verify upstream token expiry. Native OAuth login is not implemented."
+		code, hint = "AUTH_FAILED", "For OAuth providers, run auth status --oauth or auth login PROVIDER on the trusted host. Otherwise check named credentials with auth status --check. The request was not automatically replayed."
 	case 403:
 		code, hint = "PERMISSION_DENIED", "Check the provider token scope and upstream access policy."
 	case 429:
@@ -161,7 +161,7 @@ func (p *mcpProvider) Invoke(ctx context.Context, op string, args map[string]any
 		return nil, err
 	}
 	if result.IsError {
-		return result, NewFault("TOOL_ERROR", "MCP tool reported an execution error; inspect data.content", "Inspect data.content and correct the request; do not blindly replay a mutation.", nil)
+		return result, NewFault("TOOL_ERROR", "MCP tool reported an execution error; inspect data.structuredContent or data.content", "Inspect the provider error details and correct the request; do not blindly replay a mutation.", nil)
 	}
 	return result, nil
 }

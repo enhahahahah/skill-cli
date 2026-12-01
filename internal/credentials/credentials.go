@@ -113,6 +113,10 @@ func New(defs map[string]Definition, store Store) *Resolver {
 	}
 	return &Resolver{defs, store}
 }
+
+// StoreBackend shares the trusted host's configured OS store with the separate
+// OAuth session manager. It never exports credentials through CLI or gateway.
+func (r *Resolver) StoreBackend() Store { return r.store }
 func (r *Resolver) Resolve(ctx context.Context, name string) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err

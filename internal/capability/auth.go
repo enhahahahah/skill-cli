@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/wolvever/skill-cli/internal/credentials"
+	"github.com/wolvever/skill-cli/internal/oauthclient"
 )
 
 // CredentialFault converts a deliberately redacted credential error into the
@@ -25,6 +26,17 @@ func CredentialFault(err error) error {
 func validateAuthBindings(c ProviderConfig, defs map[string]credentials.Definition) error {
 	bad := func(message string) error {
 		return NewFault("CONFIG_ERROR", message, "Correct credential references and destination bindings in the provider config.", nil)
+	}
+	if c.OAuth != nil {
+		if c.Type != "mcp" || (c.Transport != "http" && c.Transport != "sse") {
+			return bad("OAuth requires a remote HTTP/SSE MCP provider")
+		}
+		if c.BearerEnv != "" || c.BearerCredential != "" || len(c.HeadersEnv) > 0 || len(c.HeaderCredentials) > 0 || len(c.Env) > 0 || len(c.EnvCredentials) > 0 {
+			return bad("OAuth cannot be combined with other provider credential bindings")
+		}
+		if err := oauthclient.Validate(c.URL, *c.OAuth); err != nil {
+			return CredentialFault(err)
+		}
 	}
 	if c.BearerEnv != "" && c.BearerCredential != "" {
 		return bad("bearer_env and bearer_credential cannot be combined")
@@ -106,6 +118,21 @@ func validateAuthBindings(c ProviderConfig, defs map[string]credentials.Definiti
 		}
 	}
 	return nil
+}
+
+func OAuthManager(name string, p ProviderConfig, store credentials.Store) (*oauthclient.Manager, error) {
+	if p.OAuth == nil {
+		return nil, NewFault("CONFIG_ERROR", "provider has no OAuth configuration", "Add an oauth object to the remote MCP provider before running auth login.", nil)
+	}
+	if err := validateAuthBindings(p, nil); err != nil {
+		return nil, err
+	}
+	profile := p.OAuthProfile
+	if profile == "" {
+		profile = name
+	}
+	m, err := oauthclient.New(p.URL, profile, *p.OAuth, store)
+	return m, CredentialFault(err)
 }
 func httpToken(name string) bool {
 	if name == "" {
