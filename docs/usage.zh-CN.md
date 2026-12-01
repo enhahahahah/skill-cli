@@ -519,6 +519,82 @@ get 恢复原始 envelope；保存的是工具错误时，get 也返回 ok:false
 
 已知的路径、私有文件暂存能力、损坏元数据及最低配额问题会在业务调用前检查。未知结果大小、磁盘故障或其他写入者造成的竞争仍可能在调用后发生。此时返回 ok:false，保留可用的原始失败状态，并标出 invocation_attempted/outcome；invocation_attempted 只表示曾尝试 call/request 命令，不证明请求一定到达上游。不要为重新取得输出而重复执行修改操作，应先查询实际业务状态。
 
+### 显式读取多页结果
+
+`--paginate` 只用于已配置分页映射的 HTTP/OpenAPI **GET**，默认仍只请求一页；不会从 MCP 工具注解或 API 返回值猜测分页。下面的配置和本机演示可以直接运行。
+
+**Bash：**
+
+```bash
+# 终端一：启动本机演示服务
+go run ./examples/demo-server --listen 127.0.0.1:8080
+# 终端二：分别体验 HTTP cursor、HTTP Link、OpenAPI
+skill-cli --config examples/pagination.json request records GET /paged-records --paginate
+skill-cli --config examples/pagination.json request records GET /linked-records --paginate
+skill-cli --config examples/pagination.json call recordsapi.listRecords --paginate
+skill-cli --config examples/pagination.json plan recordsapi.listRecords --paginate --max-pages 3
+skill-cli --config examples/pagination.json call recordsapi.listRecords --paginate --dry-run
+```
+
+**PowerShell：**
+
+```powershell
+# 终端一：启动本机演示服务
+go run ./examples/demo-server --listen 127.0.0.1:8080
+# 终端二
+skill-cli --config examples/pagination.json request records GET /paged-records --paginate
+skill-cli --config examples/pagination.json request records GET /linked-records --paginate
+skill-cli --config examples/pagination.json call recordsapi.listRecords --paginate
+skill-cli --config examples/pagination.json plan recordsapi.listRecords --paginate --max-pages 3
+skill-cli --config examples/pagination.json call recordsapi.listRecords --paginate --dry-run
+```
+
+完整读取会在 `data` 中返回 `items`、`pages`、`bytes`、`complete:true`。演示服务有 5 条记录，每页 2 条，共读取 3 页。普通单页调用的输出格式保持不变；`plan` 和 `--dry-run` 只验证分页策略与参数，不发送业务请求。`plan` 显示选定的分页预算，契约摘要仍用于检查提供方配置与操作 schema 的变化。
+
+`examples/pagination.json` 使用以下映射格式。HTTP 的键为精确的 `GET /path`（不含查询参数），OpenAPI 的键为操作 ID：
+
+```json
+{
+  "providers": {
+    "records": {
+      "type": "http",
+      "url": "http://127.0.0.1:8080",
+      "pagination": {
+        "GET /paged-records": {
+          "mode": "cursor",
+          "items_pointer": "/items",
+          "cursor_pointer": "/next_cursor",
+          "parameter": "cursor"
+        },
+        "GET /linked-records": {
+          "mode": "link",
+          "items_pointer": "",
+          "parameter": "page"
+        }
+      }
+    }
+  }
+}
+```
+
+指针相对于每页的 HTTP **响应正文**，使用 RFC6901，例如 `/data/items`；空的 `items_pointer` 选择根数组。cursor 模式要求 cursor 指针存在，值为字符串或数字，只有明确的 null 或空字符串表示结束；缺失或其他类型返回错误。Link 模式读取 `rel="next"`，没有 next 关系表示结束，多个 next 关系会报错。
+
+| 预算 | 默认值 | 可设置范围 |
+|---|---|---|
+| `--max-pages` | 10 | 1–100 |
+| `--max-items` | 1,000 | 1–100,000 |
+| `--max-bytes` | 16 MiB | 与原有输入/响应限制相同；分页时也是累计响应正文预算 |
+
+页数和条数预算仅在 `--paginate` 时可设置。所有页面共用一次命令的总超时；每页使用独立的 HTTP/1 连接，避免 Go 传输层在连接失效或 HTTP/2 流重置时自动重放 GET。服务端失败、断连或取消不会重试任何页面。为了检测字节溢出，读取器最多额外探测一个字节，超限页不加入结果。
+
+```bash
+# 此例故意只读一页，返回部分结果并以非零状态退出
+skill-cli --config examples/pagination.json call recordsapi.listRecords --paginate --max-pages 1
+```
+
+当还有下一页却达到预算，或后续页面失败时，返回已收集的 `items`、`complete:false` 和 `reason`，同时 `ok:false`、非零退出。达到条数预算时可能只保留当前页的前几条记录；不能把部分结果当作完整集合。上游 401/403/429 等错误保留其错误码，并在 `page_error` 中保留失败页的 HTTP 状态与响应。返回的分页汇总不承诺提供自动续传位置。
+
+下一页严格保留首次请求的协议、主机、端口和编码后的路径，只能更改映射中指定的一个查询参数，其他查询值和原始编码保留。Link 跳转到其他端点、增加签名/认证参数、改变过滤条件、携带用户信息或片段都会被拒绝；重复 cursor/页面也会停止。OpenAPI 分页参数必须是明确声明的 string/integer/number 查询参数，每个下一页值仍需通过参数 schema。分页不支持 POST、GET 请求体、MCP、远端插件目录调用或猜测 offset 规则；本机 `--gateway` 可使用同一 Runtime 分页能力。
 
 ### 显式后台任务
 
@@ -959,6 +1035,71 @@ skill-cli --config registered-oauth.json auth logout service --revoke
 普通 `auth logout` 只删除本地会话。`--revoke` 先向匹配 issuer 的撤销端点请求撤销 refresh/access token，再删除本地会话；服务端失败时保留本地会话并返回错误，不宣称已撤销。如果第一枚令牌已撤销、第二枚失败，服务端可能已发生部分撤销，可显式重试或在服务账号页面处理；保留本地数据不保证令牌仍有效。撤销成功表示服务接受请求，不等于撤销所有其他客户端/账号授权。
 
 
+### 私有配置和规范下载
+
+原始 config/OpenAPI spec 的下载认证，与提供方调用认证、远端三接口目录的 `--catalog-credential` 分开设置。先在可信终端提供 CONFIG_TOKEN，再把它保存到系统凭据库：
+
+```bash
+skill-cli auth set plugin-config --from-env CONFIG_TOKEN
+skill-cli config source-auth set https://plugins.example.com --keyring plugin-config
+skill-cli config use https://plugins.example.com/config.json
+skill-cli list
+skill-cli config source-auth list
+```
+
+这些命令同时适用于 Bash 和 PowerShell；环境变量应由可信环境预先提供，不要把令牌直接写进命令。默认使用 `Authorization: Bearer <凭据>`。也可以只引用环境变量，或使用原样值的自定义请求头：
+
+```bash
+skill-cli config source-auth set https://specs.example.com --env SPEC_API_KEY --header X-Api-Key
+skill-cli import api -type=openapi --spec https://specs.example.com/openapi.json --url https://api.example.com --out plugins.json
+skill-cli config source-auth delete https://specs.example.com
+```
+
+绑定保存在当前选定的 profile；显式 --profile 优先于 active profile。不同 profile 的来源绑定互不覆盖，但显式引用同一个 OS keyring 名称仍会共享该凭据。settings.json 只保存 origin、Header 名称和 keyring/env 引用，不保存解析后的密钥。set 会替换该 origin 的绑定；删除绑定不删除凭据库条目。匹配包含协议、主机和端口，默认 443 规范化；不是域名后缀匹配，不接受 URL 中的用户信息、查询或片段。生产来源要求 HTTPS；HTTP 回环 IP 仅用于本地测试。常驻 serve 在启动时固定来源绑定表：修改 origin、Header 或 keyring/env 引用后需重启 serve；gateway reload 不会重新读取这张表。已绑定的同一 env/keyring 凭据值仍在每次 GET 时重新读取。普通新 CLI 命令会读取最新绑定。不跟随重定向，不继承 provider 的 headers。绑定了私有来源的配置/spec 不进入匿名工具目录缓存；已解析的 spec 仍需 refresh 或重载才重新获取。配置/spec 下载沿用系统 TLS 信任与普通代理设置；下文 oauth.network 作用于该 OAuth MCP 提供方的认证与 HTTP/SSE 资源连接，不影响配置/spec 下载。若配置源本身使用私有 CA，需先按组织要求将它加入操作系统信任。
+
+来自远端配置 A 的相对或同源 spec 可使用 A 的绑定。若 A 指向另一源 B，CLI 可以在既有目录网络限制下匿名获取 B，但不会读取或发送 B 的本地凭据，即便本机另有 B 的绑定。可信本地配置或用户显式 import 的 B URL 才可使用该绑定。config sync 保留 catalog_source，因此落盘不会把远端配置变成本地信任配置。私有来源的下载/解析错误不输出响应详情；源文件本身及成功返回的业务元数据仍由服务方负责内容安全。
+
+### 私网 OAuth、企业代理和本地 CA
+
+OAuth 默认继续直连并检查 DNS/IP，不自动继承 `proxy set` 或 HTTP_PROXY。仅可信本地 provider 配置可增加 `oauth.network`；远端配置和带 catalog_source 的快照不能声明网络例外或要求读取 CA 文件。以下是需要按企业部署替换的配置模板：
+
+```json
+{
+  "providers": {
+    "work": {
+      "type": "mcp",
+      "transport": "http",
+      "url": "https://mcp.corp.example/mcp",
+      "oauth": {
+        "client_id": "registered-native-client",
+        "redirect_url": "http://127.0.0.1:7333/oauth/callback",
+        "issuer": "https://login.corp.example",
+        "network": {
+          "allowed_origins": ["https://mcp.corp.example", "https://login.corp.example"],
+          "allowed_cidrs": ["10.20.0.0/16"],
+          "ca_file": "./company-ca.pem",
+          "proxy": "http://proxy.corp.example:3128"
+        }
+      }
+    }
+  }
+}
+```
+
+```bash
+skill-cli --config enterprise.json auth discover work
+skill-cli --config enterprise.json auth login work --browser
+skill-cli --config enterprise.json auth status work --oauth
+```
+
+allowed_origins 是 HTTPS origin 的精确白名单，包含端口；必须包含 MCP 资源、issuer 及实际使用的授权/令牌/注册/设备/撤销/验证页面来源。私网和回环 IP 还需要显式 CIDR 许可，CIDR 同时约束直接连接与代理地址。云元数据、链路本地、未指定、多播等地址不能通过 CIDR 放行。ca_file 相对本地配置文件解析，只读取最多 1 MiB 的普通 PEM 文件，加入系统信任根；不会关闭 TLS 证书或主机名验证。
+
+默认代理模式先在客户端解析并核验目标 IP，再向 HTTP(S) 代理 CONNECT 到这个已核验 IP。内层 TLS SNI 和 HTTP Host 保持原主机名；HTTPS 代理的外层证书也会验证。同一策略应用于登录/刷新/撤销及实际 MCP list/call；资源始终绑定原 MCP origin，不把 Bearer 令牌发往策略中的其他 issuer origin。资源流不使用认证元数据的 1 MiB/20 秒限制，由 MCP/请求自己的大小和期限限制。代理 URL 不接受用户名/密码；代理认证、mTLS 和供应商私有授权扩展未实现。
+
+只有企业 DNS 必须由代理解析时，才显式设置 `"proxy_dns": true`。此时仍要求精确 origin 白名单，拒绝元数据/链路本地 IP 字面量及已知元数据主机，但**CLI 无法核验代理背后实际解析的地址**。代理管理员必须通过 ACL 拒绝元数据等地址；不能把此模式描述为客户端 DNS/IP 绑定。浏览器使用自己的网络/CA 设置，CLI 不会替浏览器配置代理。
+
+网络策略参与 OAuth 会话身份，改变策略后按新配置重新登录。PKCE、issuer/resource 绑定、设备码期限、刷新和撤销检查保持不变；普通调用不发起登录、不自动重放。该能力支持标准 OAuth 的网络部署需求，不代表完整企业授权协议支持。
+
 ## 7. 参数验证与契约检查
 
 ```bash
@@ -1262,7 +1403,8 @@ stdio 子进程 stderr 对 CLI 显式注入环境的值做跨写入边界脱敏�
 
 支持 MCP stdio/HTTP/旧版 SSE 的工具调用、OpenAPI 3.0.x/3.1.x 与 Swagger 2.0 JSON/YAML、内部引用、JSON body，以及直接 HTTP。OpenAPI 支持 query form 数组/平面对象、query deepObject 平面对象、query spaceDelimited/pipeDelimited 标量数组、path/header simple 数组/平面对象和有大小限制的 multipart 内联文本字段。Swagger formData、tsv/未知 collectionFormat、OpenAPI 3.2+、外部引用、cookie 参数、二进制文件上传和复杂 URL 序列化暂不支持，详细限制见 OpenAPI 与 HTTP 章节。
 
-GraphQL、gRPC、通用 JSON-RPC、SDK 生成及 MCP 资源/提示词/原生 Tasks/订阅命令未暴露。OAuth 支持显式设备授权、预注册客户端密钥和令牌撤销；企业扩展、代理/私网授权服务器仍不支持。搜索、schema 校验和契约摘要都不能证明业务意图或权限。
+GraphQL、gRPC、通用 JSON-RPC、SDK 生成及 MCP 资源/提示词/原生 Tasks/订阅命令未暴露。OAuth 支持显式设备授权、预注册客户端密钥和令牌撤销；代理/私网服务器可通过可信本地 network 策略显式配置；代理认证、mTLS 与供应商私有授权扩展未实现。搜索、schema 校验和契约摘要都不能证明业务意图或权限。
+
 
 更多：[HTML 手册](expert-guide.html)、[技术设计与交互图 HTML](architecture.html)、[技术设计 Markdown](technical-design.zh-CN.md)、[OAuth](oauth.md)、[凭据](credentials.md)、[公共服务](public-mcp-walkthrough.md)、[历史实验](../benchmarks/DISCOVERY-RESULTS.md)。
 

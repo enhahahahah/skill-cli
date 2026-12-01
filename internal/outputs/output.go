@@ -4,10 +4,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"github.com/wolvever/skill-cli/internal/jsonpointer"
 	"io"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 )
 
@@ -90,21 +90,8 @@ func ValidatePaths(paths []string) error {
 			return ErrSelection
 		}
 		seen[path] = true
-		if path == "" {
-			continue
-		}
-		if path[0] != '/' || strings.Count(path, "/") > 32 {
+		if jsonpointer.Validate(path) != nil {
 			return ErrSelection
-		}
-		for _, part := range strings.Split(path[1:], "/") {
-			for i := 0; i < len(part); i++ {
-				if part[i] == '~' {
-					if i+1 == len(part) || (part[i+1] != '0' && part[i+1] != '1') {
-						return ErrSelection
-					}
-					i++
-				}
-			}
 		}
 	}
 	return nil
@@ -138,30 +125,9 @@ func Select(raw []byte, paths []string, limit int64) ([]byte, error) {
 	}
 	selected := map[string]any{}
 	for _, path := range paths {
-		value := data
-		if path != "" {
-			for _, part := range strings.Split(path[1:], "/") {
-				part = strings.ReplaceAll(strings.ReplaceAll(part, "~1", "/"), "~0", "~")
-				switch node := value.(type) {
-				case map[string]any:
-					var found bool
-					value, found = node[part]
-					if !found {
-						return nil, ErrSelection
-					}
-				case []any:
-					if part == "" || (len(part) > 1 && part[0] == '0') {
-						return nil, ErrSelection
-					}
-					i, e := strconv.Atoi(part)
-					if e != nil || i < 0 || i >= len(node) || strconv.Itoa(i) != part {
-						return nil, ErrSelection
-					}
-					value = node[i]
-				default:
-					return nil, ErrSelection
-				}
-			}
+		value, found := jsonpointer.Lookup(data, path)
+		if !found {
+			return nil, ErrSelection
 		}
 		selected[path] = value
 	}

@@ -90,6 +90,53 @@ func main() {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(searchIssues(r.URL.Query().Get("query"), limit))
 	})
+	// Deterministic read-only pagination fixtures used by the manual.
+	paged := func(link bool) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			start := 0
+			if link {
+				if text := r.URL.Query().Get("page"); text != "" {
+					page, e := strconv.Atoi(text)
+					if e != nil || page < 1 || page > 3 {
+						http.Error(w, "invalid page", 400)
+						return
+					}
+					start = (page - 1) * 2
+				}
+			} else if text := r.URL.Query().Get("cursor"); text != "" {
+				position, e := strconv.Atoi(text)
+				if e != nil || position < 0 || position > 4 || position%2 != 0 {
+					http.Error(w, "invalid cursor", 400)
+					return
+				}
+				start = position
+			}
+			names := []string{"alpha", "beta", "gamma", "delta", "epsilon"}
+			end := start + 2
+			if end > len(names) {
+				end = len(names)
+			}
+			items := []map[string]any{}
+			for i := start; i < end; i++ {
+				items = append(items, map[string]any{"id": i + 1, "name": names[i]})
+			}
+			if link {
+				if end < len(names) {
+					w.Header().Set("Link", fmt.Sprintf("</linked-records?page=%d>; rel=\"next\"", end/2+1))
+				}
+				_ = json.NewEncoder(w).Encode(items)
+				return
+			}
+			var next any
+			if end < len(names) {
+				next = strconv.Itoa(end)
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"items": items, "next_cursor": next})
+		}
+	}
+	mux.HandleFunc("GET /paged-records", paged(false))
+	mux.HandleFunc("GET /linked-records", paged(true))
 	mux.HandleFunc("POST /echo", func(w http.ResponseWriter, r *http.Request) {
 		var body any
 		decoder := json.NewDecoder(r.Body)

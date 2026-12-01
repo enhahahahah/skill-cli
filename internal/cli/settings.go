@@ -18,12 +18,13 @@ import (
 )
 
 type settings struct {
-	CatalogTokenEnv   string `json:"catalog_token_env,omitempty"`
-	ConfigSource      string `json:"config_source,omitempty"`
-	CatalogSource     string `json:"catalog_source,omitempty"`
-	CatalogCredential string `json:"catalog_credential,omitempty"`
-	Proxy             string `json:"proxy,omitempty"`
-	NoProxy           string `json:"no_proxy,omitempty"`
+	CatalogTokenEnv   string                            `json:"catalog_token_env,omitempty"`
+	ConfigSource      string                            `json:"config_source,omitempty"`
+	CatalogSource     string                            `json:"catalog_source,omitempty"`
+	CatalogCredential string                            `json:"catalog_credential,omitempty"`
+	Proxy             string                            `json:"proxy,omitempty"`
+	NoProxy           string                            `json:"no_proxy,omitempty"`
+	SourceAuth        map[string]hostutil.SourceBinding `json:"source_auth,omitempty"`
 }
 
 func settingsPath() (string, error) {

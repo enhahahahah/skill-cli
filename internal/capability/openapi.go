@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/getkin/kin-openapi/openapi3"
+	"github.com/wolvever/skill-cli/internal/hostutil"
 	"io"
 	"mime/multipart"
 	"net"
@@ -30,28 +31,23 @@ type openAPIProvider struct {
 	jsonSchema2020 bool
 }
 
-func newOpenAPI(ctx context.Context, c ProviderConfig, limit int64) (Provider, error) {
+func newOpenAPI(ctx context.Context, c ProviderConfig, limit int64) (provider Provider, resultErr error) {
 	var data []byte
 	var err error
+	ctx = hostutil.WithSourceAccess(ctx, c.sourceAccess)
+	privateSpec := hostutil.HasSourceBinding(ctx, c.Spec)
+	if c.CatalogSource != "" {
+		sourceOrigin, _ := hostutil.SourceOrigin(c.CatalogSource)
+		specOrigin, _ := hostutil.SourceOrigin(c.Spec)
+		privateSpec = privateSpec && sourceOrigin == specOrigin
+	}
+	defer func() {
+		if resultErr != nil && privateSpec {
+			resultErr = NewFault("CONFIG_ERROR", "private API specification download or validation failed", "Check the source binding and specification; private response details are omitted.", nil)
+		}
+	}()
 	if isHTTP(c.Spec) {
-		if err = validateURL(c.Spec); err != nil {
-			return nil, err
-		}
-		req, e := http.NewRequestWithContext(ctx, "GET", c.Spec, nil)
-		if e != nil {
-			return nil, e
-		}
-		// Spec acquisition is unauthenticated: never forward provider credentials to a spec host.
-		h, _ := httpClient(ProviderConfig{CatalogSource: c.CatalogSource}, limit)
-		resp, e := h.Do(req)
-		if e != nil {
-			return nil, e
-		}
-		defer resp.Body.Close()
-		if resp.StatusCode != 200 {
-			return nil, fmt.Errorf("spec fetch returned HTTP %d", resp.StatusCode)
-		}
-		data, err = readBounded(resp.Body, limit)
+		data, err = hostutil.FetchSource(ctx, c.Spec, limit, c.CatalogSource)
 	} else {
 		f, e := os.Open(c.Spec)
 		if e != nil {
@@ -66,6 +62,9 @@ func newOpenAPI(ctx context.Context, c ProviderConfig, limit int64) (Provider, e
 	// External refs are disabled to avoid hidden filesystem/network reads. Internal $refs work.
 	doc, err := loadOpenAPIDocument(ctx, data)
 	if err != nil {
+		if privateSpec {
+			return nil, errors.New("private API specification validation failed; response details omitted")
+		}
 		return nil, err
 	}
 	if !strings.HasPrefix(doc.OpenAPI, "3.0.") && !strings.HasPrefix(doc.OpenAPI, "3.1.") {
@@ -253,7 +252,17 @@ func (p *openAPIProvider) Validate(ctx context.Context, id string, args map[stri
 	_, err := p.invoke(ctx, id, args, true)
 	return err
 }
-func (p *openAPIProvider) invoke(ctx context.Context, id string, args map[string]any, dryRun bool) (result any, err error) {
+func (p *openAPIProvider) invoke(ctx context.Context, id string, args map[string]any, dryRun bool) (any, error) {
+	req, err := p.prepareRequest(ctx, id, args)
+	if err != nil {
+		return nil, err
+	}
+	if dryRun {
+		return nil, nil
+	}
+	return executeHTTPRequest(req, p.cfg, p.limit)
+}
+func (p *openAPIProvider) prepareRequest(ctx context.Context, id string, args map[string]any) (result *http.Request, err error) {
 	defer func() {
 		if err != nil {
 			var fault *Fault
@@ -358,11 +367,7 @@ func (p *openAPIProvider) invoke(ctx context.Context, id string, args map[string
 		path += "?" + strings.Join(query, "&")
 	}
 	if contentType == "application/json" {
-		if dryRun {
-			_, err := buildHTTPRequest(ctx, p.cfg, o.method, path, body, headers, nil, p.limit)
-			return nil, err
-		}
-		return requestWithOptions(ctx, p.cfg, o.method, path, body, headers, nil, p.limit)
+		return buildHTTPRequest(ctx, p.cfg, o.method, path, body, headers, nil, p.limit)
 	}
 	req, err := buildHTTPRequest(ctx, p.cfg, o.method, path, nil, headers, nil, p.limit)
 	if err != nil {
@@ -371,10 +376,7 @@ func (p *openAPIProvider) invoke(ctx context.Context, id string, args map[string
 	req.Body = io.NopCloser(bytes.NewReader(body))
 	req.ContentLength = int64(len(body))
 	req.Header.Set("Content-Type", contentType)
-	if dryRun {
-		return nil, nil
-	}
-	return executeHTTPRequest(req, p.cfg, p.limit)
+	return req, nil
 }
 
 // OpenAPI 3.1 uses JSON Schema 2020-12; the legacy VisitJSON mode intentionally

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/wolvever/skill-cli/internal/hostutil"
 	"net/url"
 	"sort"
 	"strings"
@@ -25,6 +26,10 @@ type catalogResult struct {
 // inherited environment can change principal without changing config aliases.
 // Those catalogs deliberately stay live instead of crossing identity contexts.
 func cacheEligible(c ProviderConfig) bool {
+	sourceCtx := hostutil.WithSourceAccess(context.Background(), c.sourceAccess)
+	if hostutil.HasSourceBinding(sourceCtx, c.Spec) || hostutil.HasSourceBinding(sourceCtx, c.CatalogSource) {
+		return false
+	}
 	if c.OAuth != nil || c.BearerCredential != "" || len(c.Headers) > 0 || len(c.HeaderCredentials) > 0 || len(c.Env) > 0 || len(c.EnvCredentials) > 0 || c.Transport == "stdio" {
 		return false
 	}

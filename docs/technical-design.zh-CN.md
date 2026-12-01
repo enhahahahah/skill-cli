@@ -524,7 +524,7 @@ Windows 保留旧路径备份，使用改名与恢复步骤；Unix 备份旧内�
 
 预注册客户端配置由本地 oauth.client_id、client_secret_credential 和 token_endpoint_auth_method 组成，支持 basic/post。引用仅允许可信本地配置，远端配置或 catalog_source 不能要求读取本地 keyring。密钥经现有 OS Store 读取；授权码交换、刷新和撤销才使用，普通元数据发现不发送。预注册密钥不复制到分块 OAuth 会话，刷新/撤销重新读取以支持轮换。DCR 仍保留原有公开客户端与服务端下发密钥行为。
 
-显式 auth login --device 使用 RFC8628：读取受保护资源与 issuer 元数据，取得公布的设备端点，向用户展示验证网址/用户码，按 interval 轮询；authorization_pending 继续等待，slow_down 加 5 秒，拒绝、到期、取消或未知错误结束。使用现有 golang.org/x/oauth2 DeviceAccessToken；请求保持有界、直连 DNS 检查、不跟随重定向。设备响应限制有效期 1–86,400 秒、间隔 0–3,600 秒、设备码 8 KiB、用户码 256 字节且拒绝控制字符。默认间隔 5 秒，登录总期限仍由 --login-timeout 限定。仅成功令牌入 OS 存储，设备码与用户码不持久化。要求预注册客户端，不为设备模式执行 DCR。
+显式 auth login --device 使用 RFC8628：读取受保护资源与 issuer 元数据，取得公布的设备端点，向用户展示验证网址/用户码，按 interval 轮询；authorization_pending 继续等待，slow_down 加 5 秒，拒绝、到期、取消或未知错误结束。使用现有 golang.org/x/oauth2 DeviceAccessToken；请求保持有界，默认直连 DNS 检查，可使用可信本地显式网络策略，不跟随重定向。设备响应限制有效期 1–86,400 秒、间隔 0–3,600 秒、设备码 8 KiB、用户码 256 字节且拒绝控制字符。默认间隔 5 秒，登录总期限仍由 --login-timeout 限定。仅成功令牌入 OS 存储，设备码与用户码不持久化。要求预注册客户端，不为设备模式执行 DCR。
 
 固定版本 MCP SDK 不暴露 device_authorization_endpoint 且要求 PKCE。客户端从同一有界响应捕获该扩展；仅当 issuer 严格一致且公布设备端点时，允许解码设备专用元数据，随后验证所有实际使用端点。浏览器 Login 仍单独要求 authorization_endpoint 与 S256，不能借设备元数据绕过 PKCE。所有连接沿用地址验证。设备模式不监听回调，但预注册配置仍要求 redirect_url。
 
@@ -539,6 +539,20 @@ OpenAPI 3.0/3.1 JSON/YAML 继续由 kin-openapi 解析。Swagger 2.0 先通过 o
 
 query spaceDelimited/pipeDelimited 仅接受标量数组、explode=false。每个元素先独立 QueryEscape，再加入结构分隔符 %20 或 |；例如 pipe 元素 a|b 编码 a%7Cb，分隔符本身为 |，避免整串最后编码造成边界混淆。保持元素顺序和空数组 values=；嵌套值、对象/标量误用和跨参数 query 键冲突均在发送前失败。URL/header 其余序列化与认证头保护不变；dry-run 复用同一路径，零业务调用。该兼容范围不等于完整 Swagger/OpenAPI 符合性。
 
+
+## 私有来源认证与 OAuth 网络边界
+
+![私有来源和 OAuth 网络模块](assets/skill-cli-source-network.svg)
+
+SourceAccess 是单次 CLI/宿主上下文中的不可变 origin→Header/keyring/env 引用表；设置存在本地 settings.json，运行时 Store 指针和解析值不序列化。hostutil.Fetch/FetchSource 使用每请求凭据，不继承 Provider headers，不跟随重定向。加载器把访问上下文作为不导出的字段附在 Provider 配置中，供延迟 spec 下载使用；本机网关重载使用启动时捕获的同一上下文，不从远端请求选择本地身份。 修改来源的 origin、Header 或 keyring/env 引用需要重启 serve，gateway reload 不重新读取绑定表；同一已绑定来源的凭据值仍在每次 GET 时重新解析，新 CLI 进程则读取最新绑定。远端 A 配置只能把认证传递到 A 同源 spec，跨源 B 即使有本地绑定也匿名读取；catalog_source 保留这个边界。三接口目录本身继续使用独立 catalog 认证。私有解析错误采用无响应正文的错误信息。带私有来源绑定的配置/spec 不进入匿名目录缓存；已经解析的提供方规范仍通过显式 refresh 或重载更新。
+
+OAuth NetworkPolicy 存在可信本地 provider 的 oauth.network；remote/catalog_source 在任何 CA 读取前拒绝。策略被复制后参与会话键，包括 exact allowed_origins、allowed_cidrs、ca_file、proxy/proxy_dns；不支持关闭 TLS。所有实际 OAuth 请求及公布的端点都验证 origin，直接解析得到的每个 IP 都必须满足地址策略，随后只连接已检查地址。CIDR 仅为私网/回环提供例外，不放行元数据、链路本地、保留/转换地址。CA 只读有界普通本地 PEM 并扩展系统根。
+
+HTTP Transport 的 Proxy 保持 nil。自定义 DialContext 先连接并验证代理地址；HTTPS 代理先做外层 TLS，再发送有界 CONNECT 到已验证目标 IP:port。返回隧道给 Go Transport，由其对原 URL 主机做内层 TLS，保留原 SNI/Host。CONNECT 总期限服从原请求且最多十秒，响应头最多 32 KiB；不转发 provider/source 凭据给代理。proxy_dns=true 才 CONNECT 原目标主机名；此模式的隐藏 DNS/IP/元数据阻断明确由代理 ACL 承担，CLI 不宣称端到端 IP 绑定。已知元数据主机和危险 IP 字面量仍在客户端拒绝。浏览器的后续网络解析不在 CLI 控制内。
+
+oauthclient.NewResourceTransport 为实际 MCP HTTP/SSE 复用同一地址/CA/CONNECT 策略，再由 authTransport 包裹；额外固定最初 MCP origin，不能因为策略允许 issuer 就向它发送资源 Bearer。资源流不套用认证元数据的 1 MiB/20 秒上限，沿用 MCP 协议限额与调用期限。SDK 会话关闭后释放其 HTTP 空闲连接。
+
+现有 OAuth 发现、issuer/resource/PKCE、DCR、设备码轮询、刷新、撤销与无重放语义复用同一客户端，不新增供应商私有授权协议。配置和用例见使用手册的“私有配置和规范下载”“私网 OAuth、企业代理和本地 CA”。
 
 ## Agent 入口与渐进式 CLI 接口
 
@@ -562,6 +576,7 @@ reload → 新 generation              旧 generation → 租约归零后关闭
 默认 workers2/queue16/records128、排队 JSON8MiB、结果 JSON32MiB；参数有数量/时间/字节上限。TTL 从真实终态开始，按本机时钟惰性回收；deadline 从接收开始，包含排队。序列化预算不是 RSS 上限，保留的 Runtime 代次可能另占资源。元数据只含固定形状 ID、状态、时间、代次、经过校验的 request_id、结果可用性与错误码，不含目标、参数、URL 或凭据。后台只复制合法 request_id，不继承客户端取消或其他任意 context 值。
 
 task ID 含每次启动的随机32hex和任务随机32hex。崩溃、重启、过期或其他实例 ID 均 TASK_UNKNOWN，不持久化恢复，不自动重发。网关仍为单配置、单可信身份，共享令牌不隔离 agent 或租户。配置代次不冻结动态凭据、schema 和上游数据，expect-contract 仍可在 worker 调用前约束契约。tasks 不扩展远端目录协议，结果可由客户端已有 select/output-file/store-result 处理。
+
 
 ## 结果处理与本地结果存储
 
@@ -612,4 +627,9 @@ invoke JSON 请求体仍是 `operation`、`revision`、`arguments`。成功响�
 临时令牌在每次创建客户端时解析，客户端存活期间不更换认证上下文；目录缓存按网关 URL 与令牌摘要隔离，避免带着旧身份缓存切换主体。CLI 不自动请求或刷新独立网关的令牌。供应商 MCP OAuth 的刷新仍由原有 OAuth 模块负责。
 
 权限和版本检查先于业务调用。409 REVISION_CHANGED 按契约表示未执行，CLI 重新读取定义供检查但不自动重放。超时、断网、5xx 与缺少去重确认都不能推断业务未执行。白名单元数据及结构化结果会脱敏本次网关令牌与审批证明；上游原始错误正文和任意提示不直接回显。持久审计与多租户强隔离属于独立网关的职责。
+
+
+## 显式分页与网络策略的组合
+
+HTTP/OpenAPI 的 GET 只有显式指定 `--paginate` 且存在分页映射时才逐页执行。分页通过独立 HTTP/1 连接读取每页，关闭连接复用，防止 Go HTTP 客户端在复用连接丢失响应时透明重放 GET。普通请求和 MCP 元数据/会话仍可以复用连接，不受分页设置影响。OAuth MCP 的 HTTP/SSE 资源连接继续走校验 origin、CA、代理与地址策略的 ResourceTransport；OAuth 资源与分页的组合明确拒绝，不以普通 HTTP 传输覆盖认证网络策略。分页结果再经过统一 JSON Pointer 筛选、有界输出和 profile 分区结果存储。
 

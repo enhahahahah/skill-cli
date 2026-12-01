@@ -26,11 +26,13 @@ import (
 var Version = "0.1.0-dev"
 
 type options struct {
-	catalogTokenEnv                                   string
-	invocationID, approvalCredential                  string
-	taskRecoveryID                                    string
-	tasksEnabled                                      bool
-	taskOptions                                       taskqueue.Options
+	catalogTokenEnv                  string
+	invocationID, approvalCredential string
+	taskRecoveryID                   string
+	tasksEnabled                     bool
+	taskOptions                      taskqueue.Options
+	sourceAccess                     *hostutil.SourceAccess
+
 	profile, profileID                                string
 	outputFile                                        string
 	selectPaths                                       []string
@@ -125,6 +127,17 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 		if err != nil && (c.Flags().Changed("profile") || (c.Name() != "version" && c.Name() != "upgrade")) {
 			return capability.NewFault("CONFIG_ERROR", "cannot read client settings", "Check the settings.json in SKILL_CLI_HOME or the OS user config directory.", nil)
 		}
+		sourceBindings := s.SourceAuth
+		// These local-only commands must remain usable to inspect/repair settings.
+		if c.Name() == "version" || c.Name() == "upgrade" || (c.Parent() != nil && c.Parent().Name() == "source-auth") {
+			sourceBindings = nil
+		}
+		access, sourceErr := hostutil.NewSourceAccess(sourceBindings, o.credentialStore)
+		if sourceErr != nil {
+			return capability.InvalidArgument(sourceErr.Error())
+		}
+		o.sourceAccess = access
+		c.SetContext(hostutil.WithSourceAccess(c.Context(), access))
 		if !c.Flags().Changed("config") && s.ConfigSource != "" {
 			o.config = s.ConfigSource
 		}
@@ -215,6 +228,8 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 	call := &cobra.Command{Use: "call <provider.operation> [key=value ...]", Short: "Invoke once with simple key=value or JSON arguments", Example: "  skill-cli call demo.add a=2 b=3\n  skill-cli call docs.search query=login limit=2\n  skill-cli call demo.number_string --string value=1234\n  skill-cli call docs.search --args @args.json", Args: cobra.MinimumNArgs(1)}
 	call.Flags().StringVar(&o.invocationID, "invocation-id", "", "Remote catalog invocation ID (inv_ plus32 hex); reuse only for an identical explicit retry")
 	call.Flags().StringVar(&o.approvalCredential, "approval-credential", "", "OS keyring alias for an externally issued gateway approval token")
+	callPagination := addPaginationFlags(call)
+
 	var argText string
 	var callStrings []string
 	var dryRun bool
@@ -233,8 +248,9 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 		if dryRun {
 			action = "validate"
 		}
-		return execute(c, o, capability.Request{Action: action, Target: a[0], Args: args, ExpectedContract: expectedContract})
+		return executePagination(c, o, callPagination, capability.Request{Action: action, Target: a[0], Args: args, ExpectedContract: expectedContract})
 	}
+	var planPagination *paginationFlags
 	var planArgs string
 	var planStrings []string
 	plan := &cobra.Command{Use: "plan <provider.operation> [key=value ...]", Short: "Validate arguments and inspect a fresh contract without invoking", Args: cobra.MinimumNArgs(1), RunE: func(c *cobra.Command, a []string) error {
@@ -242,11 +258,13 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 		if err != nil {
 			return err
 		}
-		return execute(c, o, capability.Request{Action: "plan", Target: a[0], Args: args})
+		return executePagination(c, o, planPagination, capability.Request{Action: "plan", Target: a[0], Args: args})
 	}}
+	planPagination = addPaginationFlags(plan)
 	plan.Flags().StringVar(&planArgs, "args", "{}", "JSON object, @file, or - for stdin")
 	plan.Flags().StringArrayVar(&planStrings, "string", nil, "String key=value without JSON type inference; repeat for multiple fields")
 	request := &cobra.Command{Use: "request <provider> <method> </path>", Short: "Make an HTTP request against a configured base URL", Args: cobra.ExactArgs(3)}
+	requestPagination := addPaginationFlags(request)
 	var bodyText string
 	request.Flags().StringVar(&bodyText, "args", "", "Optional JSON object body, @file, or - for stdin")
 	var rawBody string
@@ -291,7 +309,7 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 			}
 			header[key] = value
 		}
-		return execute(c, o, capability.Request{Action: "request", Target: a[0], Method: a[1], Path: a[2], Args: body, Body: raw, HTTPQuery: query, Headers: header})
+		return executePagination(c, o, requestPagination, capability.Request{Action: "request", Target: a[0], Method: a[1], Path: a[2], Args: body, Body: raw, HTTPQuery: query, Headers: header})
 	}
 	serve := &cobra.Command{Use: "serve", Short: "Run a loopback gateway retaining MCP sessions (single principal)", Args: cobra.NoArgs}
 	var listen string

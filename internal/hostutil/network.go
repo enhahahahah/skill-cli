@@ -87,12 +87,33 @@ func RemoteURL(raw string) error {
 	return errors.New("source requires HTTPS; loopback IP HTTP is allowed for tests")
 }
 func Fetch(ctx context.Context, raw string, limit int64) ([]byte, error) {
+	return FetchSource(ctx, raw, limit, "")
+}
+
+// Catalog-directed spec fetches may reuse only the original source origin's
+// binding. A fetched document cannot select another host's local credentials.
+func FetchSource(ctx context.Context, raw string, limit int64, source string) ([]byte, error) {
 	if e := RemoteURL(raw); e != nil {
 		return nil, e
 	}
-	client := &http.Client{Transport: Transport(), Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("source redirect refused") }}
+	var transport http.RoundTripper = Transport()
+	if source != "" {
+		if e := CatalogDestination(raw, source); e != nil {
+			return nil, e
+		}
+		transport = CatalogTransport(source)
+		origin, _ := SourceOrigin(raw)
+		original, _ := SourceOrigin(source)
+		if origin != original {
+			ctx = context.WithValue(ctx, sourceAccessKey{}, (*SourceAccess)(nil))
+		}
+	}
+	client := &http.Client{Transport: transport, Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("source redirect refused") }}
 	defer client.CloseIdleConnections()
 	req, _ := http.NewRequestWithContext(ctx, "GET", raw, nil)
+	if e := sourceAuthentication(ctx, raw, req); e != nil {
+		return nil, e
+	}
 	resp, e := client.Do(req)
 	if e != nil {
 		return nil, errors.New("source download failed; check URL, proxy and network")

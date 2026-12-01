@@ -15,13 +15,14 @@ import (
 )
 
 type Config struct {
-	ClientSecretCredential  string   `json:"client_secret_credential,omitempty"`
-	TokenEndpointAuthMethod string   `json:"token_endpoint_auth_method,omitempty"`
-	ClientID                string   `json:"client_id,omitempty"`
-	ClientIDMetadataURL     string   `json:"client_id_metadata_url,omitempty"`
-	RedirectURL             string   `json:"redirect_url,omitempty"`
-	Issuer                  string   `json:"issuer,omitempty"`
-	Scopes                  []string `json:"scopes,omitempty"`
+	Network                 *NetworkPolicy `json:"network,omitempty"`
+	ClientSecretCredential  string         `json:"client_secret_credential,omitempty"`
+	TokenEndpointAuthMethod string         `json:"token_endpoint_auth_method,omitempty"`
+	ClientID                string         `json:"client_id,omitempty"`
+	ClientIDMetadataURL     string         `json:"client_id_metadata_url,omitempty"`
+	RedirectURL             string         `json:"redirect_url,omitempty"`
+	Issuer                  string         `json:"issuer,omitempty"`
+	Scopes                  []string       `json:"scopes,omitempty"`
 }
 
 func fault(code, message, hint string) error {
@@ -51,6 +52,9 @@ func localResource(resource string) bool {
 	return u != nil && u.Scheme == "http" && net.ParseIP(u.Hostname()).IsLoopback()
 }
 func Validate(resource string, c Config) error {
+	if err := c.Network.validate(resource); err != nil {
+		return err
+	}
 	bad := func() error {
 		return fault("CONFIG_ERROR", "invalid OAuth provider configuration", "Use remote HTTP/SSE MCP, HTTPS (loopback IP HTTP for tests), a loopback callback, and a public client or an explicit OS credential reference with basic/post authentication.")
 	}

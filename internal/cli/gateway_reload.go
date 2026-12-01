@@ -188,7 +188,7 @@ func reloadableGatewayHandler(h *gatewayRuntime, o *options, token, adminToken, 
 		// request nor changed client settings can select a new source.
 		h.reload.Lock()
 		defer h.reload.Unlock()
-		cfg, err := capability.LoadConfigContext(ctx, source)
+		cfg, err := capability.LoadConfigContext(hostutil.WithSourceAccess(ctx, o.sourceAccess), source)
 		if err != nil {
 			send(422, nil, capability.NewFault("CONFIG_ERROR", "configuration reload failed; previous runtime retained", "Check the gateway host configuration. No candidate was activated.", nil))
 			return

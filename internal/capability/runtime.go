@@ -242,6 +242,8 @@ func splitID(id string) (string, string, error) {
 
 type Request struct {
 	Action           string              `json:"action"`
+	Paginate         bool                `json:"paginate,omitempty"`
+	Pagination       PaginationLimits    `json:"pagination,omitempty"`
 	Target           string              `json:"target,omitempty"`
 	Query            string              `json:"query,omitempty"`
 	Args             map[string]any      `json:"args,omitempty"`
@@ -271,6 +273,18 @@ func (r *Runtime) Execute(ctx context.Context, req Request) (data any, err error
 	ctx = child
 	if r.lifetime.Err() != nil {
 		return nil, runtimeClosed()
+	}
+	if req.Paginate {
+		if req.Action != "call" && req.Action != "request" && req.Action != "validate" && req.Action != "plan" {
+			return nil, InvalidArgument("pagination only applies to GET call/request/plan/validate")
+		}
+		var err error
+		req.Pagination, err = paginationLimits(req.Pagination)
+		if err != nil {
+			return nil, err
+		}
+	} else if req.Pagination.MaxPages != 0 || req.Pagination.MaxItems != 0 {
+		return nil, InvalidArgument("pagination budgets require paginate")
 	}
 	if req.Limit < 0 {
 		return nil, InvalidArgument("limit must be nonnegative")
@@ -401,10 +415,16 @@ func (r *Runtime) Execute(ctx context.Context, req Request) (data any, err error
 		if !permitted(cfg, op) {
 			return nil, NewFault("PERMISSION_DENIED", "operation denied by provider allowlist", "Use an allowed operation or have the operator update the provider policy.", nil)
 		}
+		if req.Paginate && cfg.Type != "openapi" {
+			return nil, InvalidArgument("paginated call requires an OpenAPI GET operation; MCP is unsupported")
+		}
 		if req.Action == "call" && req.ExpectedContract == "" {
 			p, err := r.provider(ctx, name)
 			if err != nil {
 				return nil, err
+			}
+			if req.Paginate {
+				return r.invokePaginated(ctx, name, p, op, req.Args, req.Pagination)
 			}
 			return r.invokeProvider(ctx, name, p, op, req.Args)
 		}
@@ -417,6 +437,22 @@ func (r *Runtime) Execute(ctx context.Context, req Request) (data any, err error
 		p, cap, err := r.inspectOperation(metadataCtx, name, op, req.Refresh || req.Action == "plan" || req.Action == "validate" || req.ExpectedContract != "")
 		if err != nil {
 			return nil, err
+		}
+		if req.Paginate {
+			raw, release, err := providerLease(p)
+			if err != nil {
+				return nil, err
+			}
+			provider, ok := raw.(*openAPIProvider)
+			if !ok {
+				release()
+				return nil, InvalidArgument("pagination requires OpenAPI")
+			}
+			_, _, _, err = provider.paginationSetup(metadataCtx, op, req.Args)
+			release()
+			if err != nil {
+				return nil, err
+			}
 		}
 		if req.Action == "call" {
 			if req.ExpectedContract != "" {
@@ -431,13 +467,22 @@ func (r *Runtime) Execute(ctx context.Context, req Request) (data any, err error
 					return nil, err
 				}
 			}
+			if req.Paginate {
+				return r.invokePaginated(ctx, name, p, op, req.Args, req.Pagination)
+			}
 			return r.invokeProvider(ctx, name, p, op, req.Args)
 		}
 		if req.Action == "plan" {
 			if err := validateContract(metadataCtx, p, op, cap, req.Args); err != nil {
 				return nil, err
 			}
-			return r.plan(name, cap, req.Args)
+			data, err := r.plan(name, cap, req.Args)
+			if req.Paginate && err == nil {
+				plan := data.(CallPlan)
+				plan.Pagination = &req.Pagination
+				data = plan
+			}
+			return data, err
 		}
 		if req.Action == "validate" {
 			if err := validateContract(metadataCtx, p, op, cap, req.Args); err != nil {
@@ -471,6 +516,20 @@ func (r *Runtime) Execute(ctx context.Context, req Request) (data any, err error
 			if err != nil {
 				return nil, InvalidArgument("request args are not valid JSON")
 			}
+		}
+		if req.Paginate {
+			if strings.ToUpper(req.Method) != "GET" || body != nil {
+				return nil, InvalidArgument("pagination requires GET without a body")
+			}
+			rule, err := rawPaginationRule(cfg, req.Path)
+			if err != nil {
+				return nil, err
+			}
+			initial, err := buildHTTPRequest(ctx, cfg, req.Method, req.Path, nil, req.Headers, req.HTTPQuery, r.maxBytes)
+			if err != nil {
+				return nil, err
+			}
+			return paginateHTTPRequest(initial, cfg, rule, req.Pagination, r.maxBytes, nil)
 		}
 		return requestWithOptions(ctx, cfg, req.Method, req.Path, body, req.Headers, req.HTTPQuery, r.maxBytes)
 	default:

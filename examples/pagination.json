@@ -1,0 +1,39 @@
+{
+  "providers": {
+    "records": {
+      "type": "http",
+      "url": "http://127.0.0.1:8080",
+      "pagination": {
+        "GET /paged-records": {
+          "mode": "cursor",
+          "items_pointer": "/items",
+          "cursor_pointer": "/next_cursor",
+          "parameter": "cursor"
+        },
+        "GET /linked-records": {
+          "mode": "link",
+          "items_pointer": "",
+          "parameter": "page"
+        }
+      }
+    },
+    "recordsapi": {
+      "type": "openapi",
+      "url": "http://127.0.0.1:8080",
+      "spec": "pagination-api.json",
+      "pagination": {
+        "listRecords": {
+          "mode": "cursor",
+          "items_pointer": "/items",
+          "cursor_pointer": "/next_cursor",
+          "parameter": "cursor"
+        },
+        "listLinkedRecords": {
+          "mode": "link",
+          "items_pointer": "",
+          "parameter": "page"
+        }
+      }
+    }
+  }
+}

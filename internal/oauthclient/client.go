@@ -34,7 +34,10 @@ func (m *Manager) Login(ctx context.Context, redirect string, fetch FetchCode) e
 	if e = m.checkStore(); e != nil {
 		return e
 	}
-	h := newHTTPClient(localResource(m.resource))
+	h, networkErr := m.httpClient()
+	if networkErr != nil {
+		return networkErr
+	}
 	defer h.CloseIdleConnections()
 	d, e := m.discover(ctx, h)
 	if e != nil {
@@ -43,7 +46,7 @@ func (m *Manager) Login(ctx context.Context, redirect string, fetch FetchCode) e
 	if d.AuthorizationEndpoint == "" || !slices.Contains(d.metadata.CodeChallengeMethodsSupported, "S256") {
 		return failed(nil, "browser authorization requires an authorization endpoint and PKCE S256")
 	}
-	if validateBrowserDestination(ctx, d.AuthorizationEndpoint, localResource(m.resource)) != nil {
+	if m.browserDestination(ctx, d.AuthorizationEndpoint) != nil {
 		return failed(ctx.Err(), "unsafe OAuth authorization destination")
 	}
 	c := oauth2.Config{RedirectURL: redirect, Scopes: slices.Clone(m.cfg.Scopes), Endpoint: oauth2.Endpoint{AuthURL: d.AuthorizationEndpoint, TokenURL: d.TokenEndpoint, AuthStyle: oauth2.AuthStyleInParams}}
@@ -161,7 +164,10 @@ func (m *Manager) Token(ctx context.Context) (string, error) {
 	if s.Token.RefreshToken == "" {
 		return "", fault("AUTH_REQUIRED", "OAuth token expired and no refresh token is available", "Run skill-cli auth login PROVIDER again.")
 	}
-	h := newHTTPClient(localResource(m.resource))
+	h, networkErr := m.httpClient()
+	if networkErr != nil {
+		return "", networkErr
+	}
 	defer h.CloseIdleConnections()
 	if m.cfg.ClientSecretCredential != "" {
 		if e = m.configureClientSecret(&s.OAuth, nil); e != nil {

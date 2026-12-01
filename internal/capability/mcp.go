@@ -13,8 +13,9 @@ import (
 )
 
 type mcpProvider struct {
-	session *mcp.ClientSession
-	stderr  *secretWriter
+	session    *mcp.ClientSession
+	stderr     *secretWriter
+	httpClient *http.Client
 }
 
 // The SDK's HTTP transport otherwise turns these into generic connection
@@ -100,6 +101,7 @@ func newMCP(ctx context.Context, c ProviderConfig, maxBytes int64) (Provider, er
 		}
 	}})
 	var transport mcp.Transport
+	var networkClient *http.Client
 	var stderr *secretWriter
 	if c.Transport == "stdio" {
 		// No shell interpolation. Session owns the subprocess beyond this request.
@@ -130,6 +132,7 @@ func newMCP(ctx context.Context, c ProviderConfig, maxBytes int64) (Provider, er
 		if err != nil {
 			return nil, err
 		}
+		networkClient = h
 		h.Transport = &mcpStatusTransport{next: h.Transport}
 		if err = validateURL(c.URL); err != nil {
 			return nil, err
@@ -145,13 +148,16 @@ func newMCP(ctx context.Context, c ProviderConfig, maxBytes int64) (Provider, er
 		_ = stderr.Close()
 	}
 	if err != nil {
+		if networkClient != nil {
+			networkClient.CloseIdleConnections()
+		}
 		var fault *Fault
 		if errors.As(err, &fault) {
 			return nil, err
 		}
 		return nil, NewFault("PROVIDER_UNAVAILABLE", err.Error(), "Check the configured server command or endpoint. Do not replay an uncertain mutation.", err)
 	}
-	return &mcpProvider{session: session, stderr: stderr}, nil
+	return &mcpProvider{session: session, stderr: stderr, httpClient: networkClient}, nil
 }
 func (p *mcpProvider) Discover(ctx context.Context) ([]Capability, error) {
 	out := []Capability{}
@@ -178,8 +184,17 @@ func (p *mcpProvider) Invoke(ctx context.Context, op string, args map[string]any
 }
 func (p *mcpProvider) Close() error {
 	err := p.session.Close()
+	if p.httpClient != nil {
+		p.httpClient.CloseIdleConnections()
+	}
 	if p.stderr != nil {
 		_ = p.stderr.Close()
 	}
 	return err
+}
+
+func (t *mcpStatusTransport) CloseIdleConnections() {
+	if c, ok := t.next.(interface{ CloseIdleConnections() }); ok {
+		c.CloseIdleConnections()
+	}
 }
