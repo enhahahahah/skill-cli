@@ -389,11 +389,12 @@ OpenAPI 操作使用 operationId，缺省时回退成 `get:/path`。JSON 请求�
 
 ### OpenAPI 参数与请求体格式
 
-支持 OpenAPI 3.0.x、3.1.x 的 JSON/YAML；3.1 使用 kin-openapi 的 JSON Schema 2020-12 校验模式，实际检查 `const`、联合类型、`prefixItems`、布尔 schema、数值边界、`unevaluatedProperties` 和 `$ref` 同级约束。校验失败不调用上游，错误不回显请求体。`format` 不增加额外的自定义格式校验器。
+支持 OpenAPI 3.0.x、3.1.x，以及规范化后的 Swagger 2.0 JSON/YAML；3.1 使用 kin-openapi 的 JSON Schema 2020-12 校验模式，实际检查 `const`、联合类型、`prefixItems`、布尔 schema、数值边界、`unevaluatedProperties` 和 `$ref` 同级约束。校验失败不调用上游，错误不回显请求体。`format` 不增加额外的自定义格式校验器。
 
 | 位置 / 内容类型 | 支持格式 | 示例传输结果 |
 |---|---|---|
 | query / form | 标量、标量数组、平面对象；支持 explode | `tag=a&tag=b`；`tag=a,b`；`state=ok` |
+| query / spaceDelimited、pipeDelimited | 标量数组，要求 explode=false | `tag=a%20b`；`tag=a|b`，元素先独立编码 |
 | query / deepObject | 平面对象，要求 explode=true | `filter[city]=北京`（实际 URL 会编码） |
 | path / simple | 标量、标量数组、平面对象 | `/items/a,b`；对象为 `a,1,b,2` 或 `a=1,b=2` |
 | header / simple | 标量、标量数组、平面对象 | `X-Shape: a=1,b=2` |
@@ -415,7 +416,17 @@ skill-cli call api.submit 'body={"title":"你好","tags":["one","two"]}'
 
 数组顺序保留，对象键按稳定顺序输出。URL 中每个元素先编码再加入分隔符，例如数组元素 `a,b` 会编码为 `a%2Cb`，不会被当成两个元素。多个参数展开为同一个查询键时报错。Header 不进行百分号解码，因此含逗号或等号的 header 元素会被拒绝，避免改变含义。
 
-不支持的格式会在调用前明确报错：Swagger 2、OpenAPI 3.2+、外部 `$ref`、自定义文档 schema dialect、cookie 参数、`allowReserved`、参数 `content`、matrix/label/spaceDelimited/pipeDelimited 样式、嵌套 URL/header 数组或对象、multipart 二进制文件和 `encoding` 覆盖。Cookie 等认证信息继续由配置中的 headers 和可信凭据绑定管理，不能通过工具参数覆盖。规范中的 `securitySchemes` 不会自动创建凭据。
+Swagger 2.0 使用同一导入命令，不需要更换 provider 类型。先启动快速上手中的演示服务，再运行以下命令（Bash 与 PowerShell 相同）：
+
+```bash
+skill-cli import swagger -type=openapi --spec examples/swagger2.yaml --url http://127.0.0.1:8080 --out swagger-config.json
+skill-cli --config swagger-config.json describe swagger.getPet
+skill-cli --config swagger-config.json call swagger.getPet id=42
+```
+
+转换使用已有 kin-openapi 的 openapi2/openapi2conv，不额外安装工具。Swagger 的 definitions、全局参数内部引用和 JSON body 统一转换后再校验。query 数组的 collectionFormat 支持 csv（未填写也按 csv）、multi、ssv、pipes；非 query 数组仅支持 csv。Swagger formData 不做隐式转换，请使用 OpenAPI 的 multipart 定义。外部引用仍被拒绝；securityDefinitions 只描述鉴权要求，不自动读凭据、登录或发送密钥。`--url` 明确指定服务地址时，调用继续绑定到这个地址。
+
+不支持的格式会在调用前明确报错：Swagger formData、tsv/未知 collectionFormat、OpenAPI 3.2+、外部 `$ref`、自定义文档 schema dialect、cookie 参数、`allowReserved`、参数 `content`、matrix/label 样式、嵌套 URL/header 数组或对象、multipart 二进制文件和 `encoding` 覆盖。Cookie 等认证信息继续由配置中的 headers 和可信凭据绑定管理，不能通过工具参数覆盖。规范中的 `securitySchemes` 不会自动创建凭据。
 
 ## 6. 凭据与 OAuth
 
@@ -948,7 +959,7 @@ skill-cli 是一个 Go 程序。一次性 CLI 在本进程完成配置、发现�
 | capability/discovery.go | 并发发现、匿名元数据缓存、TTL/通知失效 | 自写 Go；JSON 字节与内存 map |
 | capability/search.go | 分词、字段权重、BM25、拼写近似回退 | 自写 Go，仅标准库；没有 Bleve、Lucene、SQLite FTS 或向量库 |
 | capability/mcp.go | stdio、Streamable HTTP、SSE；工具发现与调用 | modelcontextprotocol/go-sdk v1.8.0 |
-| capability/openapi.go | 解析 OpenAPI 3.0/3.1，映射操作与参数到 HTTP | getkin/kin-openapi v0.153.0 |
+| capability/openapi.go | 解析 OpenAPI 3.0/3.1、规范化 Swagger 2.0，映射操作与参数到 HTTP | getkin/kin-openapi v0.153.0 |
 | capability/http.go | 请求构建、凭据注入、目标校验、重定向限制 | Go net/http |
 | capability/plan.go + mcp.go | 参数验证、契约摘要、受保护调用 | santhosh-tekuri/jsonschema/v6 v6.0.3；Go SHA-256 |
 | capability/bindings.go + internal/credentials | headers/env 模板；OS/env/command 凭据解析 | zalando/go-keyring v0.2.8 |
@@ -1051,7 +1062,7 @@ stdio 子进程 stderr 对 CLI 显式注入环境的值做跨写入边界脱敏�
 
 ## 14. 支持范围
 
-支持 MCP stdio/HTTP/旧版 SSE 的工具调用、OpenAPI 3.0.x/3.1.x JSON/YAML、内部引用、JSON body，以及直接 HTTP。OpenAPI 支持 query form 数组/平面对象、query deepObject 平面对象、path/header simple 数组/平面对象和有大小限制的 multipart 内联文本字段。Swagger 2、OpenAPI 3.2+、外部引用、cookie 参数、二进制文件上传和复杂 URL 序列化暂不支持，详细限制见 OpenAPI 与 HTTP 章节。
+支持 MCP stdio/HTTP/旧版 SSE 的工具调用、OpenAPI 3.0.x/3.1.x 与 Swagger 2.0 JSON/YAML、内部引用、JSON body，以及直接 HTTP。OpenAPI 支持 query form 数组/平面对象、query deepObject 平面对象、query spaceDelimited/pipeDelimited 标量数组、path/header simple 数组/平面对象和有大小限制的 multipart 内联文本字段。Swagger formData、tsv/未知 collectionFormat、OpenAPI 3.2+、外部引用、cookie 参数、二进制文件上传和复杂 URL 序列化暂不支持，详细限制见 OpenAPI 与 HTTP 章节。
 
 GraphQL、gRPC、通用 JSON-RPC、SDK 生成及 MCP 资源/提示词/任务/订阅命令未暴露。OAuth 不支持设备授权、企业扩展、操作者提供的客户端密钥、撤销、代理/私网授权服务器。搜索、schema 校验和契约摘要都不能证明业务意图或权限。
 
