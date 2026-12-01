@@ -631,6 +631,35 @@ skill-cli --config oauth.json auth logout linear
 </table>
 <p>账号需具备服务要求的权限。支持 PKCE S256、本机回调、state/issuer 检查和预请求刷新；普通调用不会自动弹出登录页或重放被拒绝的操作。OAuth 可搭配非 Authorization 的业务 headers，不可混用其他认证绑定。</p>
 <p>会话绑定配置来源、提供方、服务地址和 OAuth 选项，改变这些信息后需重新登录。OAuth 发现、令牌交换和刷新保持直连。飞书等配置示例见 examples/oauth.json，实际可用操作取决于服务与组织授权。</p>
+<h3 id="_6">预注册客户端、设备码与远端撤销</h3>
+<p>若服务要求客户端密钥，在可信本地配置的 oauth 对象中增加以下字段。<code>client_secret_credential</code> 是系统凭据库条目的名字，不是密钥正文；先由可信环境提供变量，再保存。Bash 与 PowerShell 使用同一条 skill-cli 命令：</p>
+<pre><code class="language-bash">skill-cli auth set service-client --from-env SERVICE_CLIENT_SECRET
+</code></pre>
+<pre><code class="language-json">{
+  &quot;providers&quot;: {
+    &quot;service&quot;: {
+      &quot;type&quot;: &quot;mcp&quot;,
+      &quot;transport&quot;: &quot;http&quot;,
+      &quot;url&quot;: &quot;https://mcp.example.com/mcp&quot;,
+      &quot;oauth&quot;: {
+        &quot;client_id&quot;: &quot;YOUR_REGISTERED_CLIENT_ID&quot;,
+        &quot;redirect_url&quot;: &quot;http://127.0.0.1:7332/oauth/callback&quot;,
+        &quot;client_secret_credential&quot;: &quot;service-client&quot;,
+        &quot;token_endpoint_auth_method&quot;: &quot;client_secret_basic&quot;,
+        &quot;scopes&quot;: [&quot;read&quot;]
+      }
+    }
+  }
+}
+</code></pre>
+<p>将上述内容保存为 <code>registered-oauth.json</code>，按服务提供方的控制台填写真实地址、客户端 ID、已注册的本机回调地址与 scope。例子展示配置格式，不代表 example.com 提供可调用服务。认证方法支持显式选择 <code>client_secret_basic</code> 或 <code>client_secret_post</code>。客户端密钥只从 OS 凭据库读取，远程配置不能指定本地密钥引用；刷新时重新读取当前密钥，轮换后不必复制到 OAuth 会话。</p>
+<pre><code class="language-bash">skill-cli --config registered-oauth.json auth discover service
+skill-cli --config registered-oauth.json auth login service --browser
+skill-cli --config registered-oauth.json auth login service --device
+skill-cli --config registered-oauth.json auth logout service --revoke
+</code></pre>
+<p><code>--device</code> 是替代浏览器回调的显式登录方式，仅在服务公布设备授权端点且已有注册客户端时使用；也可搭配 <code>--browser</code>。CLI 显示验证网址和用户码，不显示内部 device_code，按上游 interval 轮询，遇到 slow_down 延长间隔；超时、拒绝或取消不会保存新会话。设备登录不监听本机回调；当前预注册配置仍要求填写 redirect_url，设备流程不使用它。没有设备授权支持时明确报错，不自动切换认证。</p>
+<p>普通 <code>auth logout</code> 只删除本地会话。<code>--revoke</code> 先向匹配 issuer 的撤销端点请求撤销 refresh/access token，再删除本地会话；服务端失败时保留本地会话并返回错误，不宣称已撤销。如果第一枚令牌已撤销、第二枚失败，服务端可能已发生部分撤销，可显式重试或在服务账号页面处理；保留本地数据不保证令牌仍有效。撤销成功表示服务接受请求，不等于撤销所有其他客户端/账号授权。</p>
 </section><section id="section-7"><h2 id="7">7. 参数验证与契约检查</h2>
 <pre><code class="language-bash">skill-cli call demo.add a=2 b=3 --dry-run
 skill-cli plan demo.add a=2 b=3
@@ -865,7 +894,7 @@ skill-cli upgrade --version v0.2.0
 <text x="762" y="1122" class="detail">协调跨进程刷新与退出</text>
 <text x="762" y="1147" class="detail">只存锁，不存 token</text>
 <text x="32" y="1208" class="note">一次性 CLI 退出即释放内存；serve 模式复用 Runtime。客户端校验不能替代服务端权限控制。</text></svg></figure>
-<h3 id="_6">核心概念</h3>
+<h3 id="_7">核心概念</h3>
 <table>
 <thead>
 <tr>
@@ -918,7 +947,7 @@ skill-cli upgrade --version v0.2.0
 </tbody>
 </table>
 <p>操作白名单限制本 Runtime 可以调用什么；计划摘要用于检测契约变化。两者不代表用户授权，也不能替代上游账号权限检查。</p>
-<h3 id="_7">模块与实际依赖</h3>
+<h3 id="_8">模块与实际依赖</h3>
 <table>
 <thead>
 <tr>
@@ -1038,7 +1067,7 @@ skill-cli upgrade --version v0.2.0
 </table>
 <p>schema 文本提取受大小、深度和属性数限制：序列化上限 1 MiB、递归深度最多 4、最多访问 128 个属性、单条描述最多取 256 个字符。这里不会把所有 schema 都塞入模型上下文，但上游 MCP 的 tools/list 本身仍可能返回完整 schema，不能把输出变短等同于上游只加载一个 schema。</p>
 <p>分词会切分驼峰、符号和空白，转为小写，过滤内置英文停用词，并做保守的英文复数归一化。中文连续文本没有专门分词，近似匹配也不是语义检索；跨语言同义词不会自动对齐。需要时在 description/keywords 中补充准确关键词。每次 search 都重建 SearchIndex，当前不跨请求持久复用检索索引。</p>
-<h3 id="_8">“公共目录缓存”到底是什么</h3>
+<h3 id="_9">“公共目录缓存”到底是什么</h3>
 <p>准确说法是<strong>匿名工具元数据的进程内缓存</strong>。“公共”表示没有配置认证上下文的提供方，不表示跨用户共享；“目录”是 catalog，不是磁盘文件夹。每个 Runtime 单独保存，不存在公共 SQLite 数据库或公共工具缓存路径。</p>
 <table>
 <thead>
@@ -1091,7 +1120,7 @@ skill-cli upgrade --version v0.2.0
 </tbody>
 </table>
 <p>缓存命中减少元数据拉取；不能绕过调用时的权限、schema 和契约检查。schema 已保存在缓存时，search 输出仍省略 schema；describe 才向 agent 展示完整定义。</p>
-<h3 id="_9">本地究竟有哪些文件</h3>
+<h3 id="_10">本地究竟有哪些文件</h3>
 <table>
 <thead>
 <tr>
@@ -1135,7 +1164,7 @@ skill-cli upgrade --version v0.2.0
 </table>
 <p>Windows 设置通常位于 <code>%APPDATA%\skill-cli\settings.json</code>，OAuth 锁通常位于 <code>%LOCALAPPDATA%\skill-cli\oauth-locks\</code>。macOS 分别使用 <code>~/Library/Application Support/skill-cli/</code> 与 <code>~/Library/Caches/skill-cli/</code>；Linux 分别遵循 XDG_CONFIG_HOME（默认 ~/.config）与 XDG_CACHE_HOME（默认 ~/.cache）。SKILL_CLI_HOME 只切换 settings.json 的目录，不改变 OS 凭据库或 OAuth 锁的位置。</p>
 <p>普通配置文件采用原子写入；新建目录/文件的目标权限为 0700/0600。Windows 的有效访问控制取决于 OS ACL，不能把 POSIX 模式位当作独立的 Windows 安全隔离。认证信息不自动写入规范快照；规范本身若含敏感示例，仍应由发布方清理。</p>
-<h3 id="_10">凭据怎样保护、何时会成为明文</h3>
+<h3 id="_11">凭据怎样保护、何时会成为明文</h3>
 <figure class="architecture implementation"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 865" role="img" aria-labelledby="skill-cli-credentials-title skill-cli-credentials-desc">
 <title id="skill-cli-credentials-title">凭据在哪里解密、使用与保护</title><desc id="skill-cli-credentials-desc">凭据引用保存在配置，密钥存放于系统凭据库或可信宿主。Runtime 解析引用后在内存使用明文，通过 HTTPS Header 或可信 stdio 子进程环境传递。网关客户端只持有网关令牌。</desc>
 <defs><marker id="skill-cli-credentials-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10" fill="#537184"/></marker></defs>
@@ -1191,7 +1220,7 @@ skill-cli upgrade --version v0.2.0
 <p>源码入口：<a href="https://github.com/wolvever/skill-cli/blob/main/internal/credentials/credentials.go">凭据存储与错误处理</a>、<a href="https://github.com/wolvever/skill-cli/blob/main/internal/capability/bindings.go">模板解析</a>、<a href="https://github.com/wolvever/skill-cli/blob/main/internal/oauthclient/store.go">OAuth 分块与锁</a>、<a href="https://github.com/wolvever/skill-cli/blob/main/internal/cli/cli.go">网关限制</a>。</p>
 </section><section id="section-14"><h2 id="14">14. 支持范围</h2>
 <p>支持 MCP stdio/HTTP/旧版 SSE 的工具调用，OpenAPI 3.0 JSON/YAML 的标量路径/查询/请求头参数、JSON body 和内部引用，以及直接 HTTP。不支持 Swagger 2、OpenAPI 3.1+、multipart、cookie 参数、外部引用和数组/对象形式的 URL/请求头参数。</p>
-<p>GraphQL、gRPC、通用 JSON-RPC、SDK 生成及 MCP 资源/提示词/任务/订阅命令未暴露。OAuth 不支持设备授权、企业扩展、操作者提供的客户端密钥、撤销、代理/私网授权服务器。搜索、schema 校验和契约摘要都不能证明业务意图或权限。</p>
+<p>GraphQL、gRPC、通用 JSON-RPC、SDK 生成及 MCP 资源/提示词/任务/订阅命令未暴露。OAuth 支持显式设备授权、预注册客户端密钥和令牌撤销；企业扩展、代理/私网授权服务器仍不支持。搜索、schema 校验和契约摘要都不能证明业务意图或权限。</p>
 <p>更多：<a href="expert-guide.html">HTML 手册</a>、<a href="architecture.html">技术设计与交互图 HTML</a>、<a href="https://github.com/wolvever/skill-cli/blob/main/docs/technical-design.zh-CN.md">技术设计 Markdown</a>、<a href="https://github.com/wolvever/skill-cli/blob/main/docs/oauth.md">OAuth</a>、<a href="https://github.com/wolvever/skill-cli/blob/main/docs/credentials.md">凭据</a>、<a href="https://github.com/wolvever/skill-cli/blob/main/docs/public-mcp-walkthrough.md">公共服务</a>、<a href="https://github.com/wolvever/skill-cli/blob/main/docs/../benchmarks/DISCOVERY-RESULTS.md">历史实验</a>。</p></section></main><footer>skill-cli 中文使用手册 · 示例域名与程序路径按实际部署替换。页面无外部字体、图片或脚本，可离线阅读。</footer></div><div id="status" role="status" aria-live="polite"></div><script>
 let timer;function tell(t){document.getElementById('status').textContent=t;clearTimeout(timer);timer=setTimeout(()=>document.getElementById('status').textContent='',2000)}
 document.querySelectorAll('pre').forEach(pre=>{const code=pre.querySelector('code');if(!code)return;const label=document.createElement('span');label.className='language-label';label.textContent=code.className.includes('powershell')?'PowerShell':code.className.includes('json')?'JSON':'Bash / 通用命令（见正文）';const b=document.createElement('button');b.className='copy';b.textContent='复制';b.type='button';b.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(code.textContent);tell('已复制')}catch{const r=document.createRange();r.selectNodeContents(code);const s=getSelection();s.removeAllRanges();s.addRange(r);tell('文本已选中，请按 Ctrl+C / Cmd+C')}});pre.append(label,b)});

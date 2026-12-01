@@ -10,7 +10,7 @@ Named credentials now support the OS keyring, environment variables and existing
 
 The next batch adds connection-free provider search, bounded parallel discovery, optional gateway catalog caching and validated plans with fresh contract guards. See [discovery and plans](docs/discovery-and-plans.md) and the [controlled measurements](benchmarks/DISCOVERY-RESULTS.md).
 
-Explicit [MCP OAuth login](docs/oauth.md) now supports discovery, PKCE, a loopback callback, OS keyring sessions and pre-request refresh. Try the [public-service walkthrough](docs/public-mcp-walkthrough.md) or the [actionable demo error](docs/demo-errors.md). Use `--pretty` for readable JSON and `list --tools` to enumerate operations across providers.
+Explicit [MCP OAuth login](docs/oauth.md) now supports discovery, PKCE, a loopback callback, OS keyring sessions, pre-request refresh, pre-registered confidential clients, explicit device consent and token revocation. Try the [public-service walkthrough](docs/public-mcp-walkthrough.md) or the [actionable demo error](docs/demo-errors.md). Use `--pretty` for readable JSON and `list --tools` to enumerate operations across providers.
 
 
 中文完整操作手册（Bash / PowerShell 双版本）：[usage.zh-CN.md](docs/usage.zh-CN.md)。
@@ -115,9 +115,9 @@ The last two commands return the same issue-search data through MCP and OpenAPI.
 | `auth status [name] [--check]` | Check source readiness; command sources run only with `--check` |
 | `auth delete <name>` | Delete one local OS item; does not revoke the upstream token |
 | `auth discover <provider>` | Inspect public OAuth metadata without registration or login |
-| `auth login <provider> [--browser]` | Explicit OAuth consent with PKCE; store the session in the OS keyring |
+| `auth login <provider> [--browser] [--device]` | Explicit PKCE or advertised device consent; store successful tokens in OS keyring |
 | `auth status [provider] --oauth` | Read local OAuth state without refreshing or contacting the provider |
-| `auth logout <provider>` | Delete the local OAuth session; does not revoke the provider grant |
+| `auth logout <provider> [--revoke]` | Delete local OAuth session; --revoke first requests refresh/access token revocation |
 
 Operational stdout is exactly one JSON envelope. Global `--pretty` indents it; compact output remains the default. Help/version are plain text; OAuth login URLs go to stderr. Both protocol errors and MCP `isError` results exit **1**, preserving tool-error data when available:
 
@@ -239,7 +239,7 @@ The gateway binds only to loopback, validates Host, rejects browser Origins, lim
 
 OpenAPI 3.0 JSON/YAML supports operation IDs (fallback: `get:/path`), path/query/header scalar parameters, JSON bodies validated against the schema, internal references, and configured/environment authentication. `describe` bundles only transitively referenced schema components. Parameter location/name collisions and body-name collisions fail explicitly. Path/operation server overrides, cookie/array/object parameters, multipart, external references, Swagger 2, and OpenAPI 3.1+ are not implemented. Unsupported parameter forms fail before invocation when supplied. `securitySchemes` do not automatically authenticate; use explicit environment bindings.
 
-GraphQL, gRPC, general JSON-RPC, semantic search, SDK/CLI generation, result storage, async tasks, prompts/resources/subscriptions, cross-principal session pools, audit logging, rate limits, and approval policies remain roadmap items. Initial OAuth login/refresh supports remote MCP with published metadata and public-client registration options; device grants, operator-supplied confidential clients, enterprise extensions and token revocation remain unsupported. See [OAuth scope and validation](docs/oauth.md); this is not full MCP authorization conformance. Protocol-specific interfaces should own those lifecycle features rather than overloading synchronous invocation.
+GraphQL, gRPC, general JSON-RPC, semantic search, SDK/CLI generation, result storage, async tasks, prompts/resources/subscriptions, cross-principal session pools, audit logging, rate limits, and approval policies remain roadmap items. Initial OAuth login/refresh supports remote MCP with published metadata and public-client registration options; explicit device grants, operator-supplied confidential clients and token revocation are supported; enterprise extensions remain unsupported. See [OAuth scope and validation](docs/oauth.md); this is not full MCP authorization conformance. Protocol-specific interfaces should own those lifecycle features rather than overloading synchronous invocation.
 
 ## Development and provenance
 

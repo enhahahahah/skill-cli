@@ -722,6 +722,47 @@ skill-cli --config oauth.json auth logout linear
 
 会话绑定配置来源、提供方、服务地址和 OAuth 选项，改变这些信息后需重新登录。OAuth 发现、令牌交换和刷新保持直连。飞书等配置示例见 examples/oauth.json，实际可用操作取决于服务与组织授权。
 
+### 预注册客户端、设备码与远端撤销
+
+若服务要求客户端密钥，在可信本地配置的 oauth 对象中增加以下字段。`client_secret_credential` 是系统凭据库条目的名字，不是密钥正文；先由可信环境提供变量，再保存。Bash 与 PowerShell 使用同一条 skill-cli 命令：
+
+```bash
+skill-cli auth set service-client --from-env SERVICE_CLIENT_SECRET
+```
+
+```json
+{
+  "providers": {
+    "service": {
+      "type": "mcp",
+      "transport": "http",
+      "url": "https://mcp.example.com/mcp",
+      "oauth": {
+        "client_id": "YOUR_REGISTERED_CLIENT_ID",
+        "redirect_url": "http://127.0.0.1:7332/oauth/callback",
+        "client_secret_credential": "service-client",
+        "token_endpoint_auth_method": "client_secret_basic",
+        "scopes": ["read"]
+      }
+    }
+  }
+}
+```
+
+将上述内容保存为 `registered-oauth.json`，按服务提供方的控制台填写真实地址、客户端 ID、已注册的本机回调地址与 scope。例子展示配置格式，不代表 example.com 提供可调用服务。认证方法支持显式选择 `client_secret_basic` 或 `client_secret_post`。客户端密钥只从 OS 凭据库读取，远程配置不能指定本地密钥引用；刷新时重新读取当前密钥，轮换后不必复制到 OAuth 会话。
+
+```bash
+skill-cli --config registered-oauth.json auth discover service
+skill-cli --config registered-oauth.json auth login service --browser
+skill-cli --config registered-oauth.json auth login service --device
+skill-cli --config registered-oauth.json auth logout service --revoke
+```
+
+`--device` 是替代浏览器回调的显式登录方式，仅在服务公布设备授权端点且已有注册客户端时使用；也可搭配 `--browser`。CLI 显示验证网址和用户码，不显示内部 device_code，按上游 interval 轮询，遇到 slow_down 延长间隔；超时、拒绝或取消不会保存新会话。设备登录不监听本机回调；当前预注册配置仍要求填写 redirect_url，设备流程不使用它。没有设备授权支持时明确报错，不自动切换认证。
+
+普通 `auth logout` 只删除本地会话。`--revoke` 先向匹配 issuer 的撤销端点请求撤销 refresh/access token，再删除本地会话；服务端失败时保留本地会话并返回错误，不宣称已撤销。如果第一枚令牌已撤销、第二枚失败，服务端可能已发生部分撤销，可显式重试或在服务账号页面处理；保留本地数据不保证令牌仍有效。撤销成功表示服务接受请求，不等于撤销所有其他客户端/账号授权。
+
+
 ## 7. 参数验证与契约检查
 
 ```bash
@@ -969,6 +1010,6 @@ Windows 设置通常位于 `%APPDATA%\skill-cli\settings.json`，OAuth 锁通常
 
 支持 MCP stdio/HTTP/旧版 SSE 的工具调用，OpenAPI 3.0 JSON/YAML 的标量路径/查询/请求头参数、JSON body 和内部引用，以及直接 HTTP。不支持 Swagger 2、OpenAPI 3.1+、multipart、cookie 参数、外部引用和数组/对象形式的 URL/请求头参数。
 
-GraphQL、gRPC、通用 JSON-RPC、SDK 生成及 MCP 资源/提示词/任务/订阅命令未暴露。OAuth 不支持设备授权、企业扩展、操作者提供的客户端密钥、撤销、代理/私网授权服务器。搜索、schema 校验和契约摘要都不能证明业务意图或权限。
+GraphQL、gRPC、通用 JSON-RPC、SDK 生成及 MCP 资源/提示词/任务/订阅命令未暴露。OAuth 支持显式设备授权、预注册客户端密钥和令牌撤销；企业扩展、代理/私网授权服务器仍不支持。搜索、schema 校验和契约摘要都不能证明业务意图或权限。
 
 更多：[HTML 手册](expert-guide.html)、[技术设计与交互图 HTML](architecture.html)、[技术设计 Markdown](technical-design.zh-CN.md)、[OAuth](oauth.md)、[凭据](credentials.md)、[公共服务](public-mcp-walkthrough.md)、[历史实验](../benchmarks/DISCOVERY-RESULTS.md)。

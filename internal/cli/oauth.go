@@ -41,15 +41,31 @@ func oauthCommands(o *options) []*cobra.Command {
 		d, e := m.Discover(ctx)
 		return printResult(c, o, d, capability.CredentialFault(e))
 	}}
-	var browser bool
+	var browser, device bool
 	var loginTimeout time.Duration
-	login := &cobra.Command{Use: "login <provider>", Short: "Authorize a remote MCP provider with public-client OAuth and PKCE", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, a []string) error {
+	login := &cobra.Command{Use: "login <provider>", Short: "Authorize a remote MCP provider with PKCE or explicit device consent", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, a []string) error {
 		if loginTimeout <= 0 {
 			return capability.InvalidArgument("login-timeout must be positive")
 		}
 		m, e := manager(a[0])
 		if e != nil {
 			return printResult(c, o, nil, e)
+		}
+		if device {
+			ctx, cancel := context.WithTimeout(c.Context(), loginTimeout)
+			defer cancel()
+			e = m.LoginDevice(ctx, func(raw, code string) error {
+				fmt.Fprintln(c.ErrOrStderr(), "Open this URL and enter the code to authorize "+a[0]+":\n"+raw+"\nCode: "+code)
+				if browser {
+					return openBrowser(ctx, raw)
+				}
+				return nil
+			})
+			if e != nil {
+				return printResult(c, o, nil, capability.CredentialFault(e))
+			}
+			s, e := m.Status(ctx)
+			return printResult(c, o, map[string]any{"provider": a[0], "oauth": s}, capability.CredentialFault(e))
 		}
 		cfg, e := capability.LoadConfig(o.config)
 		if e != nil {
@@ -76,17 +92,27 @@ func oauthCommands(o *options) []*cobra.Command {
 		return printResult(c, o, map[string]any{"provider": a[0], "oauth": s}, capability.CredentialFault(e))
 	}}
 	login.Flags().BoolVar(&browser, "browser", false, "Also open the authorization URL in the system browser")
+	login.Flags().BoolVar(&device, "device", false, "Use advertised device authorization with a pre-registered client")
 	login.Flags().DurationVar(&loginTimeout, "login-timeout", 5*time.Minute, "Deadline for explicit browser consent and local callback")
-	logout := &cobra.Command{Use: "logout <provider>", Short: "Delete the local OAuth session; does not revoke the provider grant", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, a []string) error {
+	var revoke bool
+	logout := &cobra.Command{Use: "logout <provider>", Short: "Delete the OAuth session; optionally revoke remote tokens first", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, a []string) error {
 		m, e := manager(a[0])
 		if e != nil {
 			return printResult(c, o, nil, e)
 		}
 		ctx, cancel := context.WithTimeout(c.Context(), o.timeout)
 		defer cancel()
-		e = m.Logout(ctx)
-		return printResult(c, o, map[string]any{"provider": a[0], "state": "logged_out", "revoked": false}, capability.CredentialFault(e))
+		if revoke {
+			e = m.RevokeLogout(ctx)
+		} else {
+			e = m.Logout(ctx)
+		}
+		if e != nil {
+			return printResult(c, o, nil, capability.CredentialFault(e))
+		}
+		return printResult(c, o, map[string]any{"provider": a[0], "state": "logged_out", "revoked": revoke}, nil)
 	}}
+	logout.Flags().BoolVar(&revoke, "revoke", false, "Revoke refresh/access tokens before local deletion; retain local session on failure")
 	return []*cobra.Command{discover, login, logout}
 }
 func oauthStatus(c *cobra.Command, o *options, args []string, cfg capability.Config) error {

@@ -59,13 +59,13 @@ Add `"oauth": {}` only to an MCP HTTP/SSE provider with a pinned URL. OAuth cann
 
 Choose one identification method:
 
-- `client_id`: a pre-registered public client; configure the exact, fixed loopback redirect URL registered with the provider. Operator-supplied client secrets are not supported.
+- `client_id`: a pre-registered public or confidential client; configure the exact, fixed loopback redirect URL registered with the provider. Confidential clients set `client_secret_credential` to an OS keyring name and explicitly select `token_endpoint_auth_method` as `client_secret_basic` or `client_secret_post`. No literal secret is stored in config, and remote catalogs cannot bind local secrets.
 - `client_id_metadata_url`: your HTTPS client metadata document, when advertised by the authorization server. Its redirect rules must match the callback. This project does not host a shared metadata document.
 - Neither: dynamic client registration (DCR) using a native client and loopback callback, with an ephemeral port by default. Each explicit login registers a new client. DCR-issued secrets, if required by a server, remain in the secure session. Supported token authentication methods are `none`, `client_secret_post` and `client_secret_basic`.
 
 An optional `issuer` pins one advertised authorization server. Configured scopes are requested rather than all advertised scopes. If `offline_access` is advertised by the authorization server, it is added to request refresh capability. No automatic scope escalation occurs; consent and upstream policy determine granted access. Use a provider-enforced read-only endpoint where available.
 
-Discovery follows `WWW-Authenticate` protected-resource metadata or path/root well-known metadata, then OAuth/OIDC authorization-server metadata. Resource and issuer are validated; PKCE S256 must be advertised. Legacy guessed `/authorize`, `/token`, `/register` endpoints, device grants, enterprise extensions and token revocation are not implemented.
+Discovery follows `WWW-Authenticate` protected-resource metadata or path/root well-known metadata, then OAuth/OIDC authorization-server metadata. Resource and issuer are validated; browser login requires PKCE S256. `auth login PROVIDER --device` explicitly uses an advertised RFC8628 device endpoint with a pre-registered client. It displays verification URI/user code, observes pending/slow_down/expiry/cancellation and stores only successful tokens. Device-only issuers need no browser endpoint/PKCE metadata. Current pre-registered config still requires redirect_url, unused by device flow. Legacy guessed endpoints and enterprise extensions are not implemented.
 
 ## Storage, refresh and operational limits
 
@@ -73,7 +73,7 @@ Access/refresh tokens, DCR credentials and the token endpoint are stored in the 
 
 Session identity includes the absolute config filename, provider name, endpoint and OAuth options. Moving the config or changing its OAuth options requires login again. OS storage is available to the same OS user; use a trusted gateway host to keep provider credentials outside agent execution environments. Native keyring calls can prompt and are not context-cancellable; provision an unlocked keyring before unattended use.
 
-Before a new upstream request, the session is read and an expired token is refreshed if possible. Refresh-token rotation is persisted before returning an access token. Refresh failure stops before the operation. Server-rejected tokens return an error without silent reauthorization or request replay. Open SSE streams retain their original authentication until reconnect; restart the gateway after account/config changes or logout. Logout does not undo operations already in progress or revoke an upstream grant.
+Before a new upstream request, the session is read and an expired token is refreshed if possible. Refresh-token rotation is persisted before returning an access token. Refresh failure stops before the operation. Server-rejected tokens return an error without silent reauthorization or request replay. Open SSE streams retain their original authentication until reconnect; restart the gateway after account/config changes or logout. Ordinary logout does not undo operations already in progress or revoke an upstream grant. `auth logout PROVIDER --revoke` uses advertised RFC7009 revocation for refresh/access tokens before local deletion; failures retain local state and return an error. Partial upstream revocation can occur and is not rolled back. Pre-registered secrets are re-resolved for refresh/revocation and are not duplicated in the token session.
 
 OAuth HTTP requests use bounded responses, HTTPS, no redirects, and direct DNS-checked connections that reject private/reserved addresses. HTTP loopback-IP resource configurations allow loopback endpoints for local tests. Private corporate authorization servers and proxy-dependent OAuth connectivity are not supported in this first version. Browser destination addresses are checked before presenting the URL; a client cannot control a browser's later DNS resolution.
 
@@ -84,3 +84,5 @@ The final result is one JSON envelope on stdout; the login URL is on stderr. `--
 Local fake authorization/resource servers test PKCE proof, state/issuer checks, resource binding on code exchange and refresh, registration, persisted rotation, concurrent refresh coalescing, large tokens, partial storage failures, logout, callback denial/cancellation and private destinations. Runtime integration tests cover both MCP HTTP and SSE, missing-login failure before HTTP, authenticated invocation and no replay after a rejected mutation. These fixtures do not establish live Feishu/Linear account interoperability.
 
 Reference: [MCP authorization specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization).
+
+See the [Chinese manual](usage.zh-CN.md) for complete confidential-client configuration and Bash/PowerShell commands. Device/revocation follow [RFC8628](https://www.rfc-editor.org/rfc/rfc8628) and [RFC7009](https://www.rfc-editor.org/rfc/rfc7009).
