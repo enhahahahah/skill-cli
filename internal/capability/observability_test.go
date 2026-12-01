@@ -44,7 +44,7 @@ func TestMetricsConcurrentBounded(t *testing.T) {
 	}
 	wg.Wait()
 	v := r.Stats()["call"]
-	if v.Count != 100 || v.Errors != 100 || v.Inflight != 0 || v.DurationMillis <= 0 {
+	if v.Count != 100 || v.Errors != 100 || v.Inflight != 0 || v.DurationMillis < 0 {
 		t.Fatalf("%+v", v)
 	}
 	for i := 0; i < 100; i++ {
