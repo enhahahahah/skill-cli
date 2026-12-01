@@ -387,6 +387,47 @@ skill-cli --config examples/demo.json request rest POST /echo --body '@body.json
 
 OpenAPI 操作使用 operationId，缺省时回退成 `get:/path`。JSON 请求体放在参数对象的 body 字段，以 describe 为准。HTTP 的 body 文件可为任意单个 JSON 值；重复 query 会保留同名值。认证头不能通过单次 header 覆盖，配置了操作白名单的提供方禁用原始 HTTP 请求以防绕过。
 
+### OpenAPI 参数与请求体格式
+
+支持 OpenAPI 3.0.x、3.1.x，以及规范化后的 Swagger 2.0 JSON/YAML；3.1 使用 kin-openapi 的 JSON Schema 2020-12 校验模式，实际检查 `const`、联合类型、`prefixItems`、布尔 schema、数值边界、`unevaluatedProperties` 和 `$ref` 同级约束。校验失败不调用上游，错误不回显请求体。`format` 不增加额外的自定义格式校验器。
+
+| 位置 / 内容类型 | 支持格式 | 示例传输结果 |
+|---|---|---|
+| query / form | 标量、标量数组、平面对象；支持 explode | `tag=a&tag=b`；`tag=a,b`；`state=ok` |
+| query / spaceDelimited、pipeDelimited | 标量数组，要求 explode=false | `tag=a%20b`；`tag=a|b`，元素先独立编码 |
+| query / deepObject | 平面对象，要求 explode=true | `filter[city]=北京`（实际 URL 会编码） |
+| path / simple | 标量、标量数组、平面对象 | `/items/a,b`；对象为 `a,1,b,2` 或 `a=1,b=2` |
+| header / simple | 标量、标量数组、平面对象 | `X-Shape: a=1,b=2` |
+| application/json | `body` 字段为规范声明的任意 JSON 值 | 对象、数组、字符串等，以 describe 为准 |
+| multipart/form-data | `body` 为平面对象，值为标量或标量数组 | 数组产生多个同名文本 part；不读取本地文件 |
+
+以下命令同时适用于 Bash 和 PowerShell。假定自己的 OpenAPI 已声明 `api.find` 有 `tag` 数组与 `filter` 对象参数；`api.submit` 有 multipart body。这些是参数格式示例，需要替换为实际提供方和操作名：
+
+```bash
+skill-cli describe api.find
+skill-cli call api.find 'tag=["a,b","x y"]' 'filter={"city":"北京"}' --dry-run
+skill-cli call api.find 'tag=["a,b","x y"]' 'filter={"city":"北京"}'
+skill-cli describe api.submit
+skill-cli call api.submit 'body={"title":"你好","tags":["one","two"]}' --dry-run
+skill-cli call api.submit 'body={"title":"你好","tags":["one","two"]}'
+```
+
+复杂内容建议保存在 UTF-8 参数文件中，再执行 `skill-cli call api.submit --args @args.json`。multipart 参数文件同样使用 `{"body":{"title":"你好","tags":["one","two"]}}`。同时声明 JSON 和 multipart 时优先选择 JSON；multipart 总大小（包括边界与 part 头）受 `--max-bytes` 限制。字段名和值始终作为内联文本，文件路径不会被读取。
+
+数组顺序保留，对象键按稳定顺序输出。URL 中每个元素先编码再加入分隔符，例如数组元素 `a,b` 会编码为 `a%2Cb`，不会被当成两个元素。多个参数展开为同一个查询键时报错。Header 不进行百分号解码，因此含逗号或等号的 header 元素会被拒绝，避免改变含义。
+
+Swagger 2.0 使用同一导入命令，不需要更换 provider 类型。先启动快速上手中的演示服务，再运行以下命令（Bash 与 PowerShell 相同）：
+
+```bash
+skill-cli import swagger -type=openapi --spec examples/swagger2.yaml --url http://127.0.0.1:8080 --out swagger-config.json
+skill-cli --config swagger-config.json describe swagger.getPet
+skill-cli --config swagger-config.json call swagger.getPet --string id=42
+```
+
+转换使用已有 kin-openapi 的 openapi2/openapi2conv，不额外安装工具。Swagger 的 definitions、全局参数内部引用和 JSON body 统一转换后再校验。query 数组的 collectionFormat 支持 csv（未填写也按 csv）、multi、ssv、pipes；非 query 数组仅支持 csv。Swagger formData 不做隐式转换，请使用 OpenAPI 的 multipart 定义。外部引用仍被拒绝；securityDefinitions 只描述鉴权要求，不自动读凭据、登录或发送密钥。`--url` 明确指定服务地址时，调用继续绑定到这个地址。
+
+不支持的格式会在调用前明确报错：Swagger formData、tsv/未知 collectionFormat、OpenAPI 3.2+、外部 `$ref`、自定义文档 schema dialect、cookie 参数、`allowReserved`、参数 `content`、matrix/label 样式、嵌套 URL/header 数组或对象、multipart 二进制文件和 `encoding` 覆盖。Cookie 等认证信息继续由配置中的 headers 和可信凭据绑定管理，不能通过工具参数覆盖。规范中的 `securitySchemes` 不会自动创建凭据。
+
 ## 6. 凭据与 OAuth
 
 ### 选择 headers 或 env
@@ -737,6 +778,47 @@ skill-cli --config oauth.json auth logout linear
 
 会话绑定配置来源、提供方、服务地址和 OAuth 选项，改变这些信息后需重新登录。OAuth 发现、令牌交换和刷新保持直连。飞书等配置示例见 examples/oauth.json，实际可用操作取决于服务与组织授权。
 
+### 预注册客户端、设备码与远端撤销
+
+若服务要求客户端密钥，在可信本地配置的 oauth 对象中增加以下字段。`client_secret_credential` 是系统凭据库条目的名字，不是密钥正文；先由可信环境提供变量，再保存。Bash 与 PowerShell 使用同一条 skill-cli 命令：
+
+```bash
+skill-cli auth set service-client --from-env SERVICE_CLIENT_SECRET
+```
+
+```json
+{
+  "providers": {
+    "service": {
+      "type": "mcp",
+      "transport": "http",
+      "url": "https://mcp.example.com/mcp",
+      "oauth": {
+        "client_id": "YOUR_REGISTERED_CLIENT_ID",
+        "redirect_url": "http://127.0.0.1:7332/oauth/callback",
+        "client_secret_credential": "service-client",
+        "token_endpoint_auth_method": "client_secret_basic",
+        "scopes": ["read"]
+      }
+    }
+  }
+}
+```
+
+将上述内容保存为 `registered-oauth.json`，按服务提供方的控制台填写真实地址、客户端 ID、已注册的本机回调地址与 scope。例子展示配置格式，不代表 example.com 提供可调用服务。认证方法支持显式选择 `client_secret_basic` 或 `client_secret_post`。客户端密钥只从 OS 凭据库读取，远程配置不能指定本地密钥引用；刷新时重新读取当前密钥，轮换后不必复制到 OAuth 会话。
+
+```bash
+skill-cli --config registered-oauth.json auth discover service
+skill-cli --config registered-oauth.json auth login service --browser
+skill-cli --config registered-oauth.json auth login service --device
+skill-cli --config registered-oauth.json auth logout service --revoke
+```
+
+`--device` 是替代浏览器回调的显式登录方式，仅在服务公布设备授权端点且已有注册客户端时使用；也可搭配 `--browser`。CLI 显示验证网址和用户码，不显示内部 device_code，按上游 interval 轮询，遇到 slow_down 延长间隔；超时、拒绝或取消不会保存新会话。设备登录不监听本机回调；当前预注册配置仍要求填写 redirect_url，设备流程不使用它。没有设备授权支持时明确报错，不自动切换认证。
+
+普通 `auth logout` 只删除本地会话。`--revoke` 先向匹配 issuer 的撤销端点请求撤销 refresh/access token，再删除本地会话；服务端失败时保留本地会话并返回错误，不宣称已撤销。如果第一枚令牌已撤销、第二枚失败，服务端可能已发生部分撤销，可显式重试或在服务账号页面处理；保留本地数据不保证令牌仍有效。撤销成功表示服务接受请求，不等于撤销所有其他客户端/账号授权。
+
+
 ## 7. 参数验证与契约检查
 
 ```bash
@@ -918,7 +1000,7 @@ skill-cli 是一个 Go 程序。一次性 CLI 在本进程完成配置、发现�
 | capability/discovery.go | 并发发现、匿名元数据缓存、TTL/通知失效 | 自写 Go；JSON 字节与内存 map |
 | capability/search.go | 分词、字段权重、BM25、拼写近似回退 | 自写 Go，仅标准库；没有 Bleve、Lucene、SQLite FTS 或向量库 |
 | capability/mcp.go | stdio、Streamable HTTP、SSE；工具发现与调用 | modelcontextprotocol/go-sdk v1.8.0 |
-| capability/openapi.go | 解析 OpenAPI 3.0，映射操作与参数到 HTTP | getkin/kin-openapi v0.153.0 |
+| capability/openapi.go | 解析 OpenAPI 3.0/3.1、规范化 Swagger 2.0，映射操作与参数到 HTTP | getkin/kin-openapi v0.153.0 |
 | capability/http.go | 请求构建、凭据注入、目标校验、重定向限制 | Go net/http |
 | capability/plan.go + mcp.go | 参数验证、契约摘要、受保护调用 | santhosh-tekuri/jsonschema/v6 v6.0.3；Go SHA-256 |
 | capability/bindings.go + internal/credentials | headers/env 模板；OS/env/command 凭据解析 | zalando/go-keyring v0.2.8 |
@@ -1006,10 +1088,23 @@ Windows 设置通常位于 `%APPDATA%\skill-cli\settings.json`，OAuth 锁通常
 
 源码入口：[凭据存储与错误处理](https://github.com/wolvever/skill-cli/blob/main/internal/credentials/credentials.go)、[模板解析](https://github.com/wolvever/skill-cli/blob/main/internal/capability/bindings.go)、[OAuth 分块与锁](https://github.com/wolvever/skill-cli/blob/main/internal/oauthclient/store.go)、[网关限制](https://github.com/wolvever/skill-cli/blob/main/internal/cli/cli.go)。
 
+### 调用诊断与运行统计
+
+```bash
+skill-cli --trace call demo.add a=2 b=3
+skill-cli --gateway http://127.0.0.1:8765 stats
+```
+
+`--trace` 用于统一调用命令：stdout 仍为结果 JSON，stderr 增加一条 JSON，包含 request_id、action、code、duration_ms，不包含目标、参数、响应正文或错误原文。HTTP 请求编号使用 `X-Skill-CLI-Request-ID`；已配置同名 Header 时保留原值。stdio 不增加 Header。参数解析等进入调用前的错误不生成调用事件。
+
+`stats` 必须通过 `--gateway` 和已有网关令牌访问，返回当前 Runtime 按动作的计数、错误数、执行中数量和累计耗时。没有操作名等无限标签；Runtime 更换会清零，不发送外部遥测。统计请求本身也计数，快照可能显示该请求仍在执行。
+
+stdio 子进程 stderr 对 CLI 显式注入环境的值做跨写入边界脱敏；不覆盖继承的全部环境、stdout 工具结果或未知业务密钥。
+
 ## 14. 支持范围
 
-支持 MCP stdio/HTTP/旧版 SSE 的工具调用，OpenAPI 3.0 JSON/YAML 的标量路径/查询/请求头参数、JSON body 和内部引用，以及直接 HTTP。不支持 Swagger 2、OpenAPI 3.1+、multipart、cookie 参数、外部引用和数组/对象形式的 URL/请求头参数。
+支持 MCP stdio/HTTP/旧版 SSE 的工具调用、OpenAPI 3.0.x/3.1.x 与 Swagger 2.0 JSON/YAML、内部引用、JSON body，以及直接 HTTP。OpenAPI 支持 query form 数组/平面对象、query deepObject 平面对象、query spaceDelimited/pipeDelimited 标量数组、path/header simple 数组/平面对象和有大小限制的 multipart 内联文本字段。Swagger formData、tsv/未知 collectionFormat、OpenAPI 3.2+、外部引用、cookie 参数、二进制文件上传和复杂 URL 序列化暂不支持，详细限制见 OpenAPI 与 HTTP 章节。
 
-GraphQL、gRPC、通用 JSON-RPC、SDK 生成及 MCP 资源/提示词/任务/订阅命令未暴露。OAuth 不支持设备授权、企业扩展、操作者提供的客户端密钥、撤销、代理/私网授权服务器。搜索、schema 校验和契约摘要都不能证明业务意图或权限。
+GraphQL、gRPC、通用 JSON-RPC、SDK 生成及 MCP 资源/提示词/任务/订阅命令未暴露。OAuth 支持显式设备授权、预注册客户端密钥和令牌撤销；企业扩展、代理/私网授权服务器仍不支持。搜索、schema 校验和契约摘要都不能证明业务意图或权限。
 
 更多：[HTML 手册](expert-guide.html)、[技术设计与交互图 HTML](architecture.html)、[技术设计 Markdown](technical-design.zh-CN.md)、[OAuth](oauth.md)、[凭据](credentials.md)、[公共服务](public-mcp-walkthrough.md)、[历史实验](../benchmarks/DISCOVERY-RESULTS.md)。

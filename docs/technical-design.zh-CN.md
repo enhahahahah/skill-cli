@@ -515,3 +515,26 @@ Windows 保留旧路径备份，使用改名与恢复步骤；Unix 备份旧内�
 升级命令、备份和失败恢复说明见[使用手册](usage.zh-CN.md)。
 
 相关文档：[使用手册](usage.zh-CN.md)、[HTML 使用手册](expert-guide.html)、[HTML 技术设计与交互图](architecture.html)。
+
+
+### 有界观测与诊断
+
+统一调用入口可用 `--trace` 向 stderr 输出请求编号、动作、结果码和耗时，参数、目标及错误正文不进入事件。HTTP 传输可携带本地随机生成的 `X-Skill-CLI-Request-ID`。Runtime 只保留固定动作集合的计数、错误、在途数量和累计耗时，通过已有鉴权网关的 stats 动作读取，不持久化或外传。stdio stderr 对显式注入的环境值保留缓冲尾部做跨块脱敏；继承环境与工具结果不在脱敏保证内。
+## OAuth 客户端扩展
+
+预注册客户端配置由本地 oauth.client_id、client_secret_credential 和 token_endpoint_auth_method 组成，支持 basic/post。引用仅允许可信本地配置，远端配置或 catalog_source 不能要求读取本地 keyring。密钥经现有 OS Store 读取；授权码交换、刷新和撤销才使用，普通元数据发现不发送。预注册密钥不复制到分块 OAuth 会话，刷新/撤销重新读取以支持轮换。DCR 仍保留原有公开客户端与服务端下发密钥行为。
+
+显式 auth login --device 使用 RFC8628：读取受保护资源与 issuer 元数据，取得公布的设备端点，向用户展示验证网址/用户码，按 interval 轮询；authorization_pending 继续等待，slow_down 加 5 秒，拒绝、到期、取消或未知错误结束。使用现有 golang.org/x/oauth2 DeviceAccessToken；请求保持有界、直连 DNS 检查、不跟随重定向。设备响应限制有效期 1–86,400 秒、间隔 0–3,600 秒、设备码 8 KiB、用户码 256 字节且拒绝控制字符。默认间隔 5 秒，登录总期限仍由 --login-timeout 限定。仅成功令牌入 OS 存储，设备码与用户码不持久化。要求预注册客户端，不为设备模式执行 DCR。
+
+固定版本 MCP SDK 不暴露 device_authorization_endpoint 且要求 PKCE。客户端从同一有界响应捕获该扩展；仅当 issuer 严格一致且公布设备端点时，允许解码设备专用元数据，随后验证所有实际使用端点。浏览器 Login 仍单独要求 authorization_endpoint 与 S256，不能借设备元数据绕过 PKCE。所有连接沿用地址验证。设备模式不监听回调，但预注册配置仍要求 redirect_url。
+
+显式 auth logout --revoke 实施 RFC7009：重取元数据并验证存储会话的 issuer/resource，撤销 refresh 和 access token 后才删除 OS 会话。无撤销端点、认证方法不兼容、重定向、网络/上游错误均明确失败，保留本地数据；部分远端撤销不会回滚，也不会自动重放业务调用。普通 logout 不增加远端请求。撤销端点成功只表示接受请求，不证明其他授权全部失效。
+
+协议参考：[RFC8628](https://www.rfc-editor.org/rfc/rfc8628)、[RFC7009](https://www.rfc-editor.org/rfc/rfc7009)。
+## OpenAPI 与 Swagger 输入兼容
+
+OpenAPI 3.0/3.1 JSON/YAML 继续由 kin-openapi 解析。Swagger 2.0 先通过 openapi2.UnmarshalFromData 与 openapi2conv.ToV3WithLoader 规范化到 3.0.3，再走相同的发现、describe 内部引用打包、schema 校验、请求构造、dry-run 和凭据检查；不新增依赖或另一条执行路径。版本头拒绝同时出现 swagger/openapi，所有 loader 禁用外部引用。来源下载不发送 provider 密钥。服务地址来自显式配置或规范 server/Swagger host+basePath，继续执行既有目标约束；规范 securityDefinitions 不自动认证。
+
+转换前将 Swagger query 数组省略的 collectionFormat 显式设为 csv，防止转换器默认 form/explode 改变原意；支持 csv/multi/ssv/pipes，拒绝 tsv/未知值，非 query 数组只支持 csv。Swagger formData 明确拒绝，可迁移到已有 OpenAPI multipart 内联文本接口。内部 definitions/parameters 引用保留并在转换器内解析，外部网络/文件引用不读取。
+
+query spaceDelimited/pipeDelimited 仅接受标量数组、explode=false。每个元素先独立 QueryEscape，再加入结构分隔符 %20 或 |；例如 pipe 元素 a|b 编码 a%7Cb，分隔符本身为 |，避免整串最后编码造成边界混淆。保持元素顺序和空数组 values=；嵌套值、对象/标量误用和跨参数 query 键冲突均在发送前失败。URL/header 其余序列化与认证头保护不变；dry-run 复用同一路径，零业务调用。该兼容范围不等于完整 Swagger/OpenAPI 符合性。

@@ -33,7 +33,7 @@ type options struct {
 	catalogTTL, providerTimeout                  time.Duration
 	discoveryConcurrency                         int
 	catalogMaxBytes                              int64
-	pretty                                       bool
+	pretty, trace                                bool
 	proxy, noProxy                               string
 }
 
@@ -72,6 +72,7 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 	root.PersistentFlags().StringVar(&o.config, "config", "skill-cli.json", "Local/HTTPS provider configuration; overrides the saved source")
 	root.PersistentFlags().StringVar(&o.proxy, "proxy", "", "HTTP(S) proxy override; credentials in the URL are not accepted")
 	root.PersistentFlags().StringVar(&o.noProxy, "no-proxy", "", "Comma-separated proxy bypass hosts/domains/IP ranges")
+	root.PersistentFlags().BoolVar(&o.trace, "trace", false, "Emit a bounded invocation trace on stderr, without arguments or credentials")
 	root.PersistentFlags().BoolVar(&o.pretty, "pretty", false, "Indent JSON output for reading; compact JSON remains the default for agents")
 	root.PersistentFlags().StringVar(&o.gateway, "gateway", "", "Invoke through a trusted gateway URL; no local provider config required")
 	root.PersistentFlags().StringVar(&o.tokenEnv, "gateway-token-env", "SKILL_CLI_GATEWAY_TOKEN", "Environment variable holding the gateway bearer token")
@@ -115,6 +116,12 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 		}
 		return nil
 	}
+	root.AddCommand(&cobra.Command{Use: "stats", Short: "Read in-memory counters from an authenticated local gateway", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
+		if o.gateway == "" {
+			return capability.InvalidArgument("stats requires --gateway")
+		}
+		return execute(c, o, capability.Request{Action: "stats"})
+	}})
 	var listLimit int
 	var listFull bool
 	var listRefresh bool
@@ -287,8 +294,13 @@ func readJSON(s string, stdin io.Reader, limit int64) (json.RawMessage, error) {
 	}
 	return json.RawMessage(b), nil
 }
-func execute(c *cobra.Command, o *options, req capability.Request) error {
-	ctx, cancel := context.WithTimeout(c.Context(), o.timeout)
+func execute(c *cobra.Command, o *options, req capability.Request) (result error) {
+	started := time.Now()
+	requestID := hostutil.NewRequestID()
+	if o.trace {
+		defer func() { writeTrace(c.ErrOrStderr(), requestID, req.Action, time.Since(started), result) }()
+	}
+	ctx, cancel := context.WithTimeout(hostutil.WithRequestID(c.Context(), requestID), o.timeout)
 	defer cancel()
 	var data any
 	var err error
@@ -340,6 +352,8 @@ func formatJSON(b []byte, pretty bool) []byte {
 
 type printedError struct{ error }
 
+func (e *printedError) Unwrap() error { return e.error }
+
 func gatewayURL(raw string) error {
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
@@ -368,6 +382,7 @@ func remote(ctx context.Context, o *options, r capability.Request) (any, error) 
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
+	hostutil.SetRequestID(req)
 	client := &http.Client{Transport: hostutil.Transport(), CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("gateway redirect refused") }}
 	resp, err := client.Do(req)
 	if err != nil {

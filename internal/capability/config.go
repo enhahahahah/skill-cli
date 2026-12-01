@@ -107,6 +107,9 @@ func LoadConfigContext(ctx context.Context, path string) (c Config, err error) {
 			p.CatalogSource = path
 		}
 		if p.CatalogSource != "" {
+			if p.OAuth != nil && p.OAuth.ClientSecretCredential != "" {
+				return c, fmt.Errorf("catalog providers cannot bind local OAuth client secrets")
+			}
 			if e := hostutil.RemoteURL(p.CatalogSource); e != nil {
 				return c, e
 			}

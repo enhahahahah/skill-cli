@@ -15,14 +15,18 @@ import (
 )
 
 type Discovery struct {
-	Resource                  string   `json:"resource"`
-	Issuer                    string   `json:"issuer"`
-	AuthorizationEndpoint     string   `json:"authorizationEndpoint"`
-	TokenEndpoint             string   `json:"tokenEndpoint"`
-	RegistrationEndpoint      string   `json:"registrationEndpoint,omitempty"`
-	ClientIDMetadataSupported bool     `json:"clientIdMetadataSupported"`
-	Scopes                    []string `json:"scopesSupported,omitempty"`
-	metadata                  *oauthex.AuthServerMeta
+	TokenEndpointAuthMethods      []string `json:"tokenEndpointAuthMethodsSupported,omitempty"`
+	RevocationEndpointAuthMethods []string `json:"revocationEndpointAuthMethodsSupported,omitempty"`
+	DeviceAuthorizationEndpoint   string   `json:"deviceAuthorizationEndpoint,omitempty"`
+	RevocationEndpoint            string   `json:"revocationEndpoint,omitempty"`
+	Resource                      string   `json:"resource"`
+	Issuer                        string   `json:"issuer"`
+	AuthorizationEndpoint         string   `json:"authorizationEndpoint"`
+	TokenEndpoint                 string   `json:"tokenEndpoint"`
+	RegistrationEndpoint          string   `json:"registrationEndpoint,omitempty"`
+	ClientIDMetadataSupported     bool     `json:"clientIdMetadataSupported"`
+	Scopes                        []string `json:"scopesSupported,omitempty"`
+	metadata                      *oauthex.AuthServerMeta
 }
 
 // Discover does unauthenticated GETs only. DCR, browser consent and token
@@ -108,14 +112,28 @@ func (m *Manager) discover(ctx context.Context, h *http.Client) (*Discovery, err
 	if secureURL(issuer, localResource(m.resource)) != nil {
 		return nil, failed(nil, "unsafe OAuth issuer")
 	}
+	capture := &metadataExtensions{next: h.Transport, issuer: issuer}
+	h.Transport = capture
 	asm, e := auth.GetAuthServerMetadata(ctx, issuer, h)
+	h.Transport = capture.next
+	// The pinned SDK requires PKCE metadata even for RFC8628-only issuers.
+	// Accept only an exact-issuer device document from that same bounded
+	// response; every endpoint we use is validated below and on actual dial.
+	if e != nil && capture.device != "" && capture.metadata != nil {
+		asm = capture.metadata
+		e = nil
+	}
 	if e != nil || asm == nil {
 		return nil, failed(ctx.Err(), "authorization-server metadata or PKCE validation failed")
 	}
-	if !slices.Contains(asm.CodeChallengeMethodsSupported, "S256") {
-		return nil, failed(nil, "authorization server must advertise PKCE S256")
+	if capture.device == "" && !slices.Contains(asm.CodeChallengeMethodsSupported, "S256") {
+		return nil, failed(nil, "authorization server must advertise PKCE S256 or device authorization")
 	}
-	for _, endpoint := range []string{asm.AuthorizationEndpoint, asm.TokenEndpoint} {
+	endpoints := []string{asm.TokenEndpoint}
+	if asm.AuthorizationEndpoint != "" || capture.device == "" {
+		endpoints = append(endpoints, asm.AuthorizationEndpoint)
+	}
+	for _, endpoint := range endpoints {
 		if secureURL(endpoint, localResource(m.resource)) != nil {
 			return nil, failed(nil, "unsafe OAuth endpoint")
 		}
@@ -123,5 +141,10 @@ func (m *Manager) discover(ctx context.Context, h *http.Client) (*Discovery, err
 	if asm.RegistrationEndpoint != "" && secureURL(asm.RegistrationEndpoint, localResource(m.resource)) != nil {
 		return nil, failed(nil, "unsafe OAuth registration endpoint")
 	}
-	return &Discovery{Resource: prm.Resource, Issuer: asm.Issuer, AuthorizationEndpoint: asm.AuthorizationEndpoint, TokenEndpoint: asm.TokenEndpoint, RegistrationEndpoint: asm.RegistrationEndpoint, ClientIDMetadataSupported: asm.ClientIDMetadataDocumentSupported, Scopes: prm.ScopesSupported, metadata: asm}, nil
+	for _, endpoint := range []string{capture.device, asm.RevocationEndpoint} {
+		if endpoint != "" && secureURL(endpoint, localResource(m.resource)) != nil {
+			return nil, failed(nil, "unsafe optional OAuth endpoint")
+		}
+	}
+	return &Discovery{TokenEndpointAuthMethods: asm.TokenEndpointAuthMethodsSupported, RevocationEndpointAuthMethods: asm.RevocationEndpointAuthMethodsSupported, DeviceAuthorizationEndpoint: capture.device, RevocationEndpoint: asm.RevocationEndpoint, Resource: prm.Resource, Issuer: asm.Issuer, AuthorizationEndpoint: asm.AuthorizationEndpoint, TokenEndpoint: asm.TokenEndpoint, RegistrationEndpoint: asm.RegistrationEndpoint, ClientIDMetadataSupported: asm.ClientIDMetadataDocumentSupported, Scopes: prm.ScopesSupported, metadata: asm}, nil
 }

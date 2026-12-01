@@ -15,11 +15,13 @@ import (
 )
 
 type Config struct {
-	ClientID            string   `json:"client_id,omitempty"`
-	ClientIDMetadataURL string   `json:"client_id_metadata_url,omitempty"`
-	RedirectURL         string   `json:"redirect_url,omitempty"`
-	Issuer              string   `json:"issuer,omitempty"`
-	Scopes              []string `json:"scopes,omitempty"`
+	ClientSecretCredential  string   `json:"client_secret_credential,omitempty"`
+	TokenEndpointAuthMethod string   `json:"token_endpoint_auth_method,omitempty"`
+	ClientID                string   `json:"client_id,omitempty"`
+	ClientIDMetadataURL     string   `json:"client_id_metadata_url,omitempty"`
+	RedirectURL             string   `json:"redirect_url,omitempty"`
+	Issuer                  string   `json:"issuer,omitempty"`
+	Scopes                  []string `json:"scopes,omitempty"`
 }
 
 func fault(code, message, hint string) error {
@@ -50,7 +52,7 @@ func localResource(resource string) bool {
 }
 func Validate(resource string, c Config) error {
 	bad := func() error {
-		return fault("CONFIG_ERROR", "invalid OAuth provider configuration", "Use a remote HTTP/SSE MCP URL without query/fragment, HTTPS (loopback IP HTTP for tests), a loopback callback, and public-client configuration.")
+		return fault("CONFIG_ERROR", "invalid OAuth provider configuration", "Use remote HTTP/SSE MCP, HTTPS (loopback IP HTTP for tests), a loopback callback, and a public client or an explicit OS credential reference with basic/post authentication.")
 	}
 	if secureURL(resource, true) != nil {
 		return bad()
@@ -60,6 +62,13 @@ func Validate(resource string, c Config) error {
 		return bad()
 	}
 	if c.ClientID != "" && c.ClientIDMetadataURL != "" {
+		return bad()
+	}
+	if c.ClientSecretCredential != "" {
+		if c.ClientID == "" || !credentials.ValidName(c.ClientSecretCredential) || (c.TokenEndpointAuthMethod != "client_secret_basic" && c.TokenEndpointAuthMethod != "client_secret_post") {
+			return bad()
+		}
+	} else if c.TokenEndpointAuthMethod != "" && c.TokenEndpointAuthMethod != "none" {
 		return bad()
 	}
 	if c.ClientIDMetadataURL != "" {

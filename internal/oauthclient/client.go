@@ -40,6 +40,9 @@ func (m *Manager) Login(ctx context.Context, redirect string, fetch FetchCode) e
 	if e != nil {
 		return e
 	}
+	if d.AuthorizationEndpoint == "" || !slices.Contains(d.metadata.CodeChallengeMethodsSupported, "S256") {
+		return failed(nil, "browser authorization requires an authorization endpoint and PKCE S256")
+	}
 	if validateBrowserDestination(ctx, d.AuthorizationEndpoint, localResource(m.resource)) != nil {
 		return failed(ctx.Err(), "unsafe OAuth authorization destination")
 	}
@@ -79,6 +82,9 @@ func (m *Manager) Login(ctx context.Context, redirect string, fetch FetchCode) e
 			return fault("OAUTH_UNSUPPORTED", "unsupported OAuth client authentication method", "Use none, client_secret_basic or client_secret_post with the provider.")
 		}
 	}
+	if e = m.configureClientSecret(&c, d); e != nil {
+		return e
+	}
 	var nonce [32]byte
 	if _, e = rand.Read(nonce[:]); e != nil {
 		return failed(nil, "could not generate OAuth state")
@@ -103,7 +109,7 @@ func (m *Manager) Login(ctx context.Context, redirect string, fetch FetchCode) e
 	if e = validToken(token); e != nil {
 		return e
 	}
-	return m.save(&session{Version: 1, Resource: m.resource, Audience: d.Resource, Issuer: d.Issuer, OAuth: c, Token: *token})
+	return m.saveLogin(d, c, token)
 }
 
 // A small disposable keyring item verifies writability without altering the
@@ -157,6 +163,11 @@ func (m *Manager) Token(ctx context.Context) (string, error) {
 	}
 	h := newHTTPClient(localResource(m.resource))
 	defer h.CloseIdleConnections()
+	if m.cfg.ClientSecretCredential != "" {
+		if e = m.configureClientSecret(&s.OAuth, nil); e != nil {
+			return "", e
+		}
+	}
 	// Add RFC 8707 resource binding on refresh as well as code exchange.
 	h.Transport = &refreshTransport{next: h.Transport, endpoint: s.OAuth.Endpoint.TokenURL, resource: s.Audience}
 	t, e := s.OAuth.TokenSource(context.WithValue(ctx, oauth2.HTTPClient, h), &s.Token).Token()
@@ -170,6 +181,9 @@ func (m *Manager) Token(ctx context.Context) (string, error) {
 		return "", e
 	}
 	s.Token = *t
+	if m.cfg.ClientSecretCredential != "" {
+		s.OAuth.ClientSecret = ""
+	}
 	if e = m.save(s); e != nil {
 		return "", e
 	}

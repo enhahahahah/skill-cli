@@ -26,6 +26,7 @@ type Provider interface {
 	Close() error
 }
 type Runtime struct {
+	metrics        runtimeMetrics
 	config         Config
 	mu             sync.Mutex
 	providers      map[string]Provider
@@ -259,7 +260,9 @@ type Request struct {
 	Body             json.RawMessage     `json:"body,omitempty"`
 }
 
-func (r *Runtime) Execute(ctx context.Context, req Request) (any, error) {
+func (r *Runtime) Execute(ctx context.Context, req Request) (data any, err error) {
+	finish := r.metrics.begin(req.Action)
+	defer func() { finish(err) }()
 	// Runtime shutdown cancels in-flight work even when an embedding caller
 	// supplied context.Background. Reload drains before calling Close.
 	child, cancel := context.WithCancel(ctx)
@@ -288,6 +291,8 @@ func (r *Runtime) Execute(ctx context.Context, req Request) (any, error) {
 		return nil, InvalidArgument("refresh applies to metadata discovery only")
 	}
 	switch req.Action {
+	case "stats":
+		return r.Stats(), nil
 	case "list", "search":
 		if req.Match != "" && req.Match != "ranked" && req.Match != "substring" {
 			return nil, InvalidArgument("match must be ranked or substring")

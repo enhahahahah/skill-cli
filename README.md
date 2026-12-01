@@ -4,13 +4,13 @@ A Go CLI for AI agents and scripts to discover, inspect, and invoke MCP tools an
 
 Read the standalone [visual expert guide](docs/expert-guide.html) for command examples, architecture diagrams, MCP/OpenAPI adapters, OAuth and error recovery. Download and open the HTML file in a browser; it works offline.
 
-**Working alpha.** Supports MCP over stdio, Streamable HTTP and legacy SSE; OpenAPI 3.0 JSON/YAML; and direct HTTP requests with query parameters, headers, and JSON bodies. An optional authenticated loopback gateway retains MCP connections and resolves provider credentials outside the calling CLI. Discovery stays small; operation schemas are requested separately. [Skillhub comparison and merge decisions](docs/skillhub-merge.md).
+**Working alpha.** Supports MCP over stdio, Streamable HTTP and legacy SSE; OpenAPI 3.0.x/3.1.x and normalized Swagger 2.0 JSON/YAML; and direct HTTP requests with query parameters, headers, and JSON bodies. An optional authenticated loopback gateway retains MCP connections and resolves provider credentials outside the calling CLI. Discovery stays small; operation schemas are requested separately. [Skillhub comparison and merge decisions](docs/skillhub-merge.md).
 
 Named credentials now support the OS keyring, environment variables and existing secret-manager commands. Agents can validate calls with `--dry-run` and request explicitly marked partial discovery with `search --best-effort`. See the [credential guide](docs/credentials.md) and [prioritized agent-calling research](docs/research/agent-calling-improvements.md).
 
 The next batch adds connection-free provider search, bounded parallel discovery, optional gateway catalog caching and validated plans with fresh contract guards. See [discovery and plans](docs/discovery-and-plans.md) and the [controlled measurements](benchmarks/DISCOVERY-RESULTS.md).
 
-Explicit [MCP OAuth login](docs/oauth.md) now supports discovery, PKCE, a loopback callback, OS keyring sessions and pre-request refresh. Try the [public-service walkthrough](docs/public-mcp-walkthrough.md) or the [actionable demo error](docs/demo-errors.md). Use `--pretty` for readable JSON and `list --tools` to enumerate operations across providers.
+Explicit [MCP OAuth login](docs/oauth.md) now supports discovery, PKCE, a loopback callback, OS keyring sessions, pre-request refresh, pre-registered confidential clients, explicit device consent and token revocation. Try the [public-service walkthrough](docs/public-mcp-walkthrough.md) or the [actionable demo error](docs/demo-errors.md). Use `--pretty` for readable JSON and `list --tools` to enumerate operations across providers.
 
 
 中文完整操作手册（Bash / PowerShell 双版本）：[usage.zh-CN.md](docs/usage.zh-CN.md)。
@@ -115,9 +115,9 @@ The last two commands return the same issue-search data through MCP and OpenAPI.
 | `auth status [name] [--check]` | Check source readiness; command sources run only with `--check` |
 | `auth delete <name>` | Delete one local OS item; does not revoke the upstream token |
 | `auth discover <provider>` | Inspect public OAuth metadata without registration or login |
-| `auth login <provider> [--browser]` | Explicit OAuth consent with PKCE; store the session in the OS keyring |
+| `auth login <provider> [--browser] [--device]` | Explicit PKCE or advertised device consent; store successful tokens in OS keyring |
 | `auth status [provider] --oauth` | Read local OAuth state without refreshing or contacting the provider |
-| `auth logout <provider>` | Delete the local OAuth session; does not revoke the provider grant |
+| `auth logout <provider> [--revoke]` | Delete local OAuth session; --revoke first requests refresh/access token revocation |
 
 Operational stdout is exactly one JSON envelope. Global `--pretty` indents it; compact output remains the default. Help/version are plain text; OAuth login URLs go to stderr. Both protocol errors and MCP `isError` results exit **1**, preserving tool-error data when available:
 
@@ -237,9 +237,13 @@ The gateway binds only to loopback, validates Host, rejects browser Origins, lim
 
 ## OpenAPI support and current limits
 
-OpenAPI 3.0 JSON/YAML supports operation IDs (fallback: `get:/path`), path/query/header scalar parameters, JSON bodies validated against the schema, internal references, and configured/environment authentication. `describe` bundles only transitively referenced schema components. Parameter location/name collisions and body-name collisions fail explicitly. Path/operation server overrides, cookie/array/object parameters, multipart, external references, Swagger 2, and OpenAPI 3.1+ are not implemented. Unsupported parameter forms fail before invocation when supplied. `securitySchemes` do not automatically authenticate; use explicit environment bindings.
+OpenAPI 3.0.x/3.1.x and normalized Swagger 2.0 JSON/YAML support operation IDs (fallback: `get:/path`), JSON bodies, internal references, and explicit credential bindings. OpenAPI 3.1 validation uses kin-openapi's JSON Schema 2020-12 mode, including `const`, union types, `prefixItems`, boolean schemas and `$ref` siblings. Query `form` handles scalar arrays and flat objects; `deepObject` handles flat objects with `explode=true`. Query `spaceDelimited`/`pipeDelimited` handle scalar arrays with `explode=false`; structural separators are added after component escaping. Path/header `simple` handles scalars, scalar arrays and flat objects. Query/path components are escaped individually, preserving literal commas and slashes. Multipart bodies accept inline scalar fields or arrays of scalars from the `body` JSON object, with a total encoded size limit; they never read local files. See the [Chinese manual](docs/usage.zh-CN.md) for examples.
 
-GraphQL, gRPC, general JSON-RPC, semantic search, SDK/CLI generation, result storage, async tasks, prompts/resources/subscriptions, cross-principal session pools, audit logging, rate limits, and approval policies remain roadmap items. Initial OAuth login/refresh supports remote MCP with published metadata and public-client registration options; device grants, operator-supplied confidential clients, enterprise extensions and token revocation remain unsupported. See [OAuth scope and validation](docs/oauth.md); this is not full MCP authorization conformance. Protocol-specific interfaces should own those lifecycle features rather than overloading synchronous invocation.
+Swagger 2.0 uses the same `import NAME -type=openapi` command. See [examples/swagger2.yaml](examples/swagger2.yaml). Array `collectionFormat` supports csv (including omitted default), multi, ssv and pipes for query parameters; non-query arrays use csv. Internal definitions/parameter references and JSON bodies are normalized using the existing kin-openapi converter. Security definitions do not acquire credentials or trigger OAuth.
+
+Unsupported forms fail before the HTTP call: Swagger formData and unsupported collectionFormat (including tsv), OpenAPI 3.2+, external references, cookie parameters, `allowReserved`, parameter `content`, matrix/label styles, nested URL/header arrays or objects, multipart binary files and multipart encoding overrides. Path/operation server overrides are also unsupported. `securitySchemes` do not automatically authenticate; use explicit credential bindings. Distinct exploded query parameters cannot collide on a key. Header component commas/equals are rejected because there is no standard header percent-decoding step. `describe` bundles transitively referenced schemas and includes multipart input.
+
+GraphQL, gRPC, general JSON-RPC, semantic search, SDK/CLI generation, result storage, async tasks, prompts/resources/subscriptions, cross-principal session pools, audit logging, rate limits, and approval policies remain roadmap items. Initial OAuth login/refresh supports remote MCP with published metadata and public-client registration options; explicit device grants, operator-supplied confidential clients and token revocation are supported; enterprise extensions remain unsupported. See [OAuth scope and validation](docs/oauth.md); this is not full MCP authorization conformance. Protocol-specific interfaces should own those lifecycle features rather than overloading synchronous invocation.
 
 ## Development and provenance
 
