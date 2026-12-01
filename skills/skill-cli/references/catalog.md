@@ -1,0 +1,20 @@
+# Remote skill collection
+
+Use this reference for a configured `/api/v1/skills` gateway, not a JSON provider configuration URL or the local `--gateway` runtime.
+
+```sh
+skill-cli catalog status
+skill-cli search "search repository issues" --limit 5
+skill-cli list github
+skill-cli search "search issues" --provider github --limit 3
+skill-cli describe github.search_issues
+skill-cli call github.search_issues query=login
+```
+
+These examples assume catalog mode was already selected. Explicit selection is `--catalog https://gateway.example.com/api/v1/skills --catalog-credential ALIAS`. Setup uses `catalog use URL --credential ALIAS`, with a named OS-keyring token provisioned by the trusted operator. `catalog clear` removes the saved selection; it does not revoke a token. `config use` selects native mode instead. Do not switch modes to work around authentication failures.
+
+Global search/list returns `{items,next_cursor,...}` containing skill summaries, normally five per page (maximum fifty). Follow the returned opaque cursor with `--cursor`; do not fabricate or combine cursors from different searches/identities. An expired cursor requires a fresh search. Selecting a skill loads only its JSON definition; local search within it returns operation candidates. `describe skill.operation` prints the chosen schema, not all schemas. Native-only `list --tools`, `--refresh` and `--providers` are not catalog shortcuts.
+
+`plan`, `call --dry-run` and `--expect-contract` retain their no-invocation/contract checks. Calls include the selected revision. A revision conflict reloads metadata but does not replay the operation; inspect and validate the new definition before deciding on another call. Cache files are metadata, never an authorization grant. They are partitioned by collection/token digest and revalidated with conditional GET; denied or failed requests do not use stale data.
+
+The collection token authorizes the caller at the production gateway; provider credentials remain server-side. The local CLI's schema checks and operator skill instructions are not substitutes for gateway tenant/resource authorization or approvals. Three gateway operations are sufficient: search summaries, get one skill, invoke one selected operation.

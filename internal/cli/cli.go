@@ -91,8 +91,18 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 	root.PersistentFlags().IntVar(&o.discoveryConcurrency, "discovery-concurrency", 4, "Maximum parallel provider discovery operations, 1-32")
 	root.PersistentFlags().DurationVar(&o.providerTimeout, "provider-timeout", 10*time.Second, "Per-provider metadata deadline; 0 uses only the overall request deadline")
 	root.PersistentPreRunE = func(c *cobra.Command, _ []string) error {
+		if c.Name() == "capabilities" {
+			if o.outputFile != "" || o.storeResult {
+				return capability.InvalidArgument("capabilities does not persist output; use shell redirection for this public command contract")
+			}
+			if o.maxBytes < 1 || o.maxBytes > 1<<30 {
+				return capability.InvalidArgument("invalid max-bytes")
+			}
+			return validateOutput(o)
+		}
 		if err := validateOutput(o); err != nil {
 			return err
+
 		}
 		if c.Flags().Changed("profile") && !validProfileName(o.profile) {
 			return capability.InvalidArgument("invalid profile name")
@@ -271,7 +281,7 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 		}
 		return serveGateway(c.Context(), o, listen, c.ErrOrStderr())
 	}
-	root.AddCommand(gatewayCommand(o), catalogCommand(o), list, search, describe, call, plan, request, serve, authCommand(o), configCommand(o), proxyCommand(o), upgradeCommand(o), unifiedImportCommand(o))
+	root.AddCommand(capabilitiesCommand(o), gatewayCommand(o), catalogCommand(o), list, search, describe, call, plan, request, serve, authCommand(o), configCommand(o), proxyCommand(o), upgradeCommand(o), unifiedImportCommand(o))
 	root.AddCommand(&cobra.Command{Use: "version", Short: "Print CLI version and platform as JSON", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error { return printResult(c, o, versionInfo(), nil) }})
 	root.AddCommand(resultCommand(o))
 	return root

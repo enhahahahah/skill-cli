@@ -540,6 +540,9 @@ OpenAPI 3.0/3.1 JSON/YAML 继续由 kin-openapi 解析。Swagger 2.0 先通过 o
 query spaceDelimited/pipeDelimited 仅接受标量数组、explode=false。每个元素先独立 QueryEscape，再加入结构分隔符 %20 或 |；例如 pipe 元素 a|b 编码 a%7Cb，分隔符本身为 |，避免整串最后编码造成边界混淆。保持元素顺序和空数组 values=；嵌套值、对象/标量误用和跨参数 query 键冲突均在发送前失败。URL/header 其余序列化与认证头保护不变；dry-run 复用同一路径，零业务调用。该兼容范围不等于完整 Swagger/OpenAPI 符合性。
 
 
+## Agent 入口与渐进式 CLI 接口
+
+通用 skill 按配置、回环执行网关与远端 skill 目录区分入口，不枚举插件。capabilities 默认仅输出本机程序支持的协议与顶层命令索引；capabilities COMMAND SUBCOMMAND 通过 Cobra 已注册命令提取一个命令的语法及 flag 类型、描述与声明默认值。接口不解析用户配置或访问凭据，不能把当前 flag 值当作默认值回显。schema_version 用于机器接口兼容识别，具体插件仍走 search/describe/call。新命令注册后自动出现在索引；旧发行版可用 --help，agent 无需因每个插件上架而更新 skill。
 ## 结果处理与本地结果存储
 
 统一 CLI 输出入口在 native、local gateway、remote catalog 执行之后处理输出。internal/outputs 提供有界 JSON Pointer 投影、私有文件暂存和原子发布；internal/resultstore 负责 OS 用户/不可变 profile ID 分区、随机句柄、TTL、配额和跨进程文件锁。协议 Runtime 不依赖结果存储；默认没有结果磁盘写入。
@@ -558,3 +561,4 @@ result get → 长度/摘要/envelope 检查 → 同一投影与输出入口
 结果目录为 UserCacheDir/skill-cli/results/<SHA256(profileID-or-default)>/（SKILL_CLI_HOME 覆盖基础目录）。每条记录是有界 JSON 元数据头、换行、完整 envelope 载荷；头只含版本、ref、字节数、创建/过期时间、SHA256。句柄仅 result_+32位随机十六进制，不含服务端路径。list/quota/TTL 仅读元数据头和文件大小，get 才读取并校验载荷，避免 list 载入所有大结果。private目录/文件权限不等于加密或隔离同 OS 用户/管理员；profile 分区防止误混用，不是强安全边界。
 
 TTL 默认24小时、范围1秒至7天，按本机时钟在被访问分区中惰性清理，不承诺时点擦除。删除/重建profile留下的旧ID分区需操作者维护，没有根目录级后台清理或全局配额；单profile默认256MiB、上限1GiB、最多4096项，异常普通暂存文件同样计费，未知非普通路径失败。损坏头计入配额并可按ref删除；payload摘要在get时核验。配额不足不淘汰未过期记录。存储使用现有 flock 协调同profile跨进程操作，不使用 SQLite、数据库服务或后台线程。OS凭据不会被枚举写入元数据，但调用结果可能自行含有敏感内容，显式保存意味着落盘该载荷。远端撤权不删除本地副本。
+
