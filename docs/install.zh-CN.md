@@ -27,7 +27,12 @@ base="https://github.com/wolvever/skill-cli/releases/download/$version"
 mkdir -p "$HOME/.local/bin"
 curl -fL "$base/$asset" -o "$download_dir/$asset" &&
 curl -fL "$base/checksums.txt" -o "$download_dir/checksums.txt" &&
-(cd "$download_dir" && awk -v name="$asset" '$2 == name {print}' checksums.txt | shasum -a 256 -c -) &&
+(cd "$download_dir" &&
+  if command -v sha256sum >/dev/null 2>&1; then
+    awk -v name="$asset" '$2 == name {print}' checksums.txt | sha256sum -c -
+  else
+    awk -v name="$asset" '$2 == name {print}' checksums.txt | shasum -a 256 -c -
+  fi) &&
 install -m 755 "$download_dir/$asset" "$HOME/.local/bin/skill-cli" &&
 "$HOME/.local/bin/skill-cli" version
 export PATH="$HOME/.local/bin:$PATH"

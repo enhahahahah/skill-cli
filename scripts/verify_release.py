@@ -43,6 +43,10 @@ def verify_release(directory, version, probe=True):
     root = Path(directory).resolve()
     expected = {asset_name(*target) for target in PLATFORMS}
     manifest = root / "checksums.txt"
+    if {path.name for path in root.iterdir()} != expected | {"checksums.txt"}:
+        raise ValueError("release directory must contain exactly the six binaries and checksums.txt")
+    if manifest.is_symlink() or not manifest.is_file():
+        raise ValueError("invalid checksum manifest file")
     if manifest.stat().st_size > 1 << 20:
         raise ValueError("oversized checksum manifest")
     checksums = {}
@@ -89,7 +93,7 @@ def verify_release(directory, version, probe=True):
         metadata = value.get("data") if isinstance(value, dict) else None
         if not isinstance(metadata, dict):
             raise ValueError("invalid native release version response")
-        if (not value.get("ok") or metadata.get("version") != version
+        if (value.get("ok") is not True or metadata.get("version") != version
                 or metadata.get("os") != system or metadata.get("arch") != arch
                 or metadata.get("installation_method") != "standalone"
                 or metadata.get("distribution") != "standalone"

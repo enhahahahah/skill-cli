@@ -51,6 +51,6 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           (cd dist && sha256sum skill-cli_* > checksums.txt)
-          python3 -m unittest discover -s scripts -p 'test_verify_release.py'
+          python3 -m unittest discover -s scripts -p 'test_verify_release*.py'
           python3 scripts/verify_release.py --dir dist --version "$GITHUB_REF_NAME"
           gh release create "$GITHUB_REF_NAME" dist/* --draft --verify-tag --generate-notes
