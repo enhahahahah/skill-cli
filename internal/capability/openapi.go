@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/getkin/kin-openapi/openapi3"
+	"github.com/wolvever/skill-cli/internal/hostutil"
 	"io"
 	"mime/multipart"
 	"net"
@@ -30,28 +31,23 @@ type openAPIProvider struct {
 	jsonSchema2020 bool
 }
 
-func newOpenAPI(ctx context.Context, c ProviderConfig, limit int64) (Provider, error) {
+func newOpenAPI(ctx context.Context, c ProviderConfig, limit int64) (provider Provider, resultErr error) {
 	var data []byte
 	var err error
+	ctx = hostutil.WithSourceAccess(ctx, c.sourceAccess)
+	privateSpec := hostutil.HasSourceBinding(ctx, c.Spec)
+	if c.CatalogSource != "" {
+		sourceOrigin, _ := hostutil.SourceOrigin(c.CatalogSource)
+		specOrigin, _ := hostutil.SourceOrigin(c.Spec)
+		privateSpec = privateSpec && sourceOrigin == specOrigin
+	}
+	defer func() {
+		if resultErr != nil && privateSpec {
+			resultErr = NewFault("CONFIG_ERROR", "private API specification download or validation failed", "Check the source binding and specification; private response details are omitted.", nil)
+		}
+	}()
 	if isHTTP(c.Spec) {
-		if err = validateURL(c.Spec); err != nil {
-			return nil, err
-		}
-		req, e := http.NewRequestWithContext(ctx, "GET", c.Spec, nil)
-		if e != nil {
-			return nil, e
-		}
-		// Spec acquisition is unauthenticated: never forward provider credentials to a spec host.
-		h, _ := httpClient(ProviderConfig{CatalogSource: c.CatalogSource}, limit)
-		resp, e := h.Do(req)
-		if e != nil {
-			return nil, e
-		}
-		defer resp.Body.Close()
-		if resp.StatusCode != 200 {
-			return nil, fmt.Errorf("spec fetch returned HTTP %d", resp.StatusCode)
-		}
-		data, err = readBounded(resp.Body, limit)
+		data, err = hostutil.FetchSource(ctx, c.Spec, limit, c.CatalogSource)
 	} else {
 		f, e := os.Open(c.Spec)
 		if e != nil {
@@ -66,6 +62,9 @@ func newOpenAPI(ctx context.Context, c ProviderConfig, limit int64) (Provider, e
 	// External refs are disabled to avoid hidden filesystem/network reads. Internal $refs work.
 	doc, err := loadOpenAPIDocument(ctx, data)
 	if err != nil {
+		if privateSpec {
+			return nil, errors.New("private API specification validation failed; response details omitted")
+		}
 		return nil, err
 	}
 	if !strings.HasPrefix(doc.OpenAPI, "3.0.") && !strings.HasPrefix(doc.OpenAPI, "3.1.") {

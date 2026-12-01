@@ -34,6 +34,9 @@ type Client struct {
 	base, token, cache, identity string
 	http                         *http.Client
 	maxBytes                     int64
+	secrets                      []string
+	observe                      func(*http.Response)
+	dispatched                   *bool
 }
 
 // Identity is the opaque partition identifier for this gateway and credential.
@@ -147,6 +150,9 @@ func decode(data []byte, v any) error {
 	return nil
 }
 func (c *Client) request(ctx context.Context, method, path string, query url.Values, body []byte, etag string) (*http.Response, error) {
+	return c.requestHeaders(ctx, method, path, query, body, etag, nil)
+}
+func (c *Client) requestHeaders(ctx context.Context, method, path string, query url.Values, body []byte, etag string, extra http.Header) (*http.Response, error) {
 	if int64(len(body)) > c.maxBytes {
 		return nil, fault("INVALID_ARGUMENT", "gateway arguments exceed byte limit", "Reduce the argument payload or increase --max-bytes.")
 	}
@@ -167,12 +173,21 @@ func (c *Client) request(ctx context.Context, method, path string, query url.Val
 	if etag != "" {
 		req.Header.Set("If-None-Match", etag)
 	}
+	for k, values := range extra {
+		req.Header[k] = values
+	}
+	if c.dispatched != nil {
+		*c.dispatched = true
+	}
 	resp, err := c.http.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
 		return nil, fault("PROVIDER_UNAVAILABLE", "skill gateway request failed", "Check the gateway URL, network and proxy; operations are never automatically replayed.")
+	}
+	if c.observe != nil {
+		c.observe(resp)
 	}
 	return resp, nil
 }
@@ -209,8 +224,10 @@ func (c *Client) responseError(resp *http.Response) error {
 	var envelope struct {
 		Code string `json:"code"`
 	}
-	if json.Unmarshal(b, &envelope) == nil && errorCode.MatchString(envelope.Code) && !strings.Contains(envelope.Code, c.token) {
-		code = envelope.Code
+	if json.Unmarshal(b, &envelope) == nil && errorCode.MatchString(envelope.Code) && !c.containsSecret(envelope.Code) {
+		if envelope.Code != "REVISION_CHANGED" || resp.StatusCode == http.StatusConflict {
+			code = envelope.Code
+		}
 	}
 	hint := "Check the gateway response contract and upstream availability. Do not replay uncertain operations."
 	switch code {
@@ -267,6 +284,9 @@ func (c *Client) Search(ctx context.Context, query string, limit int, cursor str
 			return result, invalidResponse()
 		}
 		seen[s.ID] = true
+	}
+	if c.containsJSONSecret(result) {
+		return SearchResult{}, invalidResponse()
 	}
 	return result, nil
 }
@@ -356,6 +376,9 @@ func (c *Client) Get(ctx context.Context, id string) (Skill, error) {
 	if err != nil {
 		return Skill{}, invalidResponse()
 	}
+	if c.containsJSONSecret(entry) {
+		return Skill{}, invalidResponse()
+	}
 	if err = hostutil.AtomicWrite(path, encoded, 0600); err != nil {
 		return Skill{}, fault("CACHE_ERROR", "cannot publish catalog cache", "The new configuration was not published completely.")
 	}
@@ -375,10 +398,17 @@ func (c *Client) loadCache(path, id string) (cacheEntry, bool) {
 	if decode(b, &entry) != nil || entry.Identity != c.identity || validateSkill(entry.Skill, id) != nil || entry.ETag != "" && !validText(entry.ETag, 8192) {
 		return entry, false
 	}
+	if c.containsJSONSecret(entry) {
+		_ = os.Remove(path)
+		return cacheEntry{}, false
+	}
 	return entry, true
 }
 
 func (c *Client) Invoke(ctx context.Context, id, operation, revision string, args map[string]any) (any, error) {
+	return c.invoke(ctx, id, operation, revision, args, nil)
+}
+func (c *Client) invoke(ctx context.Context, id, operation, revision string, args map[string]any, extra http.Header) (any, error) {
 	if !skillID.MatchString(id) || !validText(operation, 256) || !validText(revision, 256) {
 		return nil, fault("INVALID_ARGUMENT", "invalid skill, operation or revision", "Describe the selected skill before invoking an operation.")
 	}
@@ -393,7 +423,7 @@ func (c *Client) Invoke(ctx context.Context, id, operation, revision string, arg
 	if err != nil {
 		return nil, fault("INVALID_ARGUMENT", "arguments are not valid JSON", "Use JSON-compatible argument values.")
 	}
-	resp, err := c.request(ctx, "POST", "/"+url.PathEscape(id)+"/invoke", nil, b, "")
+	resp, err := c.requestHeaders(ctx, "POST", "/"+url.PathEscape(id)+"/invoke", nil, b, "", extra)
 	if err != nil {
 		return nil, err
 	}
@@ -416,8 +446,11 @@ func (c *Client) Invoke(ctx context.Context, id, operation, revision string, arg
 	}
 	if !envelope.OK {
 		code := "TOOL_ERROR"
-		if errorCode.MatchString(envelope.Code) && !strings.Contains(envelope.Code, c.token) {
+		if errorCode.MatchString(envelope.Code) && !c.containsSecret(envelope.Code) {
 			code = envelope.Code
+		}
+		if code == "REVISION_CHANGED" {
+			code = "TOOL_ERROR"
 		}
 		var details any
 		if len(envelope.Data) > 0 {
@@ -451,7 +484,7 @@ func (c *Client) Invoke(ctx context.Context, id, operation, revision string, arg
 func (c *Client) redact(value any) any {
 	switch v := value.(type) {
 	case string:
-		return strings.ReplaceAll(v, c.token, "[REDACTED]")
+		return c.redactString(v)
 	case []any:
 		for i, item := range v {
 			v[i] = c.redact(item)
@@ -460,7 +493,7 @@ func (c *Client) redact(value any) any {
 	case map[string]any:
 		out := make(map[string]any, len(v))
 		for k, item := range v {
-			out[strings.ReplaceAll(k, c.token, "[REDACTED]")] = c.redact(item)
+			out[c.redactString(k)] = c.redact(item)
 		}
 		return out
 	default:

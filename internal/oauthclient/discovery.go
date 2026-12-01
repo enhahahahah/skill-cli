@@ -32,7 +32,10 @@ type Discovery struct {
 // Discover does unauthenticated GETs only. DCR, browser consent and token
 // exchange are exclusively part of explicit Login.
 func (m *Manager) Discover(ctx context.Context) (*Discovery, error) {
-	h := newHTTPClient(localResource(m.resource))
+	h, networkErr := m.httpClient()
+	if networkErr != nil {
+		return nil, networkErr
+	}
 	defer h.CloseIdleConnections()
 	return m.discover(ctx, h)
 }
@@ -144,6 +147,13 @@ func (m *Manager) discover(ctx context.Context, h *http.Client) (*Discovery, err
 	for _, endpoint := range []string{capture.device, asm.RevocationEndpoint} {
 		if endpoint != "" && secureURL(endpoint, localResource(m.resource)) != nil {
 			return nil, failed(nil, "unsafe optional OAuth endpoint")
+		}
+	}
+	if m.cfg.Network != nil {
+		for _, endpoint := range []string{asm.AuthorizationEndpoint, asm.TokenEndpoint, asm.RegistrationEndpoint, capture.device, asm.RevocationEndpoint} {
+			if endpoint != "" && m.cfg.Network.checkEndpoint(endpoint, localResource(m.resource)) != nil {
+				return nil, failed(nil, "OAuth metadata endpoint is outside local network policy")
+			}
 		}
 	}
 	return &Discovery{TokenEndpointAuthMethods: asm.TokenEndpointAuthMethodsSupported, RevocationEndpointAuthMethods: asm.RevocationEndpointAuthMethodsSupported, DeviceAuthorizationEndpoint: capture.device, RevocationEndpoint: asm.RevocationEndpoint, Resource: prm.Resource, Issuer: asm.Issuer, AuthorizationEndpoint: asm.AuthorizationEndpoint, TokenEndpoint: asm.TokenEndpoint, RegistrationEndpoint: asm.RegistrationEndpoint, ClientIDMetadataSupported: asm.ClientIDMetadataDocumentSupported, Scopes: prm.ScopesSupported, metadata: asm}, nil

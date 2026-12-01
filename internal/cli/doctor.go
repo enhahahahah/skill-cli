@@ -5,7 +5,6 @@ import (
 	"net/url"
 	"os/exec"
 	"sort"
-	"strings"
 
 	"github.com/spf13/cobra"
 	"github.com/wolvever/skill-cli/internal/capability"
@@ -136,13 +135,4 @@ func doctorCommand(o *options) *cobra.Command {
 	}}
 	c.Flags().BoolVar(&connect, "connect", false, "Allow configuration downloads, credential resolution and MCP/OpenAPI metadata probes; stdio starts its configured process")
 	return c
-}
-
-// Request correlation is diagnostic only and never an authorization token.
-func inboundRequestContext(ctx context.Context, id string) context.Context {
-	// Shared helper is introduced by the explicit task lifecycle implementation.
-	if len(id) == 32 && strings.Trim(id, "0123456789abcdefABCDEF") == "" {
-		return hostutil.WithRequestID(ctx, id)
-	}
-	return hostutil.WithRequestID(ctx, hostutil.NewRequestID())
 }

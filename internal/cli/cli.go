@@ -9,8 +9,10 @@ import (
 	"fmt"
 	"github.com/spf13/cobra"
 	"github.com/wolvever/skill-cli/internal/capability"
+	"github.com/wolvever/skill-cli/internal/catalog"
 	"github.com/wolvever/skill-cli/internal/credentials"
 	"github.com/wolvever/skill-cli/internal/hostutil"
+	"github.com/wolvever/skill-cli/internal/taskqueue"
 	"io"
 	"net"
 	"net/http"
@@ -24,6 +26,13 @@ import (
 var Version = "0.1.0-dev"
 
 type options struct {
+	catalogTokenEnv                  string
+	invocationID, approvalCredential string
+	taskRecoveryID                   string
+	tasksEnabled                     bool
+	taskOptions                      taskqueue.Options
+	sourceAccess                     *hostutil.SourceAccess
+
 	profile, profileID                                string
 	outputFile                                        string
 	selectPaths                                       []string
@@ -75,6 +84,7 @@ Failures exit 1, including MCP isError results. Help and version are plain text.
 Calls are never automatically replayed. A timeout may have an unknown outcome.`
 	root.PersistentFlags().StringVar(&o.profile, "profile", "", "Use a named profile instead of the saved active profile")
 	root.PersistentFlags().StringVar(&o.catalogURL, "catalog", "", "Remote skill collection URL, e.g. https://gateway.example.com/api/v1/skills")
+	root.PersistentFlags().StringVar(&o.catalogTokenEnv, "catalog-token-env", "", "Environment variable containing a temporary gateway token; exclusive with catalog-credential")
 	root.PersistentFlags().StringVar(&o.catalogCredential, "catalog-credential", "", "OS keyring alias for the gateway bearer token")
 	root.PersistentFlags().StringVar(&o.config, "config", "skill-cli.json", "Local/HTTPS provider configuration; overrides the saved source")
 	root.PersistentFlags().StringVar(&o.proxy, "proxy", "", "HTTP(S) proxy override; credentials in the URL are not accepted")
@@ -91,6 +101,8 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 	root.PersistentFlags().IntVar(&o.discoveryConcurrency, "discovery-concurrency", 4, "Maximum parallel provider discovery operations, 1-32")
 	root.PersistentFlags().DurationVar(&o.providerTimeout, "provider-timeout", 10*time.Second, "Per-provider metadata deadline; 0 uses only the overall request deadline")
 	root.PersistentPreRunE = func(c *cobra.Command, _ []string) error {
+		o.taskRecoveryID = ""
+		o.invocationAttempted = false
 		if c.Name() == "capabilities" {
 			if o.outputFile != "" || o.storeResult {
 				return capability.InvalidArgument("capabilities does not persist output; use shell redirection for this public command contract")
@@ -115,14 +127,29 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 		if err != nil && (c.Flags().Changed("profile") || (c.Name() != "version" && c.Name() != "upgrade")) {
 			return capability.NewFault("CONFIG_ERROR", "cannot read client settings", "Check the settings.json in SKILL_CLI_HOME or the OS user config directory.", nil)
 		}
+		sourceBindings := s.SourceAuth
+		// These local-only commands must remain usable to inspect/repair settings.
+		if c.Name() == "version" || c.Name() == "upgrade" || (c.Parent() != nil && c.Parent().Name() == "source-auth") {
+			sourceBindings = nil
+		}
+		access, sourceErr := hostutil.NewSourceAccess(sourceBindings, o.credentialStore)
+		if sourceErr != nil {
+			return capability.InvalidArgument(sourceErr.Error())
+		}
+		o.sourceAccess = access
+		c.SetContext(hostutil.WithSourceAccess(c.Context(), access))
 		if !c.Flags().Changed("config") && s.ConfigSource != "" {
 			o.config = s.ConfigSource
 		}
 		if !c.Flags().Changed("catalog") && !c.Flags().Changed("config") && o.gateway == "" {
 			o.catalogURL = s.CatalogSource
 		}
-		if !c.Flags().Changed("catalog-credential") && o.catalogURL != "" && strings.TrimRight(o.catalogURL, "/") == strings.TrimRight(s.CatalogSource, "/") {
+		if !c.Flags().Changed("catalog-credential") && !c.Flags().Changed("catalog-token-env") && o.catalogURL != "" && strings.TrimRight(o.catalogURL, "/") == strings.TrimRight(s.CatalogSource, "/") {
 			o.catalogCredential = s.CatalogCredential
+			o.catalogTokenEnv = s.CatalogTokenEnv
+		}
+		if o.catalogTokenEnv != "" && (o.catalogCredential != "" || !credentials.ValidEnv(o.catalogTokenEnv)) {
+			return capability.InvalidArgument("choose exactly one catalog-credential or valid catalog-token-env")
 		}
 		if o.catalogURL != "" && (o.gateway != "" || c.Flags().Changed("config")) {
 			return capability.InvalidArgument("--catalog cannot combine with --gateway or explicit --config")
@@ -141,6 +168,12 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 		}
 		if o.catalogTTL < 0 || o.providerTimeout < 0 || o.discoveryConcurrency < 1 || o.discoveryConcurrency > 32 || o.catalogMaxBytes < 1 || o.catalogMaxBytes > 1<<30 {
 			return capability.InvalidArgument("catalog TTL/provider timeout must be nonnegative; discovery concurrency 1-32; catalog max bytes 1-1073741824")
+		}
+		if (o.invocationID != "" || o.approvalCredential != "") && (o.catalogURL == "" || c.Name() != "call") {
+			return capability.InvalidArgument("invocation-id and approval-credential require a remote catalog call")
+		}
+		if o.invocationID != "" && !catalog.ValidInvocationID(o.invocationID) {
+			return capability.InvalidArgument("invocation-id must be inv_ followed by32 lowercase hex digits")
 		}
 		return preflightOutput(c.Context(), o)
 	}
@@ -193,7 +226,10 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 	}}
 	describe.Flags().BoolVar(&describeRefresh, "refresh", false, "Bypass catalog cache; reload an OpenAPI spec")
 	call := &cobra.Command{Use: "call <provider.operation> [key=value ...]", Short: "Invoke once with simple key=value or JSON arguments", Example: "  skill-cli call demo.add a=2 b=3\n  skill-cli call docs.search query=login limit=2\n  skill-cli call demo.number_string --string value=1234\n  skill-cli call docs.search --args @args.json", Args: cobra.MinimumNArgs(1)}
+	call.Flags().StringVar(&o.invocationID, "invocation-id", "", "Remote catalog invocation ID (inv_ plus32 hex); reuse only for an identical explicit retry")
+	call.Flags().StringVar(&o.approvalCredential, "approval-credential", "", "OS keyring alias for an externally issued gateway approval token")
 	callPagination := addPaginationFlags(call)
+
 	var argText string
 	var callStrings []string
 	var dryRun bool
@@ -279,6 +315,7 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 	var listen string
 	serve.Flags().StringVar(&listen, "listen", "127.0.0.1:7331", "Loopback listening address; token environment variable is required")
 	serve.Flags().StringVar(&o.adminTokenEnv, "reload-token-env", "SKILL_CLI_GATEWAY_ADMIN_TOKEN", "Optional distinct admin token environment variable enabling local configuration reload")
+	addTaskServeFlags(serve, o)
 	serve.RunE = func(c *cobra.Command, _ []string) error {
 		if o.gateway != "" || o.catalogURL != "" {
 			return errors.New("serve requires local config; omit --gateway and --catalog")
@@ -288,6 +325,7 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 	root.AddCommand(doctorCommand(o), capabilitiesCommand(o), gatewayCommand(o), catalogCommand(o), list, search, describe, call, plan, request, serve, authCommand(o), configCommand(o), proxyCommand(o), upgradeCommand(o), unifiedImportCommand(o))
 	root.AddCommand(&cobra.Command{Use: "version", Short: "Print CLI version and platform as JSON", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error { return printResult(c, o, versionInfo(), nil) }})
 	root.AddCommand(resultCommand(o))
+	root.AddCommand(taskCommand(o))
 	return root
 }
 func readArgs(s string, stdin io.Reader, limit int64) (map[string]any, error) {
@@ -426,17 +464,21 @@ func remote(ctx context.Context, o *options, r capability.Request) (any, error) 
 	if err = decoder.Decode(&e); err != nil || decoder.Decode(new(any)) != io.EOF {
 		return nil, errors.New("gateway returned invalid JSON")
 	}
+	var data any = e.Data
+	if e.Meta != nil {
+		data = capability.WithMetadata{Data: e.Data, Meta: e.Meta}
+	}
 	if !e.OK {
 		code := e.Code
 		if code == "" {
 			code = "UPSTREAM_ERROR"
 		}
-		return e.Data, capability.NewFault(code, fmt.Sprintf("gateway: %s", e.Error), e.Hint, nil)
+		return data, capability.NewFault(code, fmt.Sprintf("gateway: %s", e.Error), e.Hint, nil)
 	}
 	if resp.StatusCode != 200 {
 		return nil, fmt.Errorf("gateway HTTP %d", resp.StatusCode)
 	}
-	return e.Data, nil
+	return data, nil
 }
 func serveGateway(ctx context.Context, o *options, listen string, logs io.Writer) error {
 	host, _, err := net.SplitHostPort(listen)
@@ -454,6 +496,18 @@ func serveGateway(ctx context.Context, o *options, listen string, logs io.Writer
 	runtime := newRuntime(cfg, o)
 	holder := newGatewayRuntime(runtime)
 	defer holder.Close()
+	if o.tasksEnabled {
+		if o.maxBytes < 4096 {
+			return capability.InvalidArgument("tasks require serve max-bytes of at least4096")
+		}
+		limits := o.taskOptions
+		limits.MaxResultBytes = o.maxBytes - 2048
+		jobs, e := taskqueue.New(limits, func() (taskqueue.Lease, error) { return holder.acquire() })
+		if e != nil {
+			return capability.InvalidArgument(e.Error())
+		}
+		holder.tasks = jobs
+	}
 	adminToken := os.Getenv(o.adminTokenEnv)
 	if adminToken != "" && (len(adminToken) < 24 || adminToken == token) {
 		return errors.New("admin reload token must be distinct from the invocation token and at least 24 characters")
@@ -544,12 +598,8 @@ func invocationHandler(execute func(context.Context, capability.Request) (any, e
 			send(400, nil, errors.New("expected one JSON request"))
 			return
 		}
-		traceCtx := inboundRequestContext(r.Context(), r.Header.Get("X-Skill-CLI-Request-ID"))
-		traceReq := r.WithContext(traceCtx)
-		traceReq.Header = traceReq.Header.Clone()
-		traceReq.Header.Del("X-Skill-CLI-Request-ID")
-		hostutil.SetRequestID(traceReq)
-		w.Header().Set("X-Skill-CLI-Request-ID", traceReq.Header.Get("X-Skill-CLI-Request-ID"))
+		traceCtx := hostutil.WithInboundRequestID(r.Context(), r.Header.Get("X-Skill-CLI-Request-ID"))
+		w.Header().Set("X-Skill-CLI-Request-ID", hostutil.RequestID(traceCtx))
 		callCtx, cancel := context.WithTimeout(traceCtx, o.timeout)
 		defer cancel()
 		data, err := execute(callCtx, request)

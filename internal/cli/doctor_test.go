@@ -91,7 +91,7 @@ func TestDoctorMissingProgramAndRemoteNoProbe(t *testing.T) {
 }
 func TestGatewayForwardsOnlyValidatedTraceID(t *testing.T) {
 	token := strings.Repeat("a", 32)
-	for _, input := range []string{strings.Repeat("b", 32), "provider-secret", "abcd", strings.Repeat("f", 10000)} {
+	for _, input := range []string{strings.Repeat("b", 32), strings.Repeat("B", 32), strings.Repeat("z", 32), "provider-secret", "abcd", strings.Repeat("f", 10000)} {
 		var propagated string
 		h := invocationHandler(func(ctx context.Context, r capability.Request) (any, error) {
 			req, _ := http.NewRequestWithContext(ctx, "GET", "https://upstream.example", nil)
@@ -107,10 +107,11 @@ func TestGatewayForwardsOnlyValidatedTraceID(t *testing.T) {
 		if w.Code != 200 || len(propagated) != 32 || w.Header().Get("X-Skill-CLI-Request-ID") != propagated {
 			t.Fatal(w.Code, w.Body.String(), propagated)
 		}
-		if len(input) == 32 && input != propagated {
+		valid := hostutil.RequestID(hostutil.WithRequestID(context.Background(), input)) != ""
+		if valid && input != propagated {
 			t.Fatal("lost valid correlation")
 		}
-		if len(input) != 32 && input == propagated {
+		if !valid && input == propagated {
 			t.Fatal("reflected arbitrary correlation")
 		}
 	}

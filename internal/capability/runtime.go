@@ -556,16 +556,26 @@ func (*rawProvider) Invoke(context.Context, string, map[string]any) (any, error)
 }
 func (*rawProvider) Close() error { return nil }
 
+// WithMetadata carries execution metadata without changing the business data shape.
+type WithMetadata struct {
+	Data any
+	Meta map[string]any
+}
+
 type Envelope struct {
-	OK    bool   `json:"ok"`
-	Data  any    `json:"data,omitempty"`
-	Error string `json:"error,omitempty"`
-	Code  string `json:"code,omitempty"`
-	Hint  string `json:"hint,omitempty"`
+	Meta  map[string]any `json:"meta,omitempty"`
+	OK    bool           `json:"ok"`
+	Data  any            `json:"data,omitempty"`
+	Error string         `json:"error,omitempty"`
+	Code  string         `json:"code,omitempty"`
+	Hint  string         `json:"hint,omitempty"`
 }
 
 func Encode(data any, err error) []byte {
 	e := Envelope{OK: err == nil, Data: data}
+	if wrapped, ok := data.(WithMetadata); ok {
+		e.Data, e.Meta = wrapped.Data, wrapped.Meta
+	}
 	if err != nil {
 		e.Error = err.Error()
 		e.Code, e.Hint = ErrorDetails(err)

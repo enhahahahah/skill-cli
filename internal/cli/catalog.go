@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -20,25 +21,40 @@ import (
 
 func catalogCommand(o *options) *cobra.Command {
 	root := &cobra.Command{Use: "catalog", Short: "Configure an authenticated remote skill catalog"}
-	var credential string
+	var credential, tokenEnv string
 	use := &cobra.Command{Use: "use <collection-url>", Args: cobra.ExactArgs(1), Short: "Save the remote catalog without fetching plugins", RunE: func(c *cobra.Command, a []string) error {
 		if _, err := catalog.New(catalog.Options{BaseURL: a[0], Token: "configuration-validation", MaxBytes: o.maxBytes}); err != nil {
 			return err
 		}
+		if tokenEnv != "" && (!credentials.ValidEnv(tokenEnv) || credential != "") {
+			return capability.InvalidArgument("choose exactly one credential alias or token-env variable")
+		}
 		if credential != "" && !credentials.ValidName(credential) {
 			return capability.InvalidArgument("invalid catalog credential alias")
 		}
-		err := o.editSettings(func(s *settings) error { s.CatalogSource = a[0]; s.CatalogCredential = credential; return nil })
-		return printResult(c, o, map[string]any{"catalog_source": a[0], "credential": credential, "state": "saved"}, err)
+		err := o.editSettings(func(s *settings) error {
+			s.CatalogSource = a[0]
+			s.CatalogCredential = credential
+			s.CatalogTokenEnv = tokenEnv
+			return nil
+		})
+		return printResult(c, o, map[string]any{"catalog_source": a[0], "credential": credential, "token_env": tokenEnv, "state": "saved"}, err)
 	}}
 	use.Flags().StringVar(&credential, "credential", "", "OS keyring alias; token values are never accepted")
+	use.Flags().StringVar(&tokenEnv, "token-env", "", "Environment variable name supplied by a trusted credential broker")
+	use.MarkFlagsMutuallyExclusive("credential", "token-env")
 	root.AddCommand(use)
 	root.AddCommand(&cobra.Command{Use: "status", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
 		s, e := o.readSettings()
-		return printResult(c, o, map[string]string{"catalog_source": s.CatalogSource, "credential": s.CatalogCredential}, e)
+		return printResult(c, o, map[string]string{"catalog_source": s.CatalogSource, "credential": s.CatalogCredential, "token_env": s.CatalogTokenEnv}, e)
 	}})
 	root.AddCommand(&cobra.Command{Use: "clear", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
-		e := o.editSettings(func(s *settings) error { s.CatalogSource = ""; s.CatalogCredential = ""; return nil })
+		e := o.editSettings(func(s *settings) error {
+			s.CatalogSource = ""
+			s.CatalogCredential = ""
+			s.CatalogTokenEnv = ""
+			return nil
+		})
 		return printResult(c, o, map[string]string{"state": "removed"}, e)
 	}})
 	return root
@@ -46,6 +62,16 @@ func catalogCommand(o *options) *cobra.Command {
 
 func catalogClient(ctx context.Context, o *options) (*catalog.Client, error) {
 	token := ""
+	if o.catalogTokenEnv != "" {
+		if o.catalogCredential != "" || !credentials.ValidEnv(o.catalogTokenEnv) {
+			return nil, capability.InvalidArgument("choose exactly one catalog credential source")
+		}
+		value, err := credentials.Normalize(os.Getenv(o.catalogTokenEnv))
+		if err != nil {
+			return nil, capability.CredentialFault(err)
+		}
+		token = value
+	}
 	if o.catalogCredential != "" {
 		resolver := credentials.New(map[string]credentials.Definition{o.catalogCredential: {Source: "keyring"}}, o.credentialStore)
 		value, err := resolver.Resolve(ctx, o.catalogCredential)
@@ -171,10 +197,18 @@ func executeCatalog(ctx context.Context, o *options, req capability.Request) (an
 	if req.ExpectedContract != "" && req.ExpectedContract != hash {
 		return nil, capability.NewFault("CONTRACT_CHANGED", "remote operation contract changed", "Run plan again and review the new contract before invoking.", nil)
 	}
-	result, err := client.Invoke(ctx, skill.ID, op.ID, skill.Revision, req.Args)
+	approval := ""
+	if o.approvalCredential != "" {
+		resolver := credentials.New(map[string]credentials.Definition{o.approvalCredential: {Source: "keyring"}}, o.credentialStore)
+		approval, err = resolver.Resolve(ctx, o.approvalCredential)
+		if err != nil {
+			return nil, capability.CredentialFault(err)
+		}
+	}
+	result, err := client.InvokeDetailed(ctx, skill.ID, op.ID, skill.Revision, req.Args, catalog.InvocationOptions{ID: o.invocationID, ApprovalToken: approval})
 	code, _ := capability.ErrorDetails(err)
 	if code == "REVISION_CHANGED" {
-		fresh, reloadErr := client.Get(ctx, skill.ID)
+		fresh, reloadErr := client.GetWithSecrets(ctx, skill.ID, approval)
 		info := map[string]any{"invoked": false, "previous_revision": skill.Revision}
 		if reloadErr == nil {
 			info["current_revision"] = fresh.Revision
@@ -182,7 +216,12 @@ func executeCatalog(ctx context.Context, o *options, req capability.Request) (an
 			reloadCode, _ := capability.ErrorDetails(reloadErr)
 			info["reload_error"] = reloadCode
 		}
-		return info, capability.NewFault("REVISION_CHANGED", "skill revision changed; operation was not replayed", "Inspect the current definition and validate arguments again before a new call.", nil)
+		if wrapped, ok := result.(capability.WithMetadata); ok {
+			result = capability.WithMetadata{Data: info, Meta: wrapped.Meta}
+		} else {
+			result = info
+		}
+		return result, capability.NewFault("REVISION_CHANGED", "skill revision changed; operation was not replayed", "Inspect the current definition and validate arguments again before a new call.", nil)
 	}
 	return result, err
 }

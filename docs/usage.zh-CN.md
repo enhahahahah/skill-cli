@@ -596,6 +596,54 @@ skill-cli --config examples/pagination.json call recordsapi.listRecords --pagina
 
 下一页严格保留首次请求的协议、主机、端口和编码后的路径，只能更改映射中指定的一个查询参数，其他查询值和原始编码保留。Link 跳转到其他端点、增加签名/认证参数、改变过滤条件、携带用户信息或片段都会被拒绝；重复 cursor/页面也会停止。OpenAPI 分页参数必须是明确声明的 string/integer/number 查询参数，每个下一页值仍需通过参数 schema。分页不支持 POST、GET 请求体、MCP、远端插件目录调用或猜测 offset 规则；本机 `--gateway` 可使用同一 Runtime 分页能力。
 
+### 显式后台任务
+
+长调用可以交给可信本机网关的内存队列。必须显式启用 `serve --tasks`；普通调用不会自动排队。这是通用 call/request 包装，不是原生 MCP Tasks，不要求上游实现任务 API，不自动重试业务操作。
+
+按网关章节设置随机的 SKILL_CLI_GATEWAY_TOKEN，启动演示服务后，在可信宿主运行以下命令；Bash 与 PowerShell 相同：
+
+```bash
+skill-cli --config examples/demo.json serve --tasks --listen 127.0.0.1:7331
+```
+
+另一个终端提供同一网关令牌，显式提交任务：
+
+```bash
+skill-cli --gateway http://127.0.0.1:7331 task start demo.add a=2 b=3
+skill-cli --gateway http://127.0.0.1:7331 task start demo.number_string --string value=1234
+skill-cli --gateway http://127.0.0.1:7331 task start-request rest GET /pets/42
+```
+
+start 默认只返回 id/state/generation 的简短接收回执；status 取得完整元数据。复制实际返回的 data.id，替换下面示例 ID；ID 含网关本次启动的随机值和任务随机值，不是服务端路径。提交后筛选、保存或输出预算失败时，回执仍优先保留 task_id 与结果 ref，避免丢失查询入口：
+
+```bash
+skill-cli --gateway http://127.0.0.1:7331 task status task_0123456789abcdef0123456789abcdef_0123456789abcdef0123456789abcdef
+skill-cli --gateway http://127.0.0.1:7331 task wait task_0123456789abcdef0123456789abcdef_0123456789abcdef0123456789abcdef --wait-timeout 10s
+skill-cli --gateway http://127.0.0.1:7331 task cancel task_0123456789abcdef0123456789abcdef_0123456789abcdef0123456789abcdef
+```
+
+status 只返回有界元数据，不返回参数、提供方地址或完整结果。wait 显式返回 data.task 与 data.result；MCP 求和可用 `--select /result/structuredContent/sum`，也可配合 output-file/store-result。wait 保留原始工具错误、错误数据与非零退出。TASK_PENDING 表示本轮等待尚未结束，再次 wait 同一个 ID；wait-timeout 范围 1ms–30s，不取消任务，客户端总 timeout 也可能先到期。管理请求的 ok:true 只表示接收/查询成功，不证明业务成功。
+
+| 状态 | 含义 |
+|---|---|
+| queued | 已接收，尚未尝试执行 |
+| running | worker 已尝试执行，不证明请求已到上游 |
+| cancelling | 已发停止信号，仍在等真实返回 |
+| succeeded | 执行返回成功，还需检查 result_available |
+| failed | 执行返回错误，不代表业务已回滚 |
+| cancelled | 在执行前停止，没有尝试调用 |
+| unknown | 开始后取消、超时或连接中断，业务结果不确定 |
+
+queued 取消会移除任务并释放租约；running 取消仅传递 context 信号，不证明上游撤销。上游忽略取消时继续占用原 worker，不创建替代 worker。停止后仍返回真实成功时保留成功状态，不谎称已回滚。
+
+默认 2 worker、16 等待项、128 记录，排队参数 JSON 共 8 MiB、保留结果 JSON 共 32 MiB。serve 支持 task-workers（1–16）、task-queue（1–256）、task-records（至少 workers+queue，最多 4,096）、task-queue-bytes、task-result-bytes。每条结果受 max-bytes 限制，并为任务 envelope 预留 2 KiB；启用任务的 max-bytes 至少 4,096。预算不是进程 RSS 上限。
+
+task-timeout 默认 30 分钟（1 秒至 24 小时），从接收开始，包含排队。task-ttl 默认 1 小时（1 秒至 24 小时），终态后按本机时钟惰性清理；未过期记录继续占用容量。结果因预算未保留时 result_available=false，wait 返回 TASK_RESULT_UNAVAILABLE，不能为找回输出重放修改操作。
+
+任务接收时即持有 Runtime 配置代次租约，排队期间 reload 不会把它转到新配置；旧 Runtime 等租约归零关闭。租约不冻结命名凭据轮换、动态 schema 或上游状态；start 可使用 call 的 expect-contract。停机先发取消和关闭信号，关闭等待有界，无法合作关闭的外部服务仍可能有副作用。
+
+任务只在本次 serve 内存中，不持久化、不恢复、不重发。重启、崩溃、到期和其他实例 ID 统一 TASK_UNKNOWN，业务可能已经执行，应查上游状态。相同网关令牌代表同一个可信身份，不提供 agent 间或多租户隔离。task 仅支持 gateway，不支持 catalog。后台 context 只复制经过校验的 32hex 诊断 request_id，不继承 HTTP 断连取消、令牌或其他 context 数据。
+
 ## 6. 凭据与 OAuth
 
 ### 选择 headers 或 env
@@ -987,6 +1035,103 @@ skill-cli --config registered-oauth.json auth logout service --revoke
 普通 `auth logout` 只删除本地会话。`--revoke` 先向匹配 issuer 的撤销端点请求撤销 refresh/access token，再删除本地会话；服务端失败时保留本地会话并返回错误，不宣称已撤销。如果第一枚令牌已撤销、第二枚失败，服务端可能已发生部分撤销，可显式重试或在服务账号页面处理；保留本地数据不保证令牌仍有效。撤销成功表示服务接受请求，不等于撤销所有其他客户端/账号授权。
 
 
+### 私有配置和规范下载
+
+原始 config/OpenAPI spec 的下载认证，与提供方调用认证、远端三接口目录的 `--catalog-credential` 分开设置。先在可信终端提供 CONFIG_TOKEN，再把它保存到系统凭据库：
+
+```bash
+skill-cli auth set plugin-config --from-env CONFIG_TOKEN
+skill-cli config source-auth set https://plugins.example.com --keyring plugin-config
+skill-cli config use https://plugins.example.com/config.json
+skill-cli list
+skill-cli config source-auth list
+```
+
+这些命令同时适用于 Bash 和 PowerShell；环境变量应由可信环境预先提供，不要把令牌直接写进命令。默认使用 `Authorization: Bearer <凭据>`。也可以只引用环境变量，或使用原样值的自定义请求头：
+
+```bash
+skill-cli config source-auth set https://specs.example.com --env SPEC_API_KEY --header X-Api-Key
+skill-cli import api -type=openapi --spec https://specs.example.com/openapi.json --url https://api.example.com --out plugins.json
+skill-cli config source-auth delete https://specs.example.com
+```
+
+绑定保存在当前选定的 profile；显式 --profile 优先于 active profile。不同 profile 的来源绑定互不覆盖，但显式引用同一个 OS keyring 名称仍会共享该凭据。settings.json 只保存 origin、Header 名称和 keyring/env 引用，不保存解析后的密钥。set 会替换该 origin 的绑定；删除绑定不删除凭据库条目。匹配包含协议、主机和端口，默认 443 规范化；不是域名后缀匹配，不接受 URL 中的用户信息、查询或片段。生产来源要求 HTTPS；HTTP 回环 IP 仅用于本地测试。常驻 serve 在启动时固定来源绑定表：修改 origin、Header 或 keyring/env 引用后需重启 serve；gateway reload 不会重新读取这张表。已绑定的同一 env/keyring 凭据值仍在每次 GET 时重新读取。普通新 CLI 命令会读取最新绑定。不跟随重定向，不继承 provider 的 headers。绑定了私有来源的配置/spec 不进入匿名工具目录缓存；已解析的 spec 仍需 refresh 或重载才重新获取。配置/spec 下载沿用系统 TLS 信任与普通代理设置；下文 oauth.network 作用于该 OAuth MCP 提供方的认证与 HTTP/SSE 资源连接，不影响配置/spec 下载。若配置源本身使用私有 CA，需先按组织要求将它加入操作系统信任。
+
+来自远端配置 A 的相对或同源 spec 可使用 A 的绑定。若 A 指向另一源 B，CLI 可以在既有目录网络限制下匿名获取 B，但不会读取或发送 B 的本地凭据，即便本机另有 B 的绑定。可信本地配置或用户显式 import 的 B URL 才可使用该绑定。config sync 保留 catalog_source，因此落盘不会把远端配置变成本地信任配置。私有来源的下载/解析错误不输出响应详情；源文件本身及成功返回的业务元数据仍由服务方负责内容安全。
+
+### 私网 OAuth、企业代理和本地 CA
+
+OAuth 默认继续直连并检查 DNS/IP，不自动继承 `proxy set` 或 HTTP_PROXY。仅可信本地 provider 配置可增加 `oauth.network`；远端配置和带 catalog_source 的快照不能声明网络例外或要求读取 CA 文件。以下是需要按企业部署替换的配置模板：
+
+```json
+{
+  "providers": {
+    "work": {
+      "type": "mcp",
+      "transport": "http",
+      "url": "https://mcp.corp.example/mcp",
+      "oauth": {
+        "client_id": "registered-native-client",
+        "redirect_url": "http://127.0.0.1:7333/oauth/callback",
+        "issuer": "https://login.corp.example",
+        "network": {
+          "allowed_origins": ["https://mcp.corp.example", "https://login.corp.example"],
+          "allowed_cidrs": ["10.20.0.0/16"],
+          "ca_file": "./company-ca.pem",
+          "proxy": "http://proxy.corp.example:3128"
+        }
+      }
+    }
+  }
+}
+```
+
+```bash
+skill-cli --config enterprise.json auth discover work
+skill-cli --config enterprise.json auth login work --browser
+skill-cli --config enterprise.json auth status work --oauth
+```
+
+allowed_origins 是 HTTPS origin 的精确白名单，包含端口；必须包含 MCP 资源、issuer 及实际使用的授权/令牌/注册/设备/撤销/验证页面来源。私网和回环 IP 还需要显式 CIDR 许可，CIDR 同时约束直接连接与代理地址。云元数据、链路本地、未指定、多播等地址不能通过 CIDR 放行。ca_file 相对本地配置文件解析，只读取最多 1 MiB 的普通 PEM 文件，加入系统信任根；不会关闭 TLS 证书或主机名验证。
+
+默认代理模式先在客户端解析并核验目标 IP，再向 HTTP(S) 代理 CONNECT 到这个已核验 IP。内层 TLS SNI 和 HTTP Host 保持原主机名；HTTPS 代理的外层证书也会验证。同一策略应用于登录/刷新/撤销及实际 MCP list/call；资源始终绑定原 MCP origin，不把 Bearer 令牌发往策略中的其他 issuer origin。资源流不使用认证元数据的 1 MiB/20 秒限制，由 MCP/请求自己的大小和期限限制。代理 URL 不接受用户名/密码；代理认证、mTLS 和供应商私有授权扩展未实现。
+
+只有企业 DNS 必须由代理解析时，才显式设置 `"proxy_dns": true`。此时仍要求精确 origin 白名单，拒绝元数据/链路本地 IP 字面量及已知元数据主机，但**CLI 无法核验代理背后实际解析的地址**。代理管理员必须通过 ACL 拒绝元数据等地址；不能把此模式描述为客户端 DNS/IP 绑定。浏览器使用自己的网络/CA 设置，CLI 不会替浏览器配置代理。
+
+网络策略参与 OAuth 会话身份，改变策略后按新配置重新登录。PKCE、issuer/resource 绑定、设备码期限、刷新和撤销检查保持不变；普通调用不发起登录、不自动重放。该能力支持标准 OAuth 的网络部署需求，不代表完整企业授权协议支持。
+
+### 远端网关：临时身份、审批与调用确认
+
+网关仍只有搜索、获取单个 skill、调用操作三个接口，均使用 `/api/v1/skills` 前缀。上游密钥、租户权限、审批、审计与去重由独立网关负责。
+
+可信凭据代理把临时令牌写入环境变量后，Bash 和 PowerShell 均可运行以下命令。命令只保存变量名；CLI 每次启动读取当前值，不自动获取或续签网关令牌。令牌轮换会生成新的目录缓存身份。
+
+```text
+skill-cli catalog use https://gateway.example/api/v1/skills --token-env PLUGIN_GATEWAY_TOKEN
+skill-cli search "查询任务" --limit 5
+skill-cli describe tasks.get
+skill-cli call tasks.get id=42
+```
+
+也可使用 `catalog use URL --credential work` 引用系统凭据库；`--token-env` 与 `--credential` 二选一。临时令牌由你的可信环境提供，不应把令牌值写入参数或配置。
+
+每次真正调用会生成 `inv_` 加 32 位十六进制调用 ID，输出在 `meta.gateway.invocation_id`。`deduplication: not_confirmed` 表示网关尚未确认去重；只有匹配的网关响应才能返回 `recorded` 或 `replayed`。发生网络中断时先核对业务结果；CLI 不会自动重放调用。需要明确重试相同操作时，可复用原调用 ID：
+
+```text
+skill-cli call tasks.get id=42 --invocation-id inv_0123456789abcdef0123456789abcdef
+```
+
+复用 ID 的参数、操作、版本和身份必须完全一致；是否能重试仍取决于网关的去重保留期限和业务规则。调用 ID 本身不保证只执行一次。
+
+需要审批时，网关返回 `APPROVAL_REQUIRED`，可携带 `meta.gateway.approval_request_id`。在外部完成审批、由可信环境取得审批证明后，把它存入系统凭据库，再明确发起调用：
+
+```text
+skill-cli auth set plugin-approval --from-env PLUGIN_APPROVAL_TOKEN
+skill-cli call tasks.get id=42 --approval-credential plugin-approval --invocation-id inv_0123456789abcdef0123456789abcdef
+```
+
+审批证明只在参数和契约检查通过后发送给 invoke，不发送给搜索、describe 或 dry-run；CLI 不会自动审批。`Retry-After` 转换为 `meta.gateway.retry_after_seconds`，仅供调度参考，不触发自动重试。`--select` 只筛选业务 data，保留这些调用元数据。
+
 ## 7. 参数验证与契约检查
 
 ```bash
@@ -1290,6 +1435,7 @@ stdio 子进程 stderr 对 CLI 显式注入环境的值做跨写入边界脱敏�
 
 支持 MCP stdio/HTTP/旧版 SSE 的工具调用、OpenAPI 3.0.x/3.1.x 与 Swagger 2.0 JSON/YAML、内部引用、JSON body，以及直接 HTTP。OpenAPI 支持 query form 数组/平面对象、query deepObject 平面对象、query spaceDelimited/pipeDelimited 标量数组、path/header simple 数组/平面对象和有大小限制的 multipart 内联文本字段。Swagger formData、tsv/未知 collectionFormat、OpenAPI 3.2+、外部引用、cookie 参数、二进制文件上传和复杂 URL 序列化暂不支持，详细限制见 OpenAPI 与 HTTP 章节。
 
-GraphQL、gRPC、通用 JSON-RPC、SDK 生成及 MCP 资源/提示词/任务/订阅命令未暴露。OAuth 支持显式设备授权、预注册客户端密钥和令牌撤销；企业扩展、代理/私网授权服务器仍不支持。搜索、schema 校验和契约摘要都不能证明业务意图或权限。
+GraphQL、gRPC、通用 JSON-RPC、SDK 生成及 MCP 资源/提示词/原生 Tasks/订阅命令未暴露。OAuth 支持显式设备授权、预注册客户端密钥和令牌撤销；代理/私网服务器可通过可信本地 network 策略显式配置；代理认证、mTLS 与供应商私有授权扩展未实现。搜索、schema 校验和契约摘要都不能证明业务意图或权限。
+
 
 更多：[HTML 手册](expert-guide.html)、[技术设计与交互图 HTML](architecture.html)、[技术设计 Markdown](technical-design.zh-CN.md)、[OAuth](oauth.md)、[凭据](credentials.md)、[公共服务](public-mcp-walkthrough.md)、[历史实验](../benchmarks/DISCOVERY-RESULTS.md)。

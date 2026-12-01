@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/wolvever/skill-cli/internal/hostutil"
+	"github.com/wolvever/skill-cli/internal/oauthclient"
 	"io"
 	"net/http"
 	"net/url"
@@ -84,19 +85,34 @@ func httpClient(c ProviderConfig, limit int64) (*http.Client, error) {
 	return httpClientWithPolicy(c, limit, false)
 }
 func httpClientWithPolicy(c ProviderConfig, _ int64, oneShot bool) (*http.Client, error) {
-	transport := hostutil.Transport()
+	raw := hostutil.Transport()
 	if c.CatalogSource != "" {
-		transport = hostutil.CatalogTransport(c.CatalogSource)
+		raw = hostutil.CatalogTransport(c.CatalogSource)
 	}
-	// A reused Go HTTP connection can transparently replay GET after a lost
-	// response. Explicit pagination promises no page replay, so each page gets
-	// a fresh connection; this setting is local to its private transport.
-	transport.DisableKeepAlives = oneShot
+	// Pagination uses a fresh HTTP/1 connection per page to prevent net/http's
+	// transparent replay after a response is lost on a reused connection.
 	if oneShot {
+		raw.DisableKeepAlives = true
 		protocols := new(http.Protocols)
 		protocols.SetHTTP1(true)
-		transport.Protocols = protocols
-		transport.ForceAttemptHTTP2 = false
+		raw.Protocols = protocols
+		raw.ForceAttemptHTTP2 = false
+	}
+	var transport http.RoundTripper = raw
+	if c.OAuth != nil {
+		// OAuth resources are MCP sessions; pagination only accepts HTTP/OpenAPI.
+		// Refuse this combination rather than replacing its no-replay transport.
+		if oneShot {
+			return nil, InvalidArgument("OAuth resource pagination is unsupported")
+		}
+		if c.CatalogSource != "" && c.OAuth.Network != nil {
+			return nil, InvalidArgument("catalog OAuth network policy is forbidden")
+		}
+		var err error
+		transport, err = oauthclient.NewResourceTransport(c.URL, c.OAuth.Network)
+		if err != nil {
+			return nil, CredentialFault(err)
+		}
 	}
 	return &http.Client{Transport: &authTransport{c, transport}, CheckRedirect: func(*http.Request, []*http.Request) error {
 		return errors.New("redirect refused; configure the final endpoint explicitly")
@@ -275,4 +291,10 @@ func decodeHTTPResult(status int, contentType string, b []byte) (HTTPResult, err
 		return result, NewFault(code, fmt.Sprintf("HTTP %d", status), hint, nil)
 	}
 	return result, nil
+}
+
+func (t *authTransport) CloseIdleConnections() {
+	if c, ok := t.next.(interface{ CloseIdleConnections() }); ok {
+		c.CloseIdleConnections()
+	}
 }

@@ -197,18 +197,28 @@ func TestPaginationRejectsUnsafeInvocationBeforeAnyBusinessRequest(t *testing.T)
 
 func TestPaginationCancellationReturnsCollectedPrefix(t *testing.T) {
 	var calls atomic.Int32
+	secondPage := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if calls.Add(1) == 1 {
 			_, _ = w.Write([]byte(`{"items":[1],"next":"two"}`))
 			return
 		}
+		close(secondPage)
 		<-r.Context().Done()
 	}))
 	defer server.Close()
 	runtime := paginationRuntime(server.URL, cursorRule(), 4096)
 	defer runtime.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	go func() {
+		select {
+		case <-secondPage:
+			cancel()
+		case <-time.After(3 * time.Second):
+			cancel()
+		}
+	}()
 	value, err := runtime.Execute(ctx, pageRequest())
 	if err == nil || len(value.(PageResult).Items) != 1 || value.(PageResult).Complete {
 		t.Fatal(value, err)

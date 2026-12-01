@@ -178,5 +178,11 @@ func New(resource, profile string, cfg Config, store credentials.Store) (*Manage
 	if store == nil {
 		store = credentials.OSStore{}
 	}
+	if cfg.Network != nil {
+		cloned := *cfg.Network
+		cloned.AllowedOrigins = append([]string(nil), cfg.Network.AllowedOrigins...)
+		cloned.AllowedCIDRs = append([]string(nil), cfg.Network.AllowedCIDRs...)
+		cfg.Network = &cloned
+	}
 	return &Manager{resource: resource, key: sessionKey(resource, profile, cfg), cfg: cfg, store: store}, nil
 }

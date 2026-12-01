@@ -11,10 +11,12 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/wolvever/skill-cli/internal/capability"
 	"github.com/wolvever/skill-cli/internal/hostutil"
+	"github.com/wolvever/skill-cli/internal/taskqueue"
 )
 
 type runtimeGeneration struct {
@@ -24,6 +26,7 @@ type runtimeGeneration struct {
 	done             chan struct{}
 }
 type gatewayRuntime struct {
+	tasks       *taskqueue.Manager
 	mu          sync.Mutex
 	reload      sync.Mutex
 	current     *runtimeGeneration
@@ -45,6 +48,29 @@ func (h *gatewayRuntime) drain(g *runtimeGeneration) {
 	}
 }
 func (h *gatewayRuntime) Execute(ctx context.Context, req capability.Request) (any, error) {
+	lease, e := h.acquire()
+	if e != nil {
+		return nil, e
+	}
+	defer lease.Release()
+	return lease.Execute(ctx, req)
+}
+
+type generationLease struct {
+	holder     *gatewayRuntime
+	generation *runtimeGeneration
+	serial     uint64
+	once       sync.Once
+}
+
+func (l *generationLease) Generation() uint64 { return l.serial }
+func (l *generationLease) Execute(ctx context.Context, req capability.Request) (any, error) {
+	return l.generation.runtime.Execute(ctx, req)
+}
+func (l *generationLease) Release() {
+	l.once.Do(func() { h := l.holder; h.mu.Lock(); l.generation.users--; h.drain(l.generation); h.mu.Unlock() })
+}
+func (h *gatewayRuntime) acquire() (*generationLease, error) {
 	h.mu.Lock()
 	if h.closed {
 		h.mu.Unlock()
@@ -52,9 +78,9 @@ func (h *gatewayRuntime) Execute(ctx context.Context, req capability.Request) (a
 	}
 	g := h.current
 	g.users++
+	serial := h.serial
 	h.mu.Unlock()
-	defer func() { h.mu.Lock(); g.users--; h.drain(g); h.mu.Unlock() }()
-	return g.runtime.Execute(ctx, req)
+	return &generationLease{holder: h, generation: g, serial: serial}, nil
 }
 func (h *gatewayRuntime) replace(r *capability.Runtime) (uint64, error) {
 	h.mu.Lock()
@@ -81,6 +107,14 @@ func (h *gatewayRuntime) replace(r *capability.Runtime) (uint64, error) {
 	return h.serial, nil
 }
 func (h *gatewayRuntime) Close() {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	h.close(ctx)
+}
+func (h *gatewayRuntime) close(ctx context.Context) {
+	if h.tasks != nil {
+		h.tasks.Close()
+	}
 	h.mu.Lock()
 	h.closed = true
 	generations := append([]*runtimeGeneration(nil), h.generations...)
@@ -93,13 +127,25 @@ func (h *gatewayRuntime) Close() {
 	}
 	h.mu.Unlock()
 	for _, g := range generations {
-		<-g.done
+		select {
+		case <-g.done:
+		case <-ctx.Done():
+			return
+		}
+	}
+	if h.tasks != nil {
+		_ = h.tasks.WaitStopped(ctx)
 	}
 }
 
 func reloadableGatewayHandler(h *gatewayRuntime, o *options, token, adminToken, host, source string) http.Handler {
 	invoke := invocationHandler(h.Execute, o, token, host)
+	tasks := taskHTTPHandler(h.tasks, o, token, host)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/tasks" {
+			tasks.ServeHTTP(w, r)
+			return
+		}
 		if r.URL.Path != "/v1/admin/reload" {
 			invoke.ServeHTTP(w, r)
 			return
@@ -142,7 +188,7 @@ func reloadableGatewayHandler(h *gatewayRuntime, o *options, token, adminToken, 
 		// request nor changed client settings can select a new source.
 		h.reload.Lock()
 		defer h.reload.Unlock()
-		cfg, err := capability.LoadConfigContext(ctx, source)
+		cfg, err := capability.LoadConfigContext(hostutil.WithSourceAccess(ctx, o.sourceAccess), source)
 		if err != nil {
 			send(422, nil, capability.NewFault("CONFIG_ERROR", "configuration reload failed; previous runtime retained", "Check the gateway host configuration. No candidate was activated.", nil))
 			return
