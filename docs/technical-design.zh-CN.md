@@ -553,3 +553,22 @@ HTTP Transport 的 Proxy 保持 nil。自定义 DialContext 先连接并验证�
 oauthclient.NewResourceTransport 为实际 MCP HTTP/SSE 复用同一地址/CA/CONNECT 策略，再由 authTransport 包裹；额外固定最初 MCP origin，不能因为策略允许 issuer 就向它发送资源 Bearer。资源流不套用认证元数据的 1 MiB/20 秒上限，沿用 MCP 协议限额与调用期限。SDK 会话关闭后释放其 HTTP 空闲连接。
 
 现有 OAuth 发现、issuer/resource/PKCE、DCR、设备码轮询、刷新、撤销与无重放语义复用同一客户端，不新增供应商私有授权协议。配置和用例见使用手册的“私有配置和规范下载”“私网 OAuth、企业代理和本地 CA”。
+
+## 结果处理与本地结果存储
+
+统一 CLI 输出入口在 native、local gateway、remote catalog 执行之后处理输出。internal/outputs 提供有界 JSON Pointer 投影、私有文件暂存和原子发布；internal/resultstore 负责 OS 用户/不可变 profile ID 分区、随机句柄、TTL、配额和跨进程文件锁。协议 Runtime 不依赖结果存储；默认没有结果磁盘写入。
+
+```text
+协议执行 → 原始 envelope → 有界投影 → stdout JSON
+                                  ├→ 私有原子文件 → stdout 回执
+                                  └→ 本地结果存储 → stdout 随机 ref
+result get → 长度/摘要/envelope 检查 → 同一投影与输出入口
+```
+
+投影使用 RFC6901 相对 data 的显式路径，最多 32 项/深度32/总4 KiB，数组只接受规范索引；不运行表达式、通配符或外部程序。错误字段不属于投影根，选中 null 与缺失字段分开处理。原始错误不能因投影、导出或再次 get 变成成功。输入/上游/筛选前缓冲继续受 max-bytes 限制，整个最终 stdout JSON（含 pretty 与换行）另受 max-output-bytes 限制；有效预算至少256字节。pretty 在分配缩进缓冲前计算展开大小，输出文件同样受 max-bytes 约束。没有 JSON token 流式投影或100MB流式落盘保证。
+
+输出文件在同一目录暂存、设置0600/当前 Windows 用户受保护ACL、写入和Sync后发布。默认使用硬链接发布保证并发无覆盖；显式 overwrite 才原子替换普通目标，符号链接拒绝。已知路径/权限/最低配额问题先探测；调用后的故障回执包含原始结果状态与 invocation_attempted（仅指命令尝试），明确提示不能为输出重放修改操作。
+
+结果目录为 UserCacheDir/skill-cli/results/<SHA256(profileID-or-default)>/（SKILL_CLI_HOME 覆盖基础目录）。每条记录是有界 JSON 元数据头、换行、完整 envelope 载荷；头只含版本、ref、字节数、创建/过期时间、SHA256。句柄仅 result_+32位随机十六进制，不含服务端路径。list/quota/TTL 仅读元数据头和文件大小，get 才读取并校验载荷，避免 list 载入所有大结果。private目录/文件权限不等于加密或隔离同 OS 用户/管理员；profile 分区防止误混用，不是强安全边界。
+
+TTL 默认24小时、范围1秒至7天，按本机时钟在被访问分区中惰性清理，不承诺时点擦除。删除/重建profile留下的旧ID分区需操作者维护，没有根目录级后台清理或全局配额；单profile默认256MiB、上限1GiB、最多4096项，异常普通暂存文件同样计费，未知非普通路径失败。损坏头计入配额并可按ref删除；payload摘要在get时核验。配额不足不淘汰未过期记录。存储使用现有 flock 协调同profile跨进程操作，不使用 SQLite、数据库服务或后台线程。OS凭据不会被枚举写入元数据，但调用结果可能自行含有敏感内容，显式保存意味着落盘该载荷。远端撤权不删除本地副本。

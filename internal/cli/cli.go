@@ -24,18 +24,24 @@ import (
 var Version = "0.1.0-dev"
 
 type options struct {
-	sourceAccess                                 *hostutil.SourceAccess
-	config, gateway, tokenEnv                    string
-	adminTokenEnv                                string
-	catalogURL, catalogCredential, catalogCursor string
-	timeout                                      time.Duration
-	maxBytes                                     int64
-	credentialStore                              credentials.Store
-	catalogTTL, providerTimeout                  time.Duration
-	discoveryConcurrency                         int
-	catalogMaxBytes                              int64
-	pretty, trace                                bool
-	proxy, noProxy                               string
+	sourceAccess                                      *hostutil.SourceAccess
+	profile, profileID                                string
+	outputFile                                        string
+	selectPaths                                       []string
+	overwriteOutput, storeResult, invocationAttempted bool
+	maxOutputBytes, resultQuota                       int64
+	resultTTL                                         time.Duration
+	config, gateway, tokenEnv                         string
+	adminTokenEnv                                     string
+	catalogURL, catalogCredential, catalogCursor      string
+	timeout                                           time.Duration
+	maxBytes                                          int64
+	credentialStore                                   credentials.Store
+	catalogTTL, providerTimeout                       time.Duration
+	discoveryConcurrency                              int
+	catalogMaxBytes                                   int64
+	pretty, trace                                     bool
+	proxy, noProxy                                    string
 }
 
 func Run() int {
@@ -68,12 +74,14 @@ Start with list, search, describe, then call. Operational results are one JSON
 envelope on stdout: {"ok":true,"data":...} or {"ok":false,"error":...}.
 Failures exit 1, including MCP isError results. Help and version are plain text.
 Calls are never automatically replayed. A timeout may have an unknown outcome.`
+	root.PersistentFlags().StringVar(&o.profile, "profile", "", "Use a named profile instead of the saved active profile")
 	root.PersistentFlags().StringVar(&o.catalogURL, "catalog", "", "Remote skill collection URL, e.g. https://gateway.example.com/api/v1/skills")
 	root.PersistentFlags().StringVar(&o.catalogCredential, "catalog-credential", "", "OS keyring alias for the gateway bearer token")
 	root.PersistentFlags().StringVar(&o.config, "config", "skill-cli.json", "Local/HTTPS provider configuration; overrides the saved source")
 	root.PersistentFlags().StringVar(&o.proxy, "proxy", "", "HTTP(S) proxy override; credentials in the URL are not accepted")
 	root.PersistentFlags().StringVar(&o.noProxy, "no-proxy", "", "Comma-separated proxy bypass hosts/domains/IP ranges")
 	root.PersistentFlags().BoolVar(&o.trace, "trace", false, "Emit a bounded invocation trace on stderr, without arguments or credentials")
+	addOutputFlags(root, o)
 	root.PersistentFlags().BoolVar(&o.pretty, "pretty", false, "Indent JSON output for reading; compact JSON remains the default for agents")
 	root.PersistentFlags().StringVar(&o.gateway, "gateway", "", "Invoke through a trusted gateway URL; no local provider config required")
 	root.PersistentFlags().StringVar(&o.tokenEnv, "gateway-token-env", "SKILL_CLI_GATEWAY_TOKEN", "Environment variable holding the gateway bearer token")
@@ -84,8 +92,18 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 	root.PersistentFlags().IntVar(&o.discoveryConcurrency, "discovery-concurrency", 4, "Maximum parallel provider discovery operations, 1-32")
 	root.PersistentFlags().DurationVar(&o.providerTimeout, "provider-timeout", 10*time.Second, "Per-provider metadata deadline; 0 uses only the overall request deadline")
 	root.PersistentPreRunE = func(c *cobra.Command, _ []string) error {
-		s, err := readSettings()
-		if err != nil && c.Name() != "version" && c.Name() != "upgrade" {
+		if err := validateOutput(o); err != nil {
+			return err
+		}
+		if c.Flags().Changed("profile") && !validProfileName(o.profile) {
+			return capability.InvalidArgument("invalid profile name")
+		}
+		s, selected, err := readSelectedSettings(o.profile)
+		if err == nil {
+			o.profile = selected.Name
+			o.profileID = selected.ID
+		}
+		if err != nil && (c.Flags().Changed("profile") || (c.Name() != "version" && c.Name() != "upgrade")) {
 			return capability.NewFault("CONFIG_ERROR", "cannot read client settings", "Check the settings.json in SKILL_CLI_HOME or the OS user config directory.", nil)
 		}
 		sourceBindings := s.SourceAuth
@@ -126,7 +144,7 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 		if o.catalogTTL < 0 || o.providerTimeout < 0 || o.discoveryConcurrency < 1 || o.discoveryConcurrency > 32 || o.catalogMaxBytes < 1 || o.catalogMaxBytes > 1<<30 {
 			return capability.InvalidArgument("catalog TTL/provider timeout must be nonnegative; discovery concurrency 1-32; catalog max bytes 1-1073741824")
 		}
-		return nil
+		return preflightOutput(c.Context(), o)
 	}
 	root.AddCommand(&cobra.Command{Use: "stats", Short: "Read in-memory counters from an authenticated local gateway", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
 		if o.gateway == "" {
@@ -267,6 +285,7 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 	}
 	root.AddCommand(gatewayCommand(o), catalogCommand(o), list, search, describe, call, plan, request, serve, authCommand(o), configCommand(o), proxyCommand(o), upgradeCommand(o), unifiedImportCommand(o))
 	root.AddCommand(&cobra.Command{Use: "version", Short: "Print CLI version and platform as JSON", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error { return printResult(c, o, versionInfo(), nil) }})
+	root.AddCommand(resultCommand(o))
 	return root
 }
 func readArgs(s string, stdin io.Reader, limit int64) (map[string]any, error) {
@@ -307,6 +326,7 @@ func readJSON(s string, stdin io.Reader, limit int64) (json.RawMessage, error) {
 	return json.RawMessage(b), nil
 }
 func execute(c *cobra.Command, o *options, req capability.Request) (result error) {
+	o.invocationAttempted = req.Action == "call" || req.Action == "request"
 	started := time.Now()
 	requestID := hostutil.NewRequestID()
 	if o.trace {
@@ -338,17 +358,7 @@ func execute(c *cobra.Command, o *options, req capability.Request) (result error
 	return printResult(c, o, data, err)
 }
 func printResult(c *cobra.Command, o *options, data any, err error) error {
-	b := formatJSON(capability.Encode(data, err), o.pretty)
-	if int64(len(b)) > o.maxBytes {
-		err = capability.NewFault("RESPONSE_TOO_LARGE", "result exceeds max-bytes; increase the limit or request a smaller result", "Request a smaller result or explicitly increase --max-bytes.", nil)
-		b = formatJSON(capability.Encode(nil, err), o.pretty)
-	}
-	// Print errors here too to preserve tool-error data, then signal exit without double printing.
-	fmt.Fprintln(c.OutOrStdout(), string(b))
-	if err != nil {
-		return &printedError{err}
-	}
-	return nil
+	return printOutput(c, o, capability.Encode(data, err), err)
 }
 
 func formatJSON(b []byte, pretty bool) []byte {

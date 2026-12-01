@@ -55,6 +55,46 @@ skill-cli call legacy.add a=2 b=3
 
 服务终端按 Ctrl+C 停止；更新代码后需要重启。体验完成可执行 `skill-cli config unset config_source` 清除保存的默认来源。
 
+### 配置档案：按工作环境切换
+
+`default` 保留已有配置与 OAuth 登录。可以创建空白的命名档案，分别保存默认配置来源、远端目录与凭据别名、代理及绕过规则。新档案不复制当前设置，也不复制令牌。
+
+**Bash：**
+
+```bash
+skill-cli config profiles create work
+skill-cli --profile work config use providers.json
+skill-cli --profile work proxy set http://127.0.0.1:7890
+skill-cli config profiles list
+skill-cli config profiles use work
+skill-cli list
+skill-cli --profile default list
+skill-cli config profiles use default
+skill-cli config profiles delete work
+```
+
+**PowerShell：**
+
+```powershell
+skill-cli config profiles create work
+skill-cli --profile work config use providers.json
+skill-cli --profile work proxy set http://127.0.0.1:7890
+skill-cli config profiles list
+skill-cli config profiles use work
+skill-cli list
+skill-cli --profile default list
+skill-cli config profiles use default
+skill-cli config profiles delete work
+```
+
+`--profile NAME` 只选择本次命令的档案；`config profiles use NAME` 明确更改后续命令的默认档案。名称必须以小写字母开头，只能含小写字母、数字、下划线、短横线，最多 32 字符；最多 64 个命名档案。未知名称不会自动创建。`list` 标出 active（保存的默认）与 selected（本次选择）。
+
+档案内的 `config use`、`catalog use/status/clear`、`config get/set/list` 和 `proxy` 管理只影响该档案。显式 `--config` 仍优先于保存的来源和目录；显式 `--gateway` 使用本机执行网关而不采用保存的远端目录。`--catalog` 不能与显式 `--config` 或 `--gateway` 混用。
+
+每个命名档案有独立的 OAuth 登录空间：即使配置文件路径、提供方名、服务地址完全相同，也需要在选中的档案中执行 `auth login`。直接调用、常驻 Runtime 与 `auth status/logout` 使用同一空间。旧 `default` 登录保持可用；切换档案不会替用户选择另一个上游账号。命名凭据仍是宿主的 OS 凭据库条目，若两个档案显式引用同一别名，就会使用同一个条目；需要不同账号时，应配置不同凭据别名并分别授权。
+
+删除档案只删除其设置，不删除或撤销命名凭据与 OAuth 令牌。不能删除 `default`，删除当前 active 档案前必须明确切换到其他档案。删除后重新创建同名档案会分配新身份，不会恢复旧 OAuth 登录；需要清理旧会话时先在原档案执行 `auth logout`。设置集中保存在同一 `settings.json`，写入使用文件锁与原子替换；一条命令执行期间不会因别的命令切换 active 而写入其他档案。档案是配置组织方式，同一 OS 用户之间的进程隔离仍由操作系统负责。
+
 ## 3. 设置配置
 
 ### 本地文件与远程地址
@@ -429,6 +469,46 @@ skill-cli --config swagger-config.json call swagger.getPet --string id=42
 转换使用已有 kin-openapi 的 openapi2/openapi2conv，不额外安装工具。Swagger 的 definitions、全局参数内部引用和 JSON body 统一转换后再校验。query 数组的 collectionFormat 支持 csv（未填写也按 csv）、multi、ssv、pipes；非 query 数组仅支持 csv。Swagger formData 不做隐式转换，请使用 OpenAPI 的 multipart 定义。外部引用仍被拒绝；securityDefinitions 只描述鉴权要求，不自动读凭据、登录或发送密钥。`--url` 明确指定服务地址时，调用继续绑定到这个地址。
 
 不支持的格式会在调用前明确报错：Swagger formData、tsv/未知 collectionFormat、OpenAPI 3.2+、外部 `$ref`、自定义文档 schema dialect、cookie 参数、`allowReserved`、参数 `content`、matrix/label 样式、嵌套 URL/header 数组或对象、multipart 二进制文件和 `encoding` 覆盖。Cookie 等认证信息继续由配置中的 headers 和可信凭据绑定管理，不能通过工具参数覆盖。规范中的 `securitySchemes` 不会自动创建凭据。
+
+### 选择字段、写文件与结果句柄
+
+默认只向 stdout 输出一个 JSON envelope，不把业务结果保存到磁盘。native、本机 `--gateway` 和远端 `--catalog` 都可以在执行结束后使用同一组输出选项；这些选项不改变上游调用次数或权限。
+
+启动演示服务并选择 examples/demo.json 后，以下命令在 Bash 与 PowerShell 中相同：
+
+```bash
+skill-cli call demo.add a=2 b=3 --select /structuredContent/sum
+skill-cli --pretty call demo.add a=2 b=3 --select /structuredContent/sum
+skill-cli call demo.add a=2 b=3 --output-file sum.json
+skill-cli call demo.add a=2 b=3 --output-file sum.json --overwrite
+skill-cli call demo.add a=2 b=3 --select /structuredContent/sum --store-result
+skill-cli result list
+```
+
+`--select` 是相对于 envelope.data 的 JSON Pointer。例如 `/structuredContent/sum` 只返回和；`/body/name` 适用于 HTTP JSON body 的 name 字段；`/rows/0/id` 读取数组的第一项。重复 `--select` 时，data 为“指针 → 值”的对象。键中的 `/` 写成 `~1`，`~` 写成 `~0`；数组索引必须是规范的非负整数。缺失字段明确失败，存在且为 null 的字段保留 null。最多 32 个不同路径、每项 512 字节、深度 32、总长 4,096 字节；不执行脚本、jq、表达式或通配符。
+
+筛选只改变 data，不会把工具错误变成成功：原来的 ok:false、code/error/hint 和非零退出状态仍然有效。MCP 的 content 文本不会被自动再次解析为 JSON；优先使用工具提供的 structuredContent。
+
+`--output-file` 将筛选后的完整 envelope 原子写入指定文件，stdout 改为保存回执。父目录必须已经存在；默认拒绝覆盖，只有显式 `--overwrite` 才替换普通文件，符号链接目标会被拒绝。`--pretty` 也作用于保存的 JSON；格式化后的文件（含结尾换行）仍受 max-bytes 限制，先计算缩进膨胀再分配输出。文件采用私有权限；Windows 使用当前用户的受保护 ACL，Unix 使用 0600。文件系统不支持安全原子发布时明确失败，不降级为分段写目标文件。
+
+`--store-result` 与 `--output-file` 互斥。它保存筛选后的完整 envelope，返回不含服务端路径的 `data.ref`，例如 `result_0123456789abcdef0123456789abcdef`。复制实际返回的 ref 到下列命令；此处的 ref 仅用于展示格式：
+
+```bash
+skill-cli result get result_0123456789abcdef0123456789abcdef
+skill-cli result get result_0123456789abcdef0123456789abcdef --select /structuredContent/sum
+skill-cli result delete result_0123456789abcdef0123456789abcdef
+```
+
+get 恢复原始 envelope；保存的是工具错误时，get 也返回 ok:false 和非零退出。句柄不是 URL、文件路径或可跨账号使用的授权令牌。结果按 OS 用户和当前 profile 的不可变身份隔离，不会因同名 profile 重建而自动转移。它们是本地副本，之后撤销服务端授权不会自动撤销已经保存的文件。
+
+默认保留 24 小时，可用 `--result-ttl 1h` 设置 1 秒至 7 天；默认每 profile 配额 256 MiB，可用 `--result-quota` 指定字节上限（最多 1 GiB）。配额计入记录头、载荷和遗留的普通临时文件，最多 4,096 项；超额不淘汰尚未过期的结果。TTL 依据本机时钟，过期结果立即拒绝读取，在后续 list/get/store 操作中清理，不运行后台清理进程。清理只遍历当前被访问的 profile 分区；删除或重建 profile 后留下的旧 ID 文件不会被新 profile 自动清理，需要操作者按本地目录进行维护。配额是每个分区的限制，不是整个 results 根目录的总量上限，TTL 也不保证到时立刻擦除磁盘文件。list 只读取元数据，不加载完整载荷；get 才校验完整载荷的长度、SHA-256 和 envelope。损坏的记录头由 corrupt_refs 报告；遗留普通文件大小由 unmanaged_bytes 报告并计入配额。
+
+默认目录为 `<UserCacheDir>/skill-cli/results/<profile-hash>/`；设置 `SKILL_CLI_HOME` 时为其 `results/<profile-hash>/`。目录是 0700/当前用户私有 ACL，存储不加密，当前 OS 用户和管理员仍可能读取。元数据只有随机 ref、大小、时间和完整性摘要，不保存提供方地址、参数或凭据标签；但结果载荷可能包含上游返回的敏感内容，显式保存前应了解其内容。
+
+`--max-bytes` 仍限制输入、上游响应和筛选前的缓冲 envelope。`--max-output-bytes` 限制筛选后整个 stdout JSON（含格式化和结尾换行），0 表示沿用 max-bytes；有效输出预算至少 256 字节。若 max-bytes 小于 256，须显式设置至少 256 的输出预算。预算过小时只返回有界错误回执，不把大载荷重新塞回 stdout。当前实现仍在内存中缓冲 JSON；筛选节省的是发送给模型的内容，不是上游带宽或峰值内存，不宣称支持 100 MB 流式结果落盘。
+
+已知的路径、私有文件暂存能力、损坏元数据及最低配额问题会在业务调用前检查。未知结果大小、磁盘故障或其他写入者造成的竞争仍可能在调用后发生。此时返回 ok:false，保留可用的原始失败状态，并标出 invocation_attempted/outcome；invocation_attempted 只表示曾尝试 call/request 命令，不证明请求一定到达上游。不要为重新取得输出而重复执行修改操作，应先查询实际业务状态。
+
 
 ## 6. 凭据与 OAuth
 
@@ -841,7 +921,7 @@ skill-cli import api -type=openapi --spec https://specs.example.com/openapi.json
 skill-cli config source-auth delete https://specs.example.com
 ```
 
-settings.json 只保存 origin、Header 名称和 keyring/env 引用，不保存解析后的密钥。set 会替换该 origin 的绑定；删除绑定不删除凭据库条目。匹配包含协议、主机和端口，默认 443 规范化；不是域名后缀匹配，不接受 URL 中的用户信息、查询或片段。生产来源要求 HTTPS；HTTP 回环 IP 仅用于本地测试。每次 GET 重新读取凭据；不跟随重定向，不继承 provider 的 headers。绑定了私有来源的配置/spec 不进入匿名工具目录缓存；已解析的 spec 仍需 refresh 或重载才重新获取。配置/spec 下载沿用系统 TLS 信任与普通代理设置；下文 oauth.network 作用于该 OAuth MCP 提供方的认证与 HTTP/SSE 资源连接，不影响配置/spec 下载。若配置源本身使用私有 CA，需先按组织要求将它加入操作系统信任。
+绑定保存在当前选定的 profile；显式 --profile 优先于 active profile。不同 profile 的来源绑定互不覆盖，但显式引用同一个 OS keyring 名称仍会共享该凭据。settings.json 只保存 origin、Header 名称和 keyring/env 引用，不保存解析后的密钥。set 会替换该 origin 的绑定；删除绑定不删除凭据库条目。匹配包含协议、主机和端口，默认 443 规范化；不是域名后缀匹配，不接受 URL 中的用户信息、查询或片段。生产来源要求 HTTPS；HTTP 回环 IP 仅用于本地测试。每次 GET 重新读取凭据；不跟随重定向，不继承 provider 的 headers。绑定了私有来源的配置/spec 不进入匿名工具目录缓存；已解析的 spec 仍需 refresh 或重载才重新获取。配置/spec 下载沿用系统 TLS 信任与普通代理设置；下文 oauth.network 作用于该 OAuth MCP 提供方的认证与 HTTP/SSE 资源连接，不影响配置/spec 下载。若配置源本身使用私有 CA，需先按组织要求将它加入操作系统信任。
 
 来自远端配置 A 的相对或同源 spec 可使用 A 的绑定。若 A 指向另一源 B，CLI 可以在既有目录网络限制下匿名获取 B，但不会读取或发送 B 的本地凭据，即便本机另有 B 的绑定。可信本地配置或用户显式 import 的 B URL 才可使用该绑定。config sync 保留 catalog_source，因此落盘不会把远端配置变成本地信任配置。私有来源的下载/解析错误不输出响应详情；源文件本身及成功返回的业务元数据仍由服务方负责内容安全。
 

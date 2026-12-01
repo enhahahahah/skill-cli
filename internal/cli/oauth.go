@@ -29,7 +29,7 @@ func oauthCommands(o *options) []*cobra.Command {
 		if !ok {
 			return nil, capability.NewFault("NOT_FOUND", "unknown OAuth provider", "Run skill-cli list.", nil)
 		}
-		return capability.OAuthManager(name, p, o.credentialStore)
+		return capability.OAuthManager(name, o.oauthProvider(name, p), o.credentialStore)
 	}
 	discover := &cobra.Command{Use: "discover <provider>", Short: "Inspect OAuth metadata without registering or logging in", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, a []string) error {
 		m, e := manager(c.Context(), a[0])
@@ -135,7 +135,7 @@ func oauthStatus(c *cobra.Command, o *options, args []string, cfg capability.Con
 		if !ok {
 			return capability.NewFault("NOT_FOUND", "unknown OAuth provider", "Run skill-cli list.", nil)
 		}
-		m, e := capability.OAuthManager(name, p, o.credentialStore)
+		m, e := capability.OAuthManager(name, o.oauthProvider(name, p), o.credentialStore)
 		if e != nil {
 			return printResult(c, o, nil, e)
 		}

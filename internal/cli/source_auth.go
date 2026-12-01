@@ -15,7 +15,7 @@ func sourceAuthCommand(o *options) *cobra.Command {
 			return capability.InvalidArgument(err.Error())
 		}
 		origin, _ := hostutil.SourceOrigin(args[0])
-		err := editSettings(func(s *settings) error {
+		err := o.editSettings(func(s *settings) error {
 			if s.SourceAuth == nil {
 				s.SourceAuth = map[string]hostutil.SourceBinding{}
 			}
@@ -29,14 +29,14 @@ func sourceAuthCommand(o *options) *cobra.Command {
 	set.Flags().StringVar(&env, "env", "", "Environment variable name")
 	set.Flags().StringVar(&header, "header", "Authorization", "Credential header; Authorization uses Bearer, other headers use the raw credential")
 	root.AddCommand(set, &cobra.Command{Use: "list", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
-		s, err := readSettings()
+		s, err := o.readSettings()
 		return printResult(c, o, s.SourceAuth, err)
 	}}, &cobra.Command{Use: "delete <origin>", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, args []string) error {
 		origin, err := hostutil.SourceOrigin(args[0])
 		if err != nil {
 			return capability.InvalidArgument(err.Error())
 		}
-		err = editSettings(func(s *settings) error { delete(s.SourceAuth, origin); return nil })
+		err = o.editSettings(func(s *settings) error { delete(s.SourceAuth, origin); return nil })
 		return printResult(c, o, map[string]any{"origin": origin, "deleted": err == nil}, err)
 	}})
 	return root
