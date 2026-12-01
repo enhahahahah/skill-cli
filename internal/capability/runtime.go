@@ -292,7 +292,7 @@ func (r *Runtime) Execute(ctx context.Context, req Request) (data any, err error
 	}
 	switch req.Action {
 	case "stats":
-		return r.Stats(), nil
+		return map[string]any{"actions": r.Stats(), "catalog_cache": r.CatalogStats(), "latency_bucket_upper_ms": []any{1, 5, 20, 100, 500, 2000, 10000, "+Inf"}}, nil
 	case "list", "search":
 		if req.Match != "" && req.Match != "ranked" && req.Match != "substring" {
 			return nil, InvalidArgument("match must be ranked or substring")

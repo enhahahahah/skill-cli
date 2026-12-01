@@ -82,6 +82,7 @@ func decodeCatalog(raw []byte) ([]Capability, error) {
 }
 func (r *Runtime) cached(name string, refresh bool) ([]Capability, bool) {
 	if refresh || r.options.CatalogTTL <= 0 || !cacheEligible(r.config.Providers[name]) {
+		r.recordCache("bypassed")
 		return nil, false
 	}
 	r.mu.Lock()
@@ -92,9 +93,15 @@ func (r *Runtime) cached(name string, refresh bool) ([]Capability, bool) {
 	}
 	r.mu.Unlock()
 	if !valid {
+		r.recordCache("miss")
 		return nil, false
 	}
 	caps, err := decodeCatalog(entry.raw)
+	if err == nil {
+		r.recordCache("hit")
+	} else {
+		r.recordCache("miss")
+	}
 	return caps, err == nil
 }
 func (r *Runtime) catalog(ctx context.Context, name string, refresh bool) ([]Capability, error) {
