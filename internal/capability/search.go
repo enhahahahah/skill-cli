@@ -11,15 +11,20 @@ import (
 // Ranked retrieval is deliberately lexical: no model, API, database, download,
 // training corpus, or persistent home-directory index is required.
 type searchDoc struct {
-	cap    Capability
-	terms  map[string]float64
-	length float64
-	words  []string
+	cap       Capability
+	terms     map[string]float64
+	length    float64
+	words     []string
+	han       map[string]float64
+	hanLength float64
 }
 type SearchIndex struct {
-	docs      []searchDoc
-	df        map[string]int
-	avgLength float64
+	docs         []searchDoc
+	df           map[string]int
+	avgLength    float64
+	hanDF        map[string]int
+	avgHanLength float64
+	aliases      map[string][]string
 }
 
 var searchStop = wordSet("a an the and or of to in for from with by on at as is are be it this that these those i we you your me my our can could would should will do does how what which who when where select selected selection tool tools operation operations capability capabilities please need want return empty if none unavailable available only both one not")
@@ -36,6 +41,9 @@ func searchTokens(text string) []string {
 	runes := []rune(text)
 	var separated strings.Builder
 	for i, c := range runes {
+		if i > 0 && (unicode.Is(unicode.Han, c) != unicode.Is(unicode.Han, runes[i-1])) {
+			separated.WriteByte(' ')
+		}
 		if i > 0 && unicode.IsUpper(c) && (unicode.IsLower(runes[i-1]) || unicode.IsDigit(runes[i-1]) || (unicode.IsUpper(runes[i-1]) && i+1 < len(runes) && unicode.IsLower(runes[i+1]))) {
 			separated.WriteByte(' ')
 		}
@@ -110,11 +118,11 @@ func schemaSearchText(schema any) string {
 }
 
 func NewSearchIndex(caps []Capability, providers map[string]ProviderConfig) *SearchIndex {
-	index := &SearchIndex{df: map[string]int{}}
+	index := &SearchIndex{df: map[string]int{}, hanDF: map[string]int{}}
 	for _, cap := range caps {
 		provider, _, _ := strings.Cut(cap.ID, ".")
 		cfg := providers[provider]
-		doc := searchDoc{cap: cap, terms: map[string]float64{}}
+		doc := searchDoc{cap: cap, terms: map[string]float64{}, han: map[string]float64{}}
 		fields := []struct {
 			text   string
 			weight float64
@@ -124,19 +132,45 @@ func NewSearchIndex(caps []Capability, providers map[string]ProviderConfig) *Sea
 				doc.terms[word] += field.weight
 				doc.length += field.weight
 			}
+			for _, word := range hanFeatures(field.text, 4096, maxHanFeatures) {
+				if len(doc.han) >= maxHanFeatures && doc.han[word] == 0 {
+					break
+				}
+				doc.han[word] += field.weight
+				doc.hanLength += field.weight
+			}
 		}
 		for word := range doc.terms {
 			index.df[word]++
 			doc.words = append(doc.words, word)
 		}
 		sort.Strings(doc.words)
+		for word := range doc.han {
+			index.hanDF[word]++
+		}
+		index.avgHanLength += doc.hanLength
 		index.avgLength += doc.length
 		index.docs = append(index.docs, doc)
 	}
 	if len(index.docs) > 0 {
 		index.avgLength /= float64(len(index.docs))
+		index.avgHanLength /= float64(len(index.docs))
 	}
 	return index
+}
+
+// NewSearchIndexWithAliases adds bounded, one-pass query aliases from trusted
+// local metadata. It does not alter operation authority or argument values.
+func NewSearchIndexWithAliases(caps []Capability, providers map[string]ProviderConfig, aliases map[string][]string) (*SearchIndex, error) {
+	if err := ValidateSearchAliases(aliases); err != nil {
+		return nil, err
+	}
+	index := NewSearchIndex(caps, providers)
+	index.aliases = make(map[string][]string, len(aliases))
+	for k, v := range aliases {
+		index.aliases[k] = append([]string(nil), v...)
+	}
+	return index, nil
 }
 
 // Search preserves exact IDs as the strongest evidence. Scores are ranking
@@ -161,8 +195,8 @@ func (index *SearchIndex) Search(query string) []Capability {
 		sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 		return out
 	}
-	terms := wordSet(strings.Join(searchTokens(query), " "))
-	if len(terms) == 0 {
+	terms, hanTerms := index.queryFeatures(query)
+	if len(terms) == 0 && len(hanTerms) == 0 {
 		return out
 	}
 	queryTerms := []string{}
@@ -170,6 +204,11 @@ func (index *SearchIndex) Search(query string) []Capability {
 		queryTerms = append(queryTerms, word)
 	}
 	sort.Strings(queryTerms)
+	hanQueryTerms := make([]string, 0, len(hanTerms))
+	for word := range hanTerms {
+		hanQueryTerms = append(hanQueryTerms, word)
+	}
+	sort.Strings(hanQueryTerms)
 	type hit struct {
 		cap   Capability
 		score float64
@@ -183,7 +222,27 @@ func (index *SearchIndex) Search(query string) []Capability {
 				continue
 			}
 			idf := math.Log(1 + (float64(len(index.docs)-index.df[word])+.5)/(float64(index.df[word])+.5))
-			score += idf * (tf * 2.2) / (tf + 1.2*(.25+.75*doc.length/index.avgLength))
+			score += terms[word] * idf * (tf * 2.2) / (tf + 1.2*(.25+.75*doc.length/index.avgLength))
+		}
+		primaryScore := score
+		hanScore := 0.
+		matchedHan := 0
+		for _, word := range hanQueryTerms {
+			weight := hanTerms[word]
+			tf := doc.han[word]
+			if tf == 0 {
+				continue
+			}
+			matchedHan++
+			idf := math.Log(1 + (float64(len(index.docs)-index.hanDF[word])+.5)/(float64(index.hanDF[word])+.5))
+			hanScore += weight * idf * (tf * 2.2) / (tf + 1.2*(.25+.75*doc.hanLength/index.avgHanLength))
+		}
+		minimum := 1
+		if len(hanTerms) >= 2 {
+			minimum = 2
+		}
+		if primaryScore > 0 || matchedHan >= minimum {
+			score += .35 * hanScore
 		}
 		if score > 0 {
 			hits = append(hits, hit{doc.cap, score})
@@ -193,7 +252,7 @@ func (index *SearchIndex) Search(query string) []Capability {
 		for _, doc := range index.docs {
 			score := 0.
 			for _, word := range queryTerms {
-				if len([]rune(word)) < 4 {
+				if len([]rune(word)) < 4 || strings.ContainsFunc(word, func(r rune) bool { return unicode.Is(unicode.Han, r) }) {
 					continue
 				}
 				best := 0.

@@ -260,7 +260,22 @@ skill-cli list --tools --best-effort
 
 `list` 和 `search --providers` 只读配置摘要，不连接服务；工具搜索、提供方工具列表和完整契约检查会读取上游元数据。提供方搜索不自动限制后续搜索，需显式传 `--provider`。
 
-搜索采用本地 BM25 词法排序，无模型/数据库依赖；当前没有中文分词或跨语言语义对齐。默认返回 10 个候选，`--limit 0` 不限数量，`--full` 恢复完整描述。缩短输出不会减少上游目录工作。
+搜索采用本地 BM25 词法排序，无模型/数据库依赖；中文使用相邻汉字二元片段补充召回，例如“读取文档”产生“读取、取文、文档”；不是词典分词或语义模型。中英文交界会拆开，完整工具 ID 仍优先。默认返回 10 个候选，`--limit 0` 不限数量，`--full` 恢复完整描述。缩短输出不会减少上游目录工作。
+
+本地配置顶层 `search_aliases` 可补充团队术语。示例已包含在 `examples/demo.json`；启动第 1 节演示服务后，Bash 和 PowerShell 均可运行：
+
+```bash
+skill-cli --config examples/demo.json search "工单" --provider issues
+skill-cli --config examples/demo.json search "加法" --provider demo
+```
+
+```json
+"search_aliases": {"工单": ["issue"], "加法": ["add"]}
+```
+
+映射单向、只展开一次：查询“工单”会额外搜索 issue，不修改调用参数或工具权限。没有配置就不进行中英翻译。别名只允许来自可信本地配置；远程配置不能下发此字段。远端目录模式的全局搜索由网关排序，不使用本地别名；`search --provider <skill>` 的本地排序支持中文片段，但不读取原生配置中的别名。
+
+多片段中文查询至少需要两个不同片段的重合，或原有完整词命中，才接纳片段候选；因此“人工智能”不会仅因“智能”匹配“智能手机”。短词或动作/对象组合仍可能歧义，应使用 `describe` 核对 schema。此搜索不保证理解否定词或区分所有相反动作。
 
 `--best-effort` 返回 `{items,complete,failures}`，全部提供方失败仍非零退出。目录不完整不能证明某能力不存在；搜索部署文档的工具也不等于部署工具。
 
@@ -371,6 +386,36 @@ skill-cli --config examples/demo.json request rest POST /echo --body '@body.json
 ```
 
 OpenAPI 操作使用 operationId，缺省时回退成 `get:/path`。JSON 请求体放在参数对象的 body 字段，以 describe 为准。HTTP 的 body 文件可为任意单个 JSON 值；重复 query 会保留同名值。认证头不能通过单次 header 覆盖，配置了操作白名单的提供方禁用原始 HTTP 请求以防绕过。
+
+### OpenAPI 参数与请求体格式
+
+支持 OpenAPI 3.0.x、3.1.x 的 JSON/YAML；3.1 使用 kin-openapi 的 JSON Schema 2020-12 校验模式，实际检查 `const`、联合类型、`prefixItems`、布尔 schema、数值边界、`unevaluatedProperties` 和 `$ref` 同级约束。校验失败不调用上游，错误不回显请求体。`format` 不增加额外的自定义格式校验器。
+
+| 位置 / 内容类型 | 支持格式 | 示例传输结果 |
+|---|---|---|
+| query / form | 标量、标量数组、平面对象；支持 explode | `tag=a&tag=b`；`tag=a,b`；`state=ok` |
+| query / deepObject | 平面对象，要求 explode=true | `filter[city]=北京`（实际 URL 会编码） |
+| path / simple | 标量、标量数组、平面对象 | `/items/a,b`；对象为 `a,1,b,2` 或 `a=1,b=2` |
+| header / simple | 标量、标量数组、平面对象 | `X-Shape: a=1,b=2` |
+| application/json | `body` 字段为规范声明的任意 JSON 值 | 对象、数组、字符串等，以 describe 为准 |
+| multipart/form-data | `body` 为平面对象，值为标量或标量数组 | 数组产生多个同名文本 part；不读取本地文件 |
+
+以下命令同时适用于 Bash 和 PowerShell。假定自己的 OpenAPI 已声明 `api.find` 有 `tag` 数组与 `filter` 对象参数；`api.submit` 有 multipart body。这些是参数格式示例，需要替换为实际提供方和操作名：
+
+```bash
+skill-cli describe api.find
+skill-cli call api.find 'tag=["a,b","x y"]' 'filter={"city":"北京"}' --dry-run
+skill-cli call api.find 'tag=["a,b","x y"]' 'filter={"city":"北京"}'
+skill-cli describe api.submit
+skill-cli call api.submit 'body={"title":"你好","tags":["one","two"]}' --dry-run
+skill-cli call api.submit 'body={"title":"你好","tags":["one","two"]}'
+```
+
+复杂内容建议保存在 UTF-8 参数文件中，再执行 `skill-cli call api.submit --args @args.json`。multipart 参数文件同样使用 `{"body":{"title":"你好","tags":["one","two"]}}`。同时声明 JSON 和 multipart 时优先选择 JSON；multipart 总大小（包括边界与 part 头）受 `--max-bytes` 限制。字段名和值始终作为内联文本，文件路径不会被读取。
+
+数组顺序保留，对象键按稳定顺序输出。URL 中每个元素先编码再加入分隔符，例如数组元素 `a,b` 会编码为 `a%2Cb`，不会被当成两个元素。多个参数展开为同一个查询键时报错。Header 不进行百分号解码，因此含逗号或等号的 header 元素会被拒绝，避免改变含义。
+
+不支持的格式会在调用前明确报错：Swagger 2、OpenAPI 3.2+、外部 `$ref`、自定义文档 schema dialect、cookie 参数、`allowReserved`、参数 `content`、matrix/label/spaceDelimited/pipeDelimited 样式、嵌套 URL/header 数组或对象、multipart 二进制文件和 `encoding` 覆盖。Cookie 等认证信息继续由配置中的 headers 和可信凭据绑定管理，不能通过工具参数覆盖。规范中的 `securitySchemes` 不会自动创建凭据。
 
 ## 6. 凭据与 OAuth
 
@@ -785,6 +830,32 @@ skill-cli --gateway http://127.0.0.1:7331 list demo --refresh
 
 一个网关对应一个配置与身份；配置/账号变化或连接损坏时重启，没有自动恢复、多租户连接池或完整审批引擎。auth/config/proxy/upgrade 都是在本机管理，不能远程管理可信网关宿主。
 
+### 连接恢复
+
+常驻 Runtime 中，已经连接的 MCP 会话若在读取工具目录时明确失效，会在原有超时时间内重建连接并再读取一次。认证失败、限流、工具错误和取消不会触发这个恢复。业务 call 从不自动重放；断连返回 CONNECTION_LOST，结果可能未知，应先查询服务端状态再决定是否再次调用。若会话在 describe/plan 期间切换，可能返回 CONTRACT_CHANGED；重新检查即可。
+
+### 在不中断旧请求的情况下重载配置
+
+由可信宿主提供两个不同的随机令牌，分别用于业务调用和管理。设置了管理令牌才开放重载接口；不要把管理令牌交给 agent。下面假设这两个环境变量已经通过秘密管理器设置，值均至少 24 字符：
+
+```bash
+# Bash：在可信宿主启动
+skill-cli --config providers.json serve --listen 127.0.0.1:7331
+# 修改同一份 providers.json 后，由管理员发起重载
+skill-cli --gateway http://127.0.0.1:7331 gateway reload
+```
+
+```powershell
+# PowerShell：在可信宿主启动
+skill-cli --config providers.json serve --listen 127.0.0.1:7331
+# 另一个管理员终端，已有管理令牌环境变量
+skill-cli --gateway http://127.0.0.1:7331 gateway reload
+```
+
+业务令牌变量是 SKILL_CLI_GATEWAY_TOKEN，管理令牌变量是 SKILL_CLI_GATEWAY_ADMIN_TOKEN。可分别使用 serve --reload-token-env 和 gateway reload --admin-token-env 指定管理变量名。重载只读取服务启动时固定的配置来源，不能在请求中改路径、URL 或提交新配置。解析失败继续使用旧配置；成功后新请求使用新 Runtime，旧请求完成后关闭旧会话和缓存。提供方连接仍按需建立，重载成功不表示所有上游服务已连通。
+
+监听地址、网关令牌、代理和超时参数需要重启服务才能修改。退出服务时先等待 HTTP 请求结束，超过关闭期限会取消仍在执行的请求；取消不代表上游业务已经撤销。这个本机管理接口与远端 /api/v1/skills 插件目录互相独立。
+
 ## 10. 自身升级
 
 ```bash
@@ -877,7 +948,7 @@ skill-cli 是一个 Go 程序。一次性 CLI 在本进程完成配置、发现�
 | capability/discovery.go | 并发发现、匿名元数据缓存、TTL/通知失效 | 自写 Go；JSON 字节与内存 map |
 | capability/search.go | 分词、字段权重、BM25、拼写近似回退 | 自写 Go，仅标准库；没有 Bleve、Lucene、SQLite FTS 或向量库 |
 | capability/mcp.go | stdio、Streamable HTTP、SSE；工具发现与调用 | modelcontextprotocol/go-sdk v1.8.0 |
-| capability/openapi.go | 解析 OpenAPI 3.0，映射操作与参数到 HTTP | getkin/kin-openapi v0.153.0 |
+| capability/openapi.go | 解析 OpenAPI 3.0/3.1，映射操作与参数到 HTTP | getkin/kin-openapi v0.153.0 |
 | capability/http.go | 请求构建、凭据注入、目标校验、重定向限制 | Go net/http |
 | capability/plan.go + mcp.go | 参数验证、契约摘要、受保护调用 | santhosh-tekuri/jsonschema/v6 v6.0.3；Go SHA-256 |
 | capability/bindings.go + internal/credentials | headers/env 模板；OS/env/command 凭据解析 | zalando/go-keyring v0.2.8 |
@@ -897,7 +968,7 @@ BM25 是词法相关性排序算法。包含查询词、词比较少见、文档
 1. 从选定提供方取得工具目录，应用 allow 白名单。`search --providers` 只检索配置里的服务摘要，不连接业务服务器；工具级 search 会发现选定服务的工具。
 2. 汇总工具 ID、描述、提供方/skill 描述、关键词和输入 schema 的局部文本。在本次进程中建立加权词频、文档频率和平均长度。
 3. 先检查完整 ID/操作名的精确匹配。命中时优先返回这些工具；否则计算 BM25，参数为 k1=1.2、b=0.75。
-4. 完全没有词法命中时，才对长度至少 4 个字符的查询词做字符 trigram Jaccard 近似，阈值为 0.5，用于轻微拼写差异。
+4. 中文片段使用独立词频/长度统计，得分乘 0.35 后加入原有词法分数。多片段查询的纯片段候选至少匹配两个不同片段；不建立通用单字索引。别名展开词的查询权重为 0.6，不递归展开。完全没有词法命中时，才对不含汉字、长度至少 4 个字符的查询词做字符 trigram Jaccard 近似，阈值为 0.5。
 5. 按分数排序，同分按 ID；按 limit 截断。输出时移除 schema 并缩短描述，完整 schema 通过 describe 取得。
 
 | 搜索字段 | 词频权重 |
@@ -911,7 +982,7 @@ BM25 是词法相关性排序算法。包含查询词、词比较少见、文档
 
 schema 文本提取受大小、深度和属性数限制：序列化上限 1 MiB、递归深度最多 4、最多访问 128 个属性、单条描述最多取 256 个字符。这里不会把所有 schema 都塞入模型上下文，但上游 MCP 的 tools/list 本身仍可能返回完整 schema，不能把输出变短等同于上游只加载一个 schema。
 
-分词会切分驼峰、符号和空白，转为小写，过滤内置英文停用词，并做保守的英文复数归一化。中文连续文本没有专门分词，近似匹配也不是语义检索；跨语言同义词不会自动对齐。需要时在 description/keywords 中补充准确关键词。每次 search 都重建 SearchIndex，当前不跨请求持久复用检索索引。
+分词会切分驼峰、符号和空白，转为小写，过滤内置英文停用词，并做保守的英文复数归一化。中文连续文本使用有界汉字二元片段补充召回，不使用词典分词；近似匹配也不是语义检索。跨语言同义词不会自动对齐，需要时在 description/keywords 中补充准确关键词，或在可信本地配置中提供 search_aliases。每次 search 都重建 SearchIndex，当前不跨请求持久复用检索索引。
 
 ### “公共目录缓存”到底是什么
 
@@ -980,7 +1051,7 @@ stdio 子进程 stderr 对 CLI 显式注入环境的值做跨写入边界脱敏�
 
 ## 14. 支持范围
 
-支持 MCP stdio/HTTP/旧版 SSE 的工具调用，OpenAPI 3.0 JSON/YAML 的标量路径/查询/请求头参数、JSON body 和内部引用，以及直接 HTTP。不支持 Swagger 2、OpenAPI 3.1+、multipart、cookie 参数、外部引用和数组/对象形式的 URL/请求头参数。
+支持 MCP stdio/HTTP/旧版 SSE 的工具调用、OpenAPI 3.0.x/3.1.x JSON/YAML、内部引用、JSON body，以及直接 HTTP。OpenAPI 支持 query form 数组/平面对象、query deepObject 平面对象、path/header simple 数组/平面对象和有大小限制的 multipart 内联文本字段。Swagger 2、OpenAPI 3.2+、外部引用、cookie 参数、二进制文件上传和复杂 URL 序列化暂不支持，详细限制见 OpenAPI 与 HTTP 章节。
 
 GraphQL、gRPC、通用 JSON-RPC、SDK 生成及 MCP 资源/提示词/任务/订阅命令未暴露。OAuth 不支持设备授权、企业扩展、操作者提供的客户端密钥、撤销、代理/私网授权服务器。搜索、schema 校验和契约摘要都不能证明业务意图或权限。
 

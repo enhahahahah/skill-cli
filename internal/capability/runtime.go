@@ -44,6 +44,7 @@ type Runtime struct {
 	closed         bool
 	cacheBytes     int64
 	closedDone     chan struct{}
+	retired        []*managedProvider
 }
 
 func New(c Config, maxBytes int64) *Runtime {
@@ -89,6 +90,9 @@ func (r *Runtime) Close() {
 	r.cancel()
 	providers := make([]Provider, 0, len(r.providers))
 	for _, p := range r.providers {
+		providers = append(providers, p)
+	}
+	for _, p := range r.retired {
 		providers = append(providers, p)
 	}
 	r.catalogs = map[string]cachedCatalog{}
@@ -191,14 +195,16 @@ func (r *Runtime) loadProvider(ctx context.Context, name string, refresh bool) (
 			_ = p.Close()
 			return nil, runtimeClosed()
 		}
+		p = manageProvider(p)
 		old := r.providers[name]
 		r.providers[name] = p
 		if refresh {
 			r.generations[name]++
 			r.removeCached(name)
 		}
+		managedOld := refresh && old != nil && r.retireManagedLocked(old)
 		r.mu.Unlock()
-		if refresh && old != nil {
+		if refresh && old != nil && !managedOld {
 			_ = old.Close()
 		}
 		keep = c.Type == "mcp"
@@ -209,8 +215,9 @@ func (r *Runtime) loadProvider(ctx context.Context, name string, refresh bool) (
 			delete(r.providers, name)
 			r.generations[name]++
 			r.removeCached(name)
+			managedOld := old != nil && r.retireManagedLocked(old)
 			r.mu.Unlock()
-			if old != nil {
+			if old != nil && !managedOld {
 				_ = old.Close()
 			}
 		}
@@ -256,6 +263,12 @@ type Request struct {
 func (r *Runtime) Execute(ctx context.Context, req Request) (data any, err error) {
 	finish := r.metrics.begin(req.Action)
 	defer func() { finish(err) }()
+	// Runtime shutdown cancels in-flight work even when an embedding caller
+	// supplied context.Background. Reload drains before calling Close.
+	child, cancel := context.WithCancel(ctx)
+	stop := context.AfterFunc(r.lifetime, cancel)
+	defer func() { stop(); cancel() }()
+	ctx = child
 	if r.lifetime.Err() != nil {
 		return nil, runtimeClosed()
 	}
@@ -355,7 +368,11 @@ func (r *Runtime) Execute(ctx context.Context, req Request) (data any, err error
 				}
 				out = matches
 			} else {
-				out = NewSearchIndex(out, r.config.Providers).Search(req.Query)
+				index, err := NewSearchIndexWithAliases(out, r.config.Providers, r.config.SearchAliases)
+				if err != nil {
+					return nil, err
+				}
+				out = index.Search(req.Query)
 			}
 		}
 		if req.Limit > 0 && len(out) > req.Limit {
@@ -389,7 +406,7 @@ func (r *Runtime) Execute(ctx context.Context, req Request) (data any, err error
 			if err != nil {
 				return nil, err
 			}
-			return p.Invoke(ctx, op, req.Args)
+			return r.invokeProvider(ctx, name, p, op, req.Args)
 		}
 		metadataCtx := ctx
 		cancel := func() {}
@@ -414,7 +431,7 @@ func (r *Runtime) Execute(ctx context.Context, req Request) (data any, err error
 					return nil, err
 				}
 			}
-			return p.Invoke(ctx, op, req.Args)
+			return r.invokeProvider(ctx, name, p, op, req.Args)
 		}
 		if req.Action == "plan" {
 			if err := validateContract(metadataCtx, p, op, cap, req.Args); err != nil {
