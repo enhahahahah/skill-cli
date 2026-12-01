@@ -31,22 +31,19 @@ func validateAuthBindings(c ProviderConfig, defs map[string]credentials.Definiti
 		if c.Type != "mcp" || (c.Transport != "http" && c.Transport != "sse") {
 			return bad("OAuth requires a remote HTTP/SSE MCP provider")
 		}
-		if c.BearerEnv != "" || c.BearerCredential != "" || len(c.HeadersEnv) > 0 || len(c.HeaderCredentials) > 0 || len(c.Env) > 0 || len(c.EnvCredentials) > 0 {
+		if c.BearerCredential != "" || len(c.HeaderCredentials) > 0 || len(c.Env) > 0 || len(c.EnvCredentials) > 0 {
 			return bad("OAuth cannot be combined with other provider credential bindings")
 		}
 		if err := oauthclient.Validate(c.URL, *c.OAuth); err != nil {
 			return CredentialFault(err)
 		}
 	}
-	if c.BearerEnv != "" && c.BearerCredential != "" {
-		return bad("bearer_env and bearer_credential cannot be combined")
-	}
 	refs := []string{}
 	if c.BearerCredential != "" {
 		refs = append(refs, c.BearerCredential)
 	}
 	seen := map[string]bool{}
-	if c.BearerEnv != "" || c.BearerCredential != "" {
+	if c.BearerCredential != "" {
 		seen["authorization"] = true
 	}
 	checkHeader := func(name string) error {
@@ -59,17 +56,20 @@ func validateAuthBindings(c ProviderConfig, defs map[string]credentials.Definiti
 			return bad("invalid authentication header name")
 		}
 		switch canonical {
-		case "host", "content-length", "transfer-encoding", "connection", "proxy-connection", "upgrade", "te", "trailer", "proxy-authorization":
+		case "mcp-session-id", "mcp-protocol-version", "host", "content-length", "transfer-encoding", "connection", "proxy-connection", "upgrade", "te", "trailer", "proxy-authorization":
 			return bad("authentication cannot override routing or connection headers")
 		}
 		return nil
 	}
-	for name, variable := range c.HeadersEnv {
+	for name, value := range c.Headers {
 		if err := checkHeader(name); err != nil {
 			return err
 		}
-		if !credentials.ValidEnv(variable) {
-			return bad("invalid credential environment variable name")
+		if err := validateBinding(value, true); err != nil {
+			return err
+		}
+		if c.OAuth != nil && strings.EqualFold(name, "Authorization") {
+			return bad("OAuth cannot be combined with an Authorization header")
 		}
 	}
 	for name, ref := range c.HeaderCredentials {
@@ -78,12 +78,12 @@ func validateAuthBindings(c ProviderConfig, defs map[string]credentials.Definiti
 		}
 		refs = append(refs, ref)
 	}
-	if c.BearerEnv != "" && !credentials.ValidEnv(c.BearerEnv) {
-		return bad("invalid bearer environment variable name")
-	}
 	envSeen := map[string]bool{}
-	for name := range c.Env {
-		if !credentials.ValidEnv(name) {
+	for name, value := range c.Env {
+		if err := validateBinding(value, false); err != nil {
+			return err
+		}
+		if !credentials.ValidEnv(name) || envSeen[strings.ToUpper(name)] {
 			return bad("invalid stdio environment name")
 		}
 		envSeen[strings.ToUpper(name)] = true
@@ -95,11 +95,11 @@ func validateAuthBindings(c ProviderConfig, defs map[string]credentials.Definiti
 		envSeen[strings.ToUpper(name)] = true
 		refs = append(refs, ref)
 	}
-	if len(c.EnvCredentials) > 0 && (c.Type != "mcp" || c.Transport != "stdio") {
-		return bad("env_credentials requires an MCP stdio provider")
+	if (len(c.EnvCredentials) > 0 || len(c.Env) > 0) && (c.Type != "mcp" || c.Transport != "stdio") {
+		return bad("env requires an MCP stdio provider")
 	}
-	if c.Type == "mcp" && c.Transport == "stdio" && (c.BearerCredential != "" || len(c.HeaderCredentials) > 0) {
-		return bad("MCP stdio credentials must be bound through env_credentials")
+	if c.Type == "mcp" && c.Transport == "stdio" && (c.BearerCredential != "" || len(c.HeaderCredentials) > 0 || len(c.Headers) > 0) {
+		return bad("MCP stdio uses env, not HTTP headers")
 	}
 	for _, ref := range refs {
 		if _, ok := defs[ref]; !ok {
@@ -108,12 +108,18 @@ func validateAuthBindings(c ProviderConfig, defs map[string]credentials.Definiti
 	}
 	// Managed HTTP credentials require a pinned destination. A spec cannot choose
 	// the recipient of a keyring or secret-manager token.
-	if c.BearerCredential != "" || len(c.HeaderCredentials) > 0 {
+	managed := c.BearerCredential != "" || len(c.HeaderCredentials) > 0
+	for _, value := range c.Headers {
+		if strings.Contains(value, "${keyring:") {
+			managed = true
+		}
+	}
+	if managed || len(c.Headers) > 0 {
 		if err := validateURL(c.URL); err != nil {
-			return bad("managed HTTP credentials require an explicit provider URL")
+			return bad("HTTP headers require an explicit provider URL")
 		}
 		u, _ := url.Parse(c.URL)
-		if u.Scheme != "https" && (u.Scheme != "http" || !net.ParseIP(u.Hostname()).IsLoopback()) {
+		if managed && u.Scheme != "https" && (u.Scheme != "http" || !net.ParseIP(u.Hostname()).IsLoopback()) {
 			return bad("managed HTTP credentials require HTTPS, except a loopback IP for local tests")
 		}
 	}

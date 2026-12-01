@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/wolvever/skill-cli/internal/capability"
 	"github.com/wolvever/skill-cli/internal/credentials"
+	"github.com/wolvever/skill-cli/internal/hostutil"
 	"io"
 	"net"
 	"net/http"
@@ -20,7 +21,7 @@ import (
 	"time"
 )
 
-const Version = "0.1.0-dev"
+var Version = "0.1.0-dev"
 
 type options struct {
 	config, gateway, tokenEnv   string
@@ -31,6 +32,7 @@ type options struct {
 	discoveryConcurrency        int
 	catalogMaxBytes             int64
 	pretty                      bool
+	proxy, noProxy              string
 }
 
 func Run() int {
@@ -63,7 +65,9 @@ Start with list, search, describe, then call. Operational results are one JSON
 envelope on stdout: {"ok":true,"data":...} or {"ok":false,"error":...}.
 Failures exit 1, including MCP isError results. Help and version are plain text.
 Calls are never automatically replayed. A timeout may have an unknown outcome.`
-	root.PersistentFlags().StringVar(&o.config, "config", "skill-cli.json", "Provider configuration file")
+	root.PersistentFlags().StringVar(&o.config, "config", "skill-cli.json", "Local/HTTPS provider configuration; overrides the saved source")
+	root.PersistentFlags().StringVar(&o.proxy, "proxy", "", "HTTP(S) proxy override; credentials in the URL are not accepted")
+	root.PersistentFlags().StringVar(&o.noProxy, "no-proxy", "", "Comma-separated proxy bypass hosts/domains/IP ranges")
 	root.PersistentFlags().BoolVar(&o.pretty, "pretty", false, "Indent JSON output for reading; compact JSON remains the default for agents")
 	root.PersistentFlags().StringVar(&o.gateway, "gateway", "", "Invoke through a trusted gateway URL; no local provider config required")
 	root.PersistentFlags().StringVar(&o.tokenEnv, "gateway-token-env", "SKILL_CLI_GATEWAY_TOKEN", "Environment variable holding the gateway bearer token")
@@ -73,7 +77,23 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 	root.PersistentFlags().Int64Var(&o.catalogMaxBytes, "catalog-max-bytes", 16<<20, "Total serialized in-memory catalog budget on the runtime host")
 	root.PersistentFlags().IntVar(&o.discoveryConcurrency, "discovery-concurrency", 4, "Maximum parallel provider discovery operations, 1-32")
 	root.PersistentFlags().DurationVar(&o.providerTimeout, "provider-timeout", 10*time.Second, "Per-provider metadata deadline; 0 uses only the overall request deadline")
-	root.PersistentPreRunE = func(*cobra.Command, []string) error {
+	root.PersistentPreRunE = func(c *cobra.Command, _ []string) error {
+		s, err := readSettings()
+		if err != nil && c.Name() != "version" && c.Name() != "upgrade" {
+			return capability.NewFault("CONFIG_ERROR", "cannot read client settings", "Check the settings.json in SKILL_CLI_HOME or the OS user config directory.", nil)
+		}
+		if !c.Flags().Changed("config") && s.ConfigSource != "" {
+			o.config = s.ConfigSource
+		}
+		if !c.Flags().Changed("proxy") {
+			o.proxy = s.Proxy
+		}
+		if !c.Flags().Changed("no-proxy") {
+			o.noProxy = s.NoProxy
+		}
+		if err = hostutil.SetProxy(o.proxy, o.noProxy); err != nil {
+			return capability.InvalidArgument(err.Error())
+		}
 		if o.timeout <= 0 || o.maxBytes <= 0 || o.maxBytes > 1<<30 {
 			return capability.InvalidArgument("timeout must be positive and max-bytes must be between 1 and 1073741824")
 		}
@@ -122,16 +142,18 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 		return execute(c, o, capability.Request{Action: "describe", Target: a[0], Refresh: describeRefresh})
 	}}
 	describe.Flags().BoolVar(&describeRefresh, "refresh", false, "Bypass catalog cache; reload an OpenAPI spec")
-	call := &cobra.Command{Use: "call <provider.operation>", Short: "Invoke once with JSON arguments", Example: "  skill-cli call docs.search --args '{\"query\":\"MCP\"}'\n  skill-cli call docs.search --args @args.json\n  cat args.json | skill-cli call docs.search --args -", Args: cobra.ExactArgs(1)}
+	call := &cobra.Command{Use: "call <provider.operation> [key=value ...]", Short: "Invoke once with simple key=value or JSON arguments", Example: "  skill-cli call demo.add a=2 b=3\n  skill-cli call docs.search query=login limit=2\n  skill-cli call demo.number_string --string value=1234\n  skill-cli call docs.search --args @args.json", Args: cobra.MinimumNArgs(1)}
 	var argText string
+	var callStrings []string
 	var dryRun bool
 	var expectedContract string
 	call.Flags().StringVar(&argText, "args", "{}", "JSON object, @file, or - for stdin")
+	call.Flags().StringArrayVar(&callStrings, "string", nil, "String key=value without JSON type inference; repeat for multiple fields")
 	call.Flags().BoolVar(&dryRun, "dry-run", false, "Validate arguments using server/spec metadata without sending tools/call or the API operation")
 	call.Flags().StringVar(&expectedContract, "expect-contract", "", "Require the fresh contract digest returned by plan before invoking")
 	call.MarkFlagsMutuallyExclusive("dry-run", "expect-contract")
 	call.RunE = func(c *cobra.Command, a []string) error {
-		args, err := readArgs(argText, c.InOrStdin(), o.maxBytes)
+		args, err := invocationArgs(c, a[1:], callStrings, argText, o.maxBytes)
 		if err != nil {
 			return err
 		}
@@ -142,14 +164,16 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 		return execute(c, o, capability.Request{Action: action, Target: a[0], Args: args, ExpectedContract: expectedContract})
 	}
 	var planArgs string
-	plan := &cobra.Command{Use: "plan <provider.operation>", Short: "Validate arguments and inspect a fresh contract without invoking", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, a []string) error {
-		args, err := readArgs(planArgs, c.InOrStdin(), o.maxBytes)
+	var planStrings []string
+	plan := &cobra.Command{Use: "plan <provider.operation> [key=value ...]", Short: "Validate arguments and inspect a fresh contract without invoking", Args: cobra.MinimumNArgs(1), RunE: func(c *cobra.Command, a []string) error {
+		args, err := invocationArgs(c, a[1:], planStrings, planArgs, o.maxBytes)
 		if err != nil {
 			return err
 		}
 		return execute(c, o, capability.Request{Action: "plan", Target: a[0], Args: args})
 	}}
 	plan.Flags().StringVar(&planArgs, "args", "{}", "JSON object, @file, or - for stdin")
+	plan.Flags().StringArrayVar(&planStrings, "string", nil, "String key=value without JSON type inference; repeat for multiple fields")
 	request := &cobra.Command{Use: "request <provider> <method> </path>", Short: "Make an HTTP request against a configured base URL", Args: cobra.ExactArgs(3)}
 	var bodyText string
 	request.Flags().StringVar(&bodyText, "args", "", "Optional JSON object body, @file, or - for stdin")
@@ -206,7 +230,8 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 		}
 		return serveGateway(c.Context(), o, listen, c.ErrOrStderr())
 	}
-	root.AddCommand(list, search, describe, call, plan, request, serve, authCommand(o))
+	root.AddCommand(list, search, describe, call, plan, request, serve, authCommand(o), configCommand(o), proxyCommand(o), upgradeCommand(o), unifiedImportCommand(o))
+	root.AddCommand(&cobra.Command{Use: "version", Short: "Print CLI version and platform as JSON", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error { return printResult(c, o, versionInfo(), nil) }})
 	return root
 }
 func readArgs(s string, stdin io.Reader, limit int64) (map[string]any, error) {
@@ -255,7 +280,7 @@ func execute(c *cobra.Command, o *options, req capability.Request) error {
 		data, err = remote(ctx, o, req)
 	} else {
 		var cfg capability.Config
-		cfg, err = capability.LoadConfig(o.config)
+		cfg, err = capability.LoadConfigContext(ctx, o.config)
 		if err == nil {
 			r := newRuntime(cfg, o)
 			defer r.Close()
@@ -319,7 +344,7 @@ func remote(ctx context.Context, o *options, r capability.Request) (any, error) 
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
-	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("gateway redirect refused") }}
+	client := &http.Client{Transport: hostutil.Transport(), CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("gateway redirect refused") }}
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
@@ -359,7 +384,7 @@ func serveGateway(ctx context.Context, o *options, listen string, logs io.Writer
 	if len(token) < 24 {
 		return errors.New("set the gateway token environment variable to at least 24 random characters")
 	}
-	cfg, err := capability.LoadConfig(o.config)
+	cfg, err := capability.LoadConfigContext(ctx, o.config)
 	if err != nil {
 		return err
 	}

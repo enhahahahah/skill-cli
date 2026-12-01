@@ -25,7 +25,7 @@ type catalogResult struct {
 // inherited environment can change principal without changing config aliases.
 // Those catalogs deliberately stay live instead of crossing identity contexts.
 func cacheEligible(c ProviderConfig) bool {
-	if c.OAuth != nil || c.BearerEnv != "" || c.BearerCredential != "" || len(c.HeadersEnv) > 0 || len(c.HeaderCredentials) > 0 || len(c.Env) > 0 || len(c.EnvCredentials) > 0 || c.Transport == "stdio" {
+	if c.OAuth != nil || c.BearerCredential != "" || len(c.Headers) > 0 || len(c.HeaderCredentials) > 0 || len(c.Env) > 0 || len(c.EnvCredentials) > 0 || c.Transport == "stdio" {
 		return false
 	}
 	parsed, _ := url.Parse(c.URL)

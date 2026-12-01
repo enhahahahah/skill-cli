@@ -5,7 +5,7 @@ description: Discover, inspect, and invoke MCP tools or OpenAPI/HTTP operations 
 
 # Skill CLI
 
-Use the user's configured executable and providers. Respect existing authorization; a configured tool, search match or valid plan does not authorize an action. Use `skill-cli` on PATH or a supplied path (`bin/skill-cli.exe` in a Windows checkout). If `SKILL_CLI_BIN` or `SKILL_CLI_CONFIG` is supplied, pass its value explicitly: the CLI does not read those variables automatically. Default config is `skill-cli.json`.
+Use the user's configured executable and providers. Respect existing authorization; a configured tool, search match or valid plan does not authorize an action. Use `skill-cli` on PATH or a supplied path (`bin/skill-cli.exe` in a Windows checkout). If `SKILL_CLI_BIN` or `SKILL_CLI_CONFIG` is supplied, pass its value explicitly: the CLI does not read those variables automatically. Configuration precedence is explicit `--config`, saved `config_source`, then `skill-cli.json`. Sources can be local files or trusted HTTPS catalogs. Operator setup uses `config use`; do not change saved sources, proxies or upgrade the executable unless the task calls for it.
 
 ## Discover and inspect
 
@@ -22,7 +22,7 @@ Search defaults to 10 candidates; start smaller and expand when useful. `list PR
 
 ## Invoke once
 
-Use a JSON object via `--args @args.json` or stdin (`--args -`). OpenAPI JSON bodies go under `body`. For uncertain arguments, use `call ID --args @args.json --dry-run`. For scripts that need drift checks, `plan ID --args @args.json` returns a validated argument set, full contract and `contractHash`, with `invoked:false`. Review it, then call with the same arguments and `--expect-contract HASH`; contract changes stop execution. These metadata checks can connect/start a server but do not invoke the operation. They prove neither business correctness nor permission.
+Prefer simple `call ID key=value` arguments, for example `call demo.add a=2 b=3`. JSON values infer types; other text is a string. Use repeatable `--string key=value` to preserve numeric strings or literal booleans. Shell quoting alone does not force string type. Duplicates and mixing assignments with `--args` fail. The same shorthand works with `plan` and `--dry-run`; it adds no schema request. For complex input use `--args @args.json` or stdin (`--args -`). OpenAPI JSON bodies go under `body`. A plan validates arguments and returns the full contract plus `contractHash`, with `invoked:false`; review it, then call with the same arguments and `--expect-contract HASH`. Contract changes stop execution. Metadata checks can connect/start a server but do not invoke the operation, prove business correctness or grant permission.
 
 ```sh
 skill-cli --config providers.json call docs.search --args @args.json

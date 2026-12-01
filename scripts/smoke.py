@@ -58,6 +58,17 @@ def main():
                 return output
             common=['--config',str(path)]
             run('list',common+['list'])
+            run('version_command',['version'])
+            run('config_validate',['config','validate',str(path)])
+            snapshot=tmp/'snapshot.json'
+            run('config_sync',['config','sync',str(path),'--out',str(snapshot)])
+            run('snapshot_list',['--config',str(snapshot),'list'])
+            imported=tmp/'imported.json'
+            run('import_mcp',['import','live','-type=mcp','--url',base+'/mcp','--out',str(imported)])
+            simple=run('imported_mcp_call',['--config',str(imported),'call','live.add','a=2','b=3'])
+            assert simple['data']['structuredContent']['sum']==5
+            run('import_openapi',['config','import','api','--type=openapi','--spec',str(ROOT/'examples/petstore.yaml'),'--url',base,'--out',str(imported)])
+            run('imported_openapi_call',['--config',str(imported),'call','api.getPet','--string','id=42'])
             run('discover',common+['list','demo'])
             all_tools=run('all_tools_pretty',common+['--pretty','list','--tools','--limit','0'])
             assert any(t['id']=='demo.number_string' for t in all_tools['data'])
@@ -90,7 +101,7 @@ def main():
             assert best['data']['complete'] and not best['data']['failures']
             partial=dict(config,providers=dict(config['providers']))
             missing='SKILL_CLI_SMOKE_DELIBERATELY_MISSING';env.pop(missing,None)
-            private={'type':'mcp','transport':'http','url':base+'/mcp','bearer_env':missing}
+            private={'type':'mcp','transport':'http','url':base+'/mcp','headers':{'Authorization':'Bearer ${'+missing+'}'}}
             partial['providers']['private']=private
             partial_path=tmp/'partial.json';partial_path.write_text(json.dumps(partial),encoding='utf-8')
             best=run('partial_best_effort_search',['--config',str(partial_path),'search','add','--best-effort'])
@@ -102,6 +113,17 @@ def main():
             for provider in ['demo','legacy','stdio']:
                 data=run(provider+'_call',common+['call',provider+'.add','--args',json.dumps({'a':2,'b':3})])
                 assert data['data']['structuredContent']['sum']==5
+                simple=run(provider+'_simple_call',common+['call',provider+'.add','a=2','b=3'])
+                assert simple['data']['structuredContent']['sum']==5
+            simple_plan=run('simple_plan',common+['plan','demo.add','a=2','b=3'])
+            run('simple_guarded_call',common+['call','demo.add','a=2','b=3','--expect-contract',simple_plan['data']['contractHash']])
+            run('simple_dry_run',common+['call','demo.add','a=2','b=3','--dry-run'])
+            number=run('simple_literal_string',common+['call','demo.number_string','--string','value=1234'])
+            assert number['data']['structuredContent']['value']=='1234'
+            pet=run('simple_openapi_string_id',common+['call','pets.getPet','--string','id=42','verbose=true'])
+            assert pet['data']['body']['id']=='42'
+            run('simple_mode_conflict',common+['call','demo.add','a=2','--args','{}'],want=1)
+            run('simple_duplicate_rejected',common+['call','demo.add','a=2','a=3'],want=1)
             run('nested_stdin',common+['call','demo.echo','--args','-'],stdin=json.dumps({'message':'hello','payload':{'items':[1,True,None]}}))
             run('tool_error',common+['call','demo.fail'],want=1)
             error=run('number_string_format_error',common+['--pretty','call','demo.number_string','--args',json.dumps({'value':'1,234'})],want=1)
@@ -133,6 +155,8 @@ def main():
             wait_ready(gateway+'/v1/invoke',{'Authorization':'Bearer '+env['SKILL_CLI_GATEWAY_TOKEN']})
             thin=['--gateway',gateway,'--config',str(tmp/'absent.json')]
             run('thin_gateway_list',thin+['list'])
+            simple=run('gateway_simple_call',thin+['call','demo.add','a=2','b=3'])
+            assert simple['data']['structuredContent']['sum']==5
             tools=run('gateway_all_tools',thin+['--pretty','list','--tools'])
             assert any(t['id']=='demo.number_string' for t in tools['data'])
             run('gateway_number_string_error',thin+['call','demo.number_string','--args',json.dumps({'value':'1,234'})],want=1)

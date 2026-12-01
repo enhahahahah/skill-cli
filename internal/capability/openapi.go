@@ -38,7 +38,7 @@ func newOpenAPI(ctx context.Context, c ProviderConfig, limit int64) (Provider, e
 			return nil, e
 		}
 		// Spec acquisition is unauthenticated: never forward provider credentials to a spec host.
-		h, _ := httpClient(ProviderConfig{}, limit)
+		h, _ := httpClient(ProviderConfig{CatalogSource: c.CatalogSource}, limit)
 		resp, e := h.Do(req)
 		if e != nil {
 			return nil, e

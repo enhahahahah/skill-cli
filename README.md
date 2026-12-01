@@ -2,6 +2,8 @@
 
 A Go CLI for AI agents and scripts to discover, inspect, and invoke MCP tools and HTTP APIs without placing an entire tool catalog in model context. The executable and project name are **`skill-cli`**.
 
+Read the standalone [visual expert guide](docs/expert-guide.html) for command examples, architecture diagrams, MCP/OpenAPI adapters, OAuth and error recovery. Download and open the HTML file in a browser; it works offline.
+
 **Working alpha.** Supports MCP over stdio, Streamable HTTP and legacy SSE; OpenAPI 3.0 JSON/YAML; and direct HTTP requests with query parameters, headers, and JSON bodies. An optional authenticated loopback gateway retains MCP connections and resolves provider credentials outside the calling CLI. Discovery stays small; operation schemas are requested separately. [Skillhub comparison and merge decisions](docs/skillhub-merge.md).
 
 Named credentials now support the OS keyring, environment variables and existing secret-manager commands. Agents can validate calls with `--dry-run` and request explicitly marked partial discovery with `search --best-effort`. See the [credential guide](docs/credentials.md) and [prioritized agent-calling research](docs/research/agent-calling-improvements.md).
@@ -10,7 +12,38 @@ The next batch adds connection-free provider search, bounded parallel discovery,
 
 Explicit [MCP OAuth login](docs/oauth.md) now supports discovery, PKCE, a loopback callback, OS keyring sessions and pre-request refresh. Try the [public-service walkthrough](docs/public-mcp-walkthrough.md) or the [actionable demo error](docs/demo-errors.md). Use `--pretty` for readable JSON and `list --tools` to enumerate operations across providers.
 
+
+中文完整操作手册（Bash / PowerShell 双版本）：[usage.zh-CN.md](docs/usage.zh-CN.md)。
+
+## Configuration distribution and maintenance
+
+```sh
+skill-cli config use ./plugins.json
+skill-cli config use https://plugins.example.com/catalog/v1/config.json
+skill-cli config sync https://plugins.example.com/catalog/v1/config.json --out plugins.json
+skill-cli import wiki -type=mcp --url https://mcp.deepwiki.com/mcp --out plugins.json
+skill-cli import api -type=openapi --spec ./openapi.yaml --url https://api.example.com --out plugins.json
+skill-cli proxy set http://127.0.0.1:7890
+skill-cli version
+skill-cli upgrade --check
+```
+
+Example domains are deployment templates. Configuration selection is explicit `--config`, then saved `config_source`, then the current `skill-cli.json`. Remote configuration accepts HTTPS without query/credentials, resolves relative spec URLs, and rejects local executable/skill-file references. `config sync` publishes a normalized local snapshot atomically; optional `--sha256` checks that normalized snapshot. Remote specs can be reimported with `--replace`. Configuration and provider authentication are separate; private configuration downloads are not yet authenticated.
+
+The updater pins `wolvever/skill-cli` stable GitHub Releases, verifies platform binary checksums and prevents downgrades. The tag workflow produces six platform binaries and `checksums.txt`. No official Release exists yet: actual online upgrades remain unverified and report `UPDATE_UNAVAILABLE` until one is published. SHA-256 checksums are not publisher signatures. Explicit proxy settings cover ordinary network clients and updates; OAuth retains its direct, DNS-checked path. See the Chinese manual for deployment and server-side authorization boundaries.
+
 ## Try it locally
+
+Simple calls accept `key=value` in both Bash and PowerShell:
+
+```sh
+skill-cli call legacy.add a=2 b=3
+skill-cli call issues.searchIssues query=login limit=2
+skill-cli call pets.getPet --string id=42 verbose=true
+skill-cli plan demo.add a=2 b=3
+```
+
+Use your provider config with `--config FILE` (default `skill-cli.json`). Valid JSON values infer their types; other text stays a string. Use repeatable `--string key=value` for literal strings such as numeric IDs. Shell quotes alone do not force the value's type. Duplicate fields and mixing assignments with `--args` are rejected. Complex objects can still use `--args @args.json` or stdin; no schema fetch is added by this shorthand.
 
 Requires Go 1.25 or newer to build. The resulting executable needs no Go, Node, or Python runtime. A configured stdio server may require its own runtime.
 
@@ -113,17 +146,19 @@ By default, an unavailable provider fails a cross-provider search. `search TEXT 
 ```json
 {
   "providers": {
-    "docs": {"type":"mcp","transport":"http","url":"https://example.com/mcp","bearer_env":"DOCS_TOKEN","allow":["search"]},
-    "local": {"type":"mcp","transport":"stdio","command":["python","/absolute/server.py"],"env":{"API_KEY":"LOCAL_API_KEY"}},
-    "api": {"type":"openapi","spec":"./api.yaml","url":"https://api.example.com","headers_env":{"X-API-Key":"API_KEY"}},
-    "rest": {"type":"http","url":"https://api.example.com","bearer_env":"API_TOKEN"}
+    "docs": {"type":"mcp","transport":"http","url":"https://example.com/mcp","headers":{"Authorization":"Bearer ${DOCS_TOKEN}"},"allow":["search"]},
+    "local": {"type":"mcp","transport":"stdio","command":["python","/absolute/server.py"],"env":{"API_KEY":"${LOCAL_API_KEY}"}},
+    "api": {"type":"openapi","spec":"./api.yaml","url":"https://api.example.com","headers":{"X-API-Key":"${API_KEY}"}},
+    "rest": {"type":"http","url":"https://api.example.com","headers":{"Authorization":"Bearer ${API_TOKEN}"}}
   }
 }
 ```
 
-Spec file paths resolve relative to the configuration file. Stdio arguments are an executable plus an argument array, without an implicit shell. Working directory is the process working directory. Environment bindings map child variable names to host variable names; other process environment variables are inherited. Use executable programs such as `node` or `python` on Windows; invoke batch scripts explicitly through a shell only when needed.
+Spec file paths resolve relative to the configuration file. Stdio arguments are an executable plus an argument array, without an implicit shell. Working directory is the process working directory. The env map sets child environment values using literal text or templates; other process environment variables are inherited. Use executable programs such as `node` or `python` on Windows; invoke batch scripts explicitly through a shell only when needed.
 
-Legacy environment bindings contain variable **names**, not values. Named managed sources can also be used:
+Use `headers` for HTTP requests and `env` for stdio processes. Values accept literals, `${VARIABLE}`, `${VARIABLE:-default}`, and `${keyring:name}`. Missing required values fail before invocation; templates never execute shell commands. For example, `skill-cli auth set github --from-env GITHUB_TOKEN` stores a token, then `"headers":{"Authorization":"Bearer ${keyring:github}"}` uses it without a credentials table. Keyring uses Windows Credential Manager, macOS Keychain, or Linux/BSD Secret Service, with no plaintext fallback. Remote catalogs cannot bind host secrets, including after synchronization.
+
+For an existing secret manager, named sources can be bound explicitly:
 
 ```json
 {
@@ -140,7 +175,7 @@ Legacy environment bindings contain variable **names**, not values. Named manage
 
 With a token already in the trusted host's `GITHUB_TOKEN` environment variable, run `skill-cli auth set github-work --from-env GITHUB_TOKEN`. Use `auth status github-work --check`, then `request github GET /user` with your config. Use `--stdin` to pipe from an existing secret manager, and `--replace` for intentional rotation. Values are never printed by management commands; no plaintext storage fallback is used. See [credential management](docs/credentials.md) and [example configuration](examples/credentials.json) for command sources, stdio bindings, platform requirements and isolation limits.
 
-Secrets are resolved on each new HTTP request. Remote spec downloads are unauthenticated; download authenticated specs separately. Redirects and cross-origin credential forwarding are refused. Managed bearer/header bindings require an explicit HTTPS provider URL, with an HTTP loopback-IP exception for local fixtures. Legacy environment-only HTTP configuration remains accepted. An upstream provider or stdio server may echo/log what it receives; arbitrary response bodies are not automatically redacted.
+Secrets are resolved on each new HTTP request. Remote spec downloads are unauthenticated; download authenticated specs separately. Redirects and cross-origin credential forwarding are refused. Managed bearer/header bindings require an explicit HTTPS provider URL, with an HTTP loopback-IP exception for local fixtures. An upstream provider or stdio server may echo/log what it receives; arbitrary response bodies are not automatically redacted.
 
 An optional nonempty `allow` list hides and denies every operation not listed, including gateway calls. Omitting it (or setting an empty list) permits all operations. Raw HTTP requests are disabled for providers with an operation allowlist so they cannot bypass it. Configure a provider URL explicitly when the API spec should not select the destination. Treat configs, specs, and stdio executables as trusted operator input.
 

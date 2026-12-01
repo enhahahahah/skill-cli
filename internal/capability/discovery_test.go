@@ -107,9 +107,9 @@ func TestCatalogCacheExpiryRefreshInvalidationAndOwnership(t *testing.T) {
 }
 func TestCatalogFailuresPrivateSourcesAndBudget(t *testing.T) {
 	for _, cfg := range []ProviderConfig{
-		{Type: "mcp", Transport: "http", URL: "https://example.com", BearerEnv: "TOKEN"},
+		{Type: "mcp", Transport: "http", URL: "https://example.com", Headers: map[string]string{"Authorization": "Bearer ${TOKEN}"}},
 		{Type: "mcp", Transport: "http", URL: "https://example.com", BearerCredential: "work"},
-		{Type: "mcp", Transport: "http", URL: "https://example.com", HeadersEnv: map[string]string{"X-Key": "TOKEN"}},
+		{Type: "mcp", Transport: "http", URL: "https://example.com", Headers: map[string]string{"X-Key": "${TOKEN}"}},
 		{Type: "mcp", Transport: "http", URL: "https://example.com", HeaderCredentials: map[string]string{"X-Key": "work"}},
 		{Type: "mcp", Transport: "stdio", Command: []string{"unused"}},
 		{Type: "mcp", Transport: "http", URL: "https://example.com?account=private"},
@@ -415,7 +415,7 @@ func TestPrivateMCPMetadataIsNeverReusedAcrossCredentialValues(t *testing.T) {
 	}))
 	defer srv.Close()
 	t.Setenv("SKILL_CLI_CATALOG_ACCOUNT", "account_a")
-	r := NewWithOptions(Config{Providers: map[string]ProviderConfig{"private": {Type: "mcp", Transport: "http", URL: srv.URL, BearerEnv: "SKILL_CLI_CATALOG_ACCOUNT"}}}, 1<<20, nil, RuntimeOptions{CatalogTTL: time.Minute})
+	r := NewWithOptions(Config{Providers: map[string]ProviderConfig{"private": {Type: "mcp", Transport: "http", URL: srv.URL, Headers: map[string]string{"Authorization": "Bearer ${SKILL_CLI_CATALOG_ACCOUNT}"}}}}, 1<<20, nil, RuntimeOptions{CatalogTTL: time.Minute})
 	defer r.Close()
 	first, err := r.Execute(context.Background(), Request{Action: "list", Target: "private"})
 	if err != nil {

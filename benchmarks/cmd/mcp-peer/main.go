@@ -67,7 +67,7 @@ func (d *driver) session(ctx context.Context, name string) (*mcp.ClientSession, 
 	client := mcp.NewClient(&mcp.Implementation{Name: "skill-cli-native-benchmark", Version: "1"}, &mcp.ClientOptions{Capabilities: &mcp.ClientCapabilities{}, MultiRoundTrip: &mcp.MultiRoundTripOptions{Disabled: true}})
 	var transport mcp.Transport
 	// OpenAPI bridges are also restricted to public credential-free providers.
-	if cfg.BearerEnv != "" || len(cfg.HeadersEnv) > 0 || len(cfg.Env) > 0 || cfg.BearerCredential != "" || len(cfg.HeaderCredentials) > 0 || len(cfg.EnvCredentials) > 0 {
+	if len(cfg.Headers) > 0 || len(cfg.Env) > 0 || cfg.BearerCredential != "" || len(cfg.HeaderCredentials) > 0 || len(cfg.EnvCredentials) > 0 {
 		return nil, errors.New("native benchmark peer accepts public credential-free providers only")
 	}
 	if cfg.Type == "mcp" {

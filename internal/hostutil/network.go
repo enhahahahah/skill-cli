@@ -1,0 +1,109 @@
+package hostutil
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+)
+
+var proxySettings struct {
+	sync.RWMutex
+	url, noProxy string
+}
+
+func ValidateProxy(raw string) error {
+	if raw == "" {
+		return nil
+	}
+	u, e := url.Parse(raw)
+	if e != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") || (u.Scheme != "http" && u.Scheme != "https") {
+		return errors.New("proxy must be an HTTP(S) URL without credentials, query or path")
+	}
+	return nil
+}
+func SetProxy(raw, noProxy string) error {
+	if e := ValidateProxy(raw); e != nil {
+		return e
+	}
+	proxySettings.Lock()
+	proxySettings.url = raw
+	proxySettings.noProxy = noProxy
+	proxySettings.Unlock()
+	return nil
+}
+func Transport() *http.Transport {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	proxySettings.RLock()
+	raw, exclude := proxySettings.url, proxySettings.noProxy
+	proxySettings.RUnlock()
+	if raw != "" {
+		u, _ := url.Parse(raw)
+		t.Proxy = func(r *http.Request) (*url.URL, error) {
+			if bypass(r.URL.Hostname(), exclude) {
+				return nil, nil
+			}
+			return u, nil
+		}
+	}
+	return t
+}
+func bypass(host, list string) bool {
+	ip := net.ParseIP(host)
+	if strings.EqualFold(host, "localhost") || ip.IsLoopback() {
+		return true
+	}
+	for _, entry := range strings.Split(list, ",") {
+		entry = strings.ToLower(strings.TrimSpace(entry))
+		if entry == "*" {
+			return true
+		}
+		if entry == "" {
+			continue
+		}
+		if _, n, e := net.ParseCIDR(entry); e == nil && ip != nil && n.Contains(ip) {
+			return true
+		}
+		entry = strings.TrimPrefix(entry, ".")
+		if strings.EqualFold(host, entry) || strings.HasSuffix(strings.ToLower(host), "."+entry) {
+			return true
+		}
+	}
+	return false
+}
+func RemoteURL(raw string) error {
+	u, e := url.Parse(raw)
+	if e != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return errors.New("source must be HTTPS without user info, query or fragment")
+	}
+	if u.Scheme == "https" || (u.Scheme == "http" && net.ParseIP(u.Hostname()).IsLoopback()) {
+		return nil
+	}
+	return errors.New("source requires HTTPS; loopback IP HTTP is allowed for tests")
+}
+func Fetch(ctx context.Context, raw string, limit int64) ([]byte, error) {
+	if e := RemoteURL(raw); e != nil {
+		return nil, e
+	}
+	client := &http.Client{Transport: Transport(), Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("source redirect refused") }}
+	defer client.CloseIdleConnections()
+	req, _ := http.NewRequestWithContext(ctx, "GET", raw, nil)
+	resp, e := client.Do(req)
+	if e != nil {
+		return nil, errors.New("source download failed; check URL, proxy and network")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return nil, errors.New("source did not return HTTP 200")
+	}
+	b, e := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if e != nil || int64(len(b)) > limit {
+		return nil, errors.New("source read failed or exceeds byte limit")
+	}
+	return b, nil
+}

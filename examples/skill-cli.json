@@ -19,7 +19,7 @@
     "github": {
       "type": "http",
       "url": "https://api.github.com",
-      "bearer_env": "GITHUB_TOKEN"
+      "headers":{"Authorization":"Bearer ${GITHUB_TOKEN}"}
     }
   }
 }

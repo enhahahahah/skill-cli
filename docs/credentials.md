@@ -1,6 +1,6 @@
 # Credential management
 
-`skill-cli` supports named secrets from the OS keyring, environment variables, and an existing secret-manager command. Config files contain references rather than values. MCP HTTP/SSE, OpenAPI calls, raw HTTP requests and MCP stdio environment bindings can use these sources. Existing `bearer_env`, `headers_env` and `env` configuration remains supported.
+`skill-cli` supports named secrets from the OS keyring, environment variables, and an existing secret-manager command. Config files contain references rather than values. MCP HTTP/SSE, OpenAPI calls, raw HTTP requests and MCP stdio environment bindings can use these sources. Use `headers` for HTTP requests and `env` for stdio child processes. Values accept literal text, `${ENV_NAME}`, `${ENV_NAME:-default}`, and `${keyring:name}`. Templates never execute shell commands.
 
 ## Store and use a token
 
@@ -37,6 +37,26 @@ skill-cli --config providers.json request github GET /user
 ```
 
 `auth status` reports local source readiness, not whether the upstream accepts the token, its permissions, or its expiry. The second command actually contacts GitHub. A source being ready does not grant permission to perform arbitrary provider operations. MCP HTTP status 401, 403 and 429 are surfaced as `AUTH_FAILED`, `PERMISSION_DENIED` and `RATE_LIMITED`, without exposing those response bodies or automatically retrying the operation.
+
+## Direct keyring references
+
+The OS keyring is macOS Keychain, Windows Credential Manager, or Linux/BSD Secret Service over D-Bus. It is not limited to macOS. A headless Linux host needs an available, unlocked Secret Service session; there is no plaintext fallback.
+
+After `skill-cli auth set github-work --from-env GITHUB_TOKEN`, use this provider without a top-level credential declaration:
+
+```json
+{
+  "providers": {
+    "github": {
+      "type": "http",
+      "url": "https://api.github.com",
+      "headers": {"Authorization": "Bearer ${keyring:github-work}"}
+    }
+  }
+}
+```
+
+`github-work` names one item in the current OS user's `skill-cli` service namespace. `auth status github-work --check`, `auth set ... --replace` and `auth delete github-work` inspect readiness, rotate and remove that item without displaying its value. Keyring header references require a pinned HTTPS destination (loopback HTTP is allowed for tests). Remote catalogs cannot reference host environment variables or keyring items, including after config sync.
 
 ## Sources and destination bindings
 

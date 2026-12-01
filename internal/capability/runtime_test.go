@@ -147,7 +147,7 @@ func TestHTTPBoundaries(t *testing.T) {
 		_, _ = w.Write([]byte(`{"ok":true}`))
 	}))
 	defer srv.Close()
-	cfg := ProviderConfig{Type: "http", URL: srv.URL, BearerEnv: "SKILL_CLI_TEST_TOKEN"}
+	cfg := ProviderConfig{Type: "http", URL: srv.URL, Headers: map[string]string{"Authorization": "Bearer ${SKILL_CLI_TEST_TOKEN}"}}
 	for _, path := range []string{"//evil.test/path", "https://evil.test/", "/../outside", "/%2e%2e/outside", "/redirect", "/big"} {
 		if _, err := rawRequest(context.Background(), cfg, "GET", path, nil, 100); err == nil {
 			t.Errorf("accepted %s", path)

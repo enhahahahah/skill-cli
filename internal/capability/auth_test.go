@@ -200,12 +200,12 @@ func TestConfigRejectsAmbiguousAndUnpinnedCredentials(t *testing.T) {
 	defs := map[string]credentials.Definition{"work": {Source: "keyring"}}
 	bad := []ProviderConfig{
 		{Type: "http", URL: "https://example.com", BearerCredential: "missing"},
-		{Type: "http", URL: "https://example.com", BearerCredential: "work", BearerEnv: "TOKEN"},
+		{Type: "http", URL: "https://example.com", BearerCredential: "work", Headers: map[string]string{"Authorization": "Bearer ${TOKEN}"}},
 		{Type: "openapi", Spec: "api.json", BearerCredential: "work"},
 		{Type: "http", URL: "http://example.com", BearerCredential: "work"},
 		{Type: "http", URL: "https://example.com", HeaderCredentials: map[string]string{"Host": "work"}},
-		{Type: "http", URL: "https://example.com", BearerCredential: "work", HeadersEnv: map[string]string{"authorization": "TOKEN"}},
-		{Type: "http", URL: "https://example.com", HeaderCredentials: map[string]string{"x-api-key": "work"}, HeadersEnv: map[string]string{"X-API-Key": "TOKEN"}},
+		{Type: "http", URL: "https://example.com", BearerCredential: "work", Headers: map[string]string{"authorization": "${TOKEN}"}},
+		{Type: "http", URL: "https://example.com", HeaderCredentials: map[string]string{"x-api-key": "work"}, Headers: map[string]string{"X-API-Key": "${TOKEN}"}},
 		{Type: "http", URL: "https://example.com", EnvCredentials: map[string]string{"TOKEN": "work"}},
 		{Type: "mcp", Transport: "stdio", Command: []string{"unused"}, Env: map[string]string{"TOKEN": "SOURCE"}, EnvCredentials: map[string]string{"TOKEN": "work"}},
 	}

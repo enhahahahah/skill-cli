@@ -1,0 +1,75 @@
+{
+  "schema_version": 1,
+  "providers": {
+    "demo": {
+      "type": "mcp",
+      "transport": "http",
+      "url": "http://127.0.0.1:8080/mcp",
+      "description": "Local MCP tools: arithmetic, echo, issue search and format validation.",
+      "keywords": [
+        "add",
+        "echo",
+        "issues",
+        "validation"
+      ],
+      "skill_descriptions": [
+        "Inspect a tool schema and invoke it with typed arguments."
+      ],
+      "allow": [
+        "add",
+        "echo",
+        "search_issues",
+        "number_string",
+        "fail"
+      ]
+    },
+    "legacy": {
+      "type": "mcp",
+      "transport": "sse",
+      "url": "http://127.0.0.1:8080/sse",
+      "description": "The same local demo tools over legacy SSE."
+    },
+    "local": {
+      "type": "mcp",
+      "transport": "stdio",
+      "command": [
+        "go",
+        "run",
+        "./examples/demo-server"
+      ],
+      "description": "A subprocess demo server, started lazily by skill-cli.",
+      "skill_files": [
+        "../skills/skill-cli"
+      ],
+      "env": {
+        "LOG_LEVEL": "warn"
+      }
+    },
+    "issues": {
+      "type": "openapi",
+      "spec": "issues-api.json",
+      "url": "http://127.0.0.1:8080",
+      "description": "OpenAPI 3.0 JSON: search demo issues.",
+      "allow": [
+        "searchIssues"
+      ]
+    },
+    "pets": {
+      "type": "openapi",
+      "spec": "petstore.yaml",
+      "url": "http://127.0.0.1:8080",
+      "description": "OpenAPI 3.0 YAML: retrieve a demo pet.",
+      "allow": [
+        "getPet"
+      ]
+    },
+    "rest": {
+      "type": "http",
+      "url": "http://127.0.0.1:8080",
+      "description": "Direct HTTP requests to the demo's /pets, /issues and /echo routes.",
+      "headers": {
+        "X-Client": "skill-cli"
+      }
+    }
+  }
+}

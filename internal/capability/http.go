@@ -6,11 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/wolvever/skill-cli/internal/credentials"
+	"github.com/wolvever/skill-cli/internal/hostutil"
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 )
 
@@ -31,6 +30,11 @@ type authTransport struct {
 }
 
 func (t *authTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if t.cfg.CatalogSource != "" {
+		if e := hostutil.CatalogDestination(req.URL.String(), t.cfg.CatalogSource); e != nil {
+			return nil, e
+		}
+	}
 	r := req.Clone(req.Context())
 	r.Header = req.Header.Clone()
 	if t.cfg.URL != "" {
@@ -41,18 +45,6 @@ func (t *authTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		if !strings.EqualFold(base.Scheme, r.URL.Scheme) || !strings.EqualFold(base.Host, r.URL.Host) {
 			return nil, errors.New("cross-origin credential forwarding refused")
 		}
-	}
-	if t.cfg.BearerEnv != "" {
-		v, ok := os.LookupEnv(t.cfg.BearerEnv)
-		if !ok || v == "" {
-			return nil, NewFault("AUTH_FAILED", fmt.Sprintf("required credential environment variable is unset: %s", t.cfg.BearerEnv), "Set the credential in the trusted host environment; do not put secrets in command arguments.", nil)
-		}
-		var err error
-		v, err = credentials.Normalize(v)
-		if err != nil {
-			return nil, NewFault("AUTH_FAILED", "bearer environment credential is invalid", "Use a single-line token without control characters.", nil)
-		}
-		r.Header.Set("Authorization", "Bearer "+v)
 	}
 	if t.cfg.OAuth != nil {
 		if t.cfg.oauthManager == nil {
@@ -71,17 +63,12 @@ func (t *authTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 		r.Header.Set("Authorization", "Bearer "+value)
 	}
-	for name, envName := range t.cfg.HeadersEnv {
-		v, ok := os.LookupEnv(envName)
-		if !ok || v == "" {
-			return nil, NewFault("AUTH_FAILED", fmt.Sprintf("required credential environment variable is unset: %s", envName), "Set the credential in the trusted host environment; do not put secrets in command arguments.", nil)
-		}
-		var err error
-		v, err = credentials.Normalize(v)
+	for name, template := range t.cfg.Headers {
+		value, err := expandBinding(req.Context(), t.cfg, template, true)
 		if err != nil {
-			return nil, NewFault("AUTH_FAILED", "header environment credential is invalid", "Use a single-line credential without control characters.", nil)
+			return nil, err
 		}
-		r.Header.Set(name, v)
+		r.Header.Set(name, value)
 	}
 	for name, ref := range t.cfg.HeaderCredentials {
 		value, err := resolveCredential(req.Context(), t.cfg, ref)
@@ -93,7 +80,11 @@ func (t *authTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return t.next.RoundTrip(r)
 }
 func httpClient(c ProviderConfig, _ int64) (*http.Client, error) {
-	return &http.Client{Transport: &authTransport{c, http.DefaultTransport}, CheckRedirect: func(*http.Request, []*http.Request) error {
+	transport := hostutil.Transport()
+	if c.CatalogSource != "" {
+		transport = hostutil.CatalogTransport(c.CatalogSource)
+	}
+	return &http.Client{Transport: &authTransport{c, transport}, CheckRedirect: func(*http.Request, []*http.Request) error {
 		return errors.New("redirect refused; configure the final endpoint explicitly")
 	}}, nil
 }

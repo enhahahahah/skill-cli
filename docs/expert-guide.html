@@ -1,0 +1,638 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="skill-cli 中文说明手册：安装、配置分发、MCP/OpenAPI 导入、简化调用、OAuth、代理与版本升级。"><title>skill-cli 使用手册 · 配置、调用与升级</title><style>
+:root{--ink:#253746;--muted:#596d7c;--line:#dce3e8;--blue:#1967d2;--paper:#fff}*{box-sizing:border-box}html{scroll-padding-top:30px;scroll-behavior:smooth}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.9 system-ui,"Microsoft YaHei","PingFang SC",sans-serif}a{color:var(--blue);text-underline-offset:3px}header{border-bottom:1px solid var(--line);background:#f7f9fb}.bar{max-width:1080px;margin:auto;padding:17px 28px;display:flex;gap:25px;align-items:center}.brand{font:700 22px Consolas,monospace;text-decoration:none;color:#183348}.bar span{color:var(--muted);font-size:14px}.bar a:last-child{margin-left:auto;font-size:14px}.tabs{border-bottom:1px solid var(--line)}.tabs div{max-width:1080px;margin:auto;display:flex;gap:30px;padding:12px 28px;font-size:14px}.tabs a{text-decoration:none}.tabs a:first-child{font-weight:700;color:#253746}.page{max-width:1080px;margin:auto;padding:26px 28px 60px}.breadcrumb{font-size:13px;color:var(--muted);margin:0 0 14px}.tools{display:flex;gap:15px;align-items:center;margin:15px 0}.badge{font-size:12px;padding:3px 9px;border:1px solid #cbd6e0;background:#eff5fb;border-radius:4px}input{font:inherit;flex:1;min-width:0;border:1px solid #a8b8c6;border-radius:5px;padding:7px 12px}main{max-width:920px}h1{font-size:36px;line-height:1.5;letter-spacing:0;margin:25px 0 12px;font-weight:600}h2{font-size:26px;font-weight:600;line-height:1.6;margin:0 0 20px}h3{font-size:20px;font-weight:600;line-height:1.6;margin:28px 0 12px}p{margin:12px 0 18px}section{padding:30px 0;border-bottom:1px solid var(--line)}section:first-child{padding-top:0}.toc{border:1px solid var(--line);background:#fafbfd;padding:18px 24px;margin:24px 0;max-width:920px}.toc summary{font-weight:600;cursor:pointer}.toc nav{display:grid;grid-template-columns:1fr 1fr;gap:5px 22px;margin-top:13px}.toc a{font-size:14px;text-decoration:none}pre{position:relative;padding:40px 18px 18px;background:#f5f7f9;border:1px solid #e0e6eb;border-radius:5px;overflow:auto;line-height:1.65;font:14px/1.7 Consolas,"Liberation Mono",monospace;margin:20px 0 25px}code{font-family:Consolas,"Liberation Mono",monospace;font-size:.9em;background:#f0f3f5;padding:2px 4px;border-radius:3px}pre code{background:none;padding:0;font:inherit}.copy{position:absolute;right:10px;top:7px;color:#3e596b;background:white;border:1px solid #cad5de;border-radius:4px;padding:3px 10px;font-size:12px;cursor:pointer}.language-label{position:absolute;top:9px;left:18px;font:12px system-ui;color:var(--muted)}table{border-collapse:collapse;width:100%;font-size:14px;margin:20px 0}th,td{border:1px solid var(--line);padding:10px 12px;text-align:left;vertical-align:top}th{background:#f5f7fa;font-weight:600}.table-scroll{overflow:auto}blockquote{border-left:4px solid #83a9d6;padding:10px 18px;background:#f2f7fd;margin:20px 0}ul,ol{padding-left:25px}li{margin:7px 0}.architecture{margin:25px 0;padding:18px;border:1px solid var(--line);overflow:auto;border-radius:5px}.architecture svg{display:block;width:100%;height:auto;min-width:680px}.architecture text{font-family:system-ui,"Microsoft YaHei",sans-serif}.architecture figcaption{font-size:13px;color:var(--muted);margin-top:10px}footer{font-size:13px;color:var(--muted);padding-top:30px}button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #79a9e8;outline-offset:3px}#status{position:fixed;right:20px;bottom:20px;background:#253746;color:white;padding:10px 18px;border-radius:5px;font-size:14px}#status:empty{display:none}.skip{position:absolute;left:-9999px}.skip:focus{left:20px;top:20px;background:#fff;z-index:5;padding:8px}#empty{background:#fff5dc;padding:14px}body[hidden]{display:none}@media(max-width:650px){.bar,.page{padding-left:18px;padding-right:18px}.bar{gap:12px;flex-wrap:wrap}.bar span{font-size:12px}.tabs div{padding-left:18px;gap:20px}.toc nav{grid-template-columns:1fr}h1{font-size:30px}h2{font-size:23px}pre{font-size:12px}.tools{flex-wrap:wrap}.tools input{flex-basis:100%}section{padding:24px 0}}@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}@media print{header,.tabs,.tools,.toc,.copy,.language-label{display:none}pre{white-space:pre-wrap;overflow:visible;padding:15px}section[hidden]{display:block!important}.architecture svg{min-width:0}.page{padding:0}a{color:inherit}h2{break-after:avoid}pre,table,.architecture{break-inside:avoid}}
+</style></head><body><a class="skip" href="#manual">跳到正文</a><header><div class="bar"><a class="brand" href="#manual">skill-cli</a><span>开发者文档 / 中文说明手册</span><a href="https://github.com/wolvever/skill-cli">GitHub</a></div></header><div class="tabs"><div><a href="#manual">使用指南</a><a href="usage.zh-CN.md">Markdown 原文</a><a href="https://github.com/wolvever/skill-cli/blob/main/README.md">项目说明</a></div></div><div class="page"><p class="breadcrumb">文档 / skill-cli / 安装、配置与调用</p><div class="tools"><span class="badge">ALPHA</span><span class="badge">Bash + PowerShell</span><input id="filter" type="search" aria-label="搜索本页章节" placeholder="搜索本页：config、代理、OAuth、升级…"></div><p id="empty" hidden>未找到匹配章节，请尝试其他关键词。</p><main id="manual"><section><h1 id="skill-cli">skill-cli 使用手册</h1>
+<p>skill-cli 为智能体与脚本提供统一工具入口：通过配置加载 MCP、OpenAPI 和 HTTP 服务，按需搜索、检查、调用。插件目录独立发布，通用 skill 保持稳定，CLI 通过配置同步和自身升级取得更新。</p>
+<p>本文按安装、配置、搜索、调用、认证、升级组织，包含 Bash 与 PowerShell 示例。快速开始使用本地演示服务；<code>example.com</code> 地址表示需要替换的部署模板。</p>
+<details class="toc" open><summary>本页目录</summary><nav aria-label="本页目录"><a href="#1">1. 安装与版本</a><a href="#2">2. 快速开始</a><a href="#3">3. 设置配置</a><a href="#4">4. 搜索与检查</a><a href="#5">5. 调用方式</a><a href="#6-oauth">6. 凭据与 OAuth</a><a href="#7">7. 参数验证与契约检查</a><a href="#8">8. 代理设置</a><a href="#9">9. 常驻网关与缓存</a><a href="#10">10. 自身升级</a><a href="#11">11. 输出与故障排查</a><a href="#12">12. 插件发布架构与安全边界</a><a href="#13">13. 支持范围</a></nav></details></section><section id="section-1"><h2 id="1">1. 安装与版本</h2>
+<p>构建需要 Git 和 Go 1.25+。生成的程序不需要 Go 运行时；stdio 提供方可能需要自己的 Node/Python 环境。</p>
+<h3 id="bash">Bash</h3>
+<pre><code class="language-bash">git clone https://github.com/wolvever/skill-cli.git
+cd skill-cli
+go build -o bin/skill-cli ./cmd/skill-cli
+export PATH=&quot;$PWD/bin:$PATH&quot;
+skill-cli version
+</code></pre>
+<h3 id="powershell">PowerShell</h3>
+<pre><code class="language-powershell">git clone https://github.com/wolvever/skill-cli.git
+Set-Location skill-cli
+go build -o bin/skill-cli.exe ./cmd/skill-cli
+$env:PATH = &quot;$(Join-Path $PWD 'bin');$env:PATH&quot;
+skill-cli version
+</code></pre>
+<p>已有仓库直接构建，不必重复克隆。PATH 设置仅影响当前终端。<code>version</code> 返回 JSON 版本、平台和架构；<code>--version</code> 返回纯文本。</p>
+</section><section id="section-2"><h2 id="2">2. 快速开始</h2>
+<p>终端 A 启动本地服务，Bash 与 PowerShell 命令相同：</p>
+<pre><code class="language-bash">go run ./examples/demo-server --listen 127.0.0.1:8080
+</code></pre>
+<p>保持服务运行。在终端 B 设置 PATH 后：</p>
+<pre><code class="language-bash">skill-cli config use examples/demo.json
+skill-cli --pretty list
+skill-cli list demo
+skill-cli describe demo.add
+skill-cli call demo.add a=2 b=3
+skill-cli call legacy.add a=2 b=3
+</code></pre>
+<p>这些命令在两种 shell 中相同，不需要变量或 JSON 管道。预期 <code>ok:true</code>，<code>data.structuredContent.sum</code> 为 <code>5</code>。<code>demo</code> 走 Streamable HTTP，<code>legacy</code> 走旧版 SSE。</p>
+<p>服务终端按 Ctrl+C 停止；更新代码后需要重启。体验完成可执行 <code>skill-cli config unset config_source</code> 清除保存的默认来源。</p>
+</section><section id="section-3"><h2 id="3">3. 设置配置</h2>
+<h3 id="_1">本地文件与远程地址</h3>
+<pre><code class="language-bash">skill-cli config use examples/demo.json
+skill-cli config validate
+skill-cli config get config_source
+skill-cli config list
+skill-cli --config examples/demo.json list
+</code></pre>
+<p>配置优先级：显式 <code>--config</code> → 保存的 <code>config_source</code> → 当前目录的 <code>skill-cli.json</code>。本地来源保存为绝对路径，切换工作目录后仍可使用。</p>
+<p>远程配置也可作为默认来源：</p>
+<pre><code class="language-bash">skill-cli config use https://plugins.example.com/catalog/v1/config.json
+skill-cli list
+skill-cli --config https://plugins.example.com/catalog/v1/config.json list
+</code></pre>
+<p>这是部署模板。新命令每次下载远程配置，失败时明确报错，不静默回退旧副本。常驻网关只在启动时加载配置，目录更新后需重启。配置下载上限 16 MiB，最长 20 秒；业务调用传入的更短期限同样生效。</p>
+<p>来源要求 HTTPS；本机回环 IP 的 HTTP 仅用于测试。来源不允许用户信息、查询参数或片段，不跟随重定向，不携带来源认证。暂不支持受保护配置下载或 BOS 预签名查询 URL；私有分发可先通过现有可信渠道下载到本地。配置内容不应包含秘密。</p>
+<h3 id="_2">同步本地快照</h3>
+<pre><code class="language-bash">skill-cli config sync https://plugins.example.com/catalog/v1/config.json --out plugins.json
+skill-cli config use plugins.json
+skill-cli config sync https://plugins.example.com/catalog/v1/config.json --out plugins.json --sha256 EXPECTED_HEX
+</code></pre>
+<p><code>EXPECTED_HEX</code> 是发布者提供的摘要占位符。摘要针对经过解析、路径规范化和缩进序列化后的配置 JSON，不是原始下载字节。校验/解析失败不覆盖目标；成功后通过同目录临时文件与原子重命名发布。</p>
+<p>同步配置不下载规范、不缓存结果。远程配置中的相对 spec 路径解析为来源地址下的绝对 URL。要取得规范快照，请使用导入命令。</p>
+<h3 id="_3">配置格式：可直接运行的完整示例</h3>
+<p>下面就是仓库的 <code>examples/manual.json</code>。请保存在该路径，不要保存成其他目录下同名文件，否则相对 spec/skill 路径需要相应调整。无需账号、API Key 或占位地址；从仓库根目录运行，需要 Go，并先启动快速开始中的 8080 演示服务。</p>
+<pre><code class="language-json">{
+  &quot;schema_version&quot;: 1,
+  &quot;providers&quot;: {
+    &quot;demo&quot;: {
+      &quot;type&quot;: &quot;mcp&quot;,
+      &quot;transport&quot;: &quot;http&quot;,
+      &quot;url&quot;: &quot;http://127.0.0.1:8080/mcp&quot;,
+      &quot;description&quot;: &quot;Local MCP tools: arithmetic, echo, issue search and format validation.&quot;,
+      &quot;keywords&quot;: [
+        &quot;add&quot;,
+        &quot;echo&quot;,
+        &quot;issues&quot;,
+        &quot;validation&quot;
+      ],
+      &quot;skill_descriptions&quot;: [
+        &quot;Inspect a tool schema and invoke it with typed arguments.&quot;
+      ],
+      &quot;allow&quot;: [
+        &quot;add&quot;,
+        &quot;echo&quot;,
+        &quot;search_issues&quot;,
+        &quot;number_string&quot;,
+        &quot;fail&quot;
+      ]
+    },
+    &quot;legacy&quot;: {
+      &quot;type&quot;: &quot;mcp&quot;,
+      &quot;transport&quot;: &quot;sse&quot;,
+      &quot;url&quot;: &quot;http://127.0.0.1:8080/sse&quot;,
+      &quot;description&quot;: &quot;The same local demo tools over legacy SSE.&quot;
+    },
+    &quot;local&quot;: {
+      &quot;type&quot;: &quot;mcp&quot;,
+      &quot;transport&quot;: &quot;stdio&quot;,
+      &quot;command&quot;: [
+        &quot;go&quot;,
+        &quot;run&quot;,
+        &quot;./examples/demo-server&quot;
+      ],
+      &quot;description&quot;: &quot;A subprocess demo server, started lazily by skill-cli.&quot;,
+      &quot;skill_files&quot;: [
+        &quot;../skills/skill-cli&quot;
+      ],
+      &quot;env&quot;: {
+        &quot;LOG_LEVEL&quot;: &quot;warn&quot;
+      }
+    },
+    &quot;issues&quot;: {
+      &quot;type&quot;: &quot;openapi&quot;,
+      &quot;spec&quot;: &quot;issues-api.json&quot;,
+      &quot;url&quot;: &quot;http://127.0.0.1:8080&quot;,
+      &quot;description&quot;: &quot;OpenAPI 3.0 JSON: search demo issues.&quot;,
+      &quot;allow&quot;: [
+        &quot;searchIssues&quot;
+      ]
+    },
+    &quot;pets&quot;: {
+      &quot;type&quot;: &quot;openapi&quot;,
+      &quot;spec&quot;: &quot;petstore.yaml&quot;,
+      &quot;url&quot;: &quot;http://127.0.0.1:8080&quot;,
+      &quot;description&quot;: &quot;OpenAPI 3.0 YAML: retrieve a demo pet.&quot;,
+      &quot;allow&quot;: [
+        &quot;getPet&quot;
+      ]
+    },
+    &quot;rest&quot;: {
+      &quot;type&quot;: &quot;http&quot;,
+      &quot;url&quot;: &quot;http://127.0.0.1:8080&quot;,
+      &quot;description&quot;: &quot;Direct HTTP requests to the demo's /pets, /issues and /echo routes.&quot;,
+      &quot;headers&quot;: {
+        &quot;X-Client&quot;: &quot;skill-cli&quot;
+      }
+    }
+  }
+}
+</code></pre>
+<p>覆盖范围：<code>demo</code> 为 MCP HTTP，<code>legacy</code> 为 MCP SSE，<code>local</code> 为 stdio 子进程，<code>issues</code> 为 OpenAPI JSON，<code>pets</code> 为 OpenAPI YAML，<code>rest</code> 为直接 HTTP；同时演示白名单、提供方描述、关键词、技能摘要与本地 skill 文件。</p>
+<pre><code class="language-bash">skill-cli config validate examples/manual.json
+skill-cli config use examples/manual.json
+skill-cli list --tools
+skill-cli call demo.add a=2 b=3
+skill-cli call legacy.add a=2 b=3
+skill-cli call local.add a=2 b=3
+skill-cli call issues.searchIssues query=login limit=2
+skill-cli call pets.getPet --string id=42
+skill-cli request rest GET /pets/42
+</code></pre>
+<p>stdio 命令相对当前工作目录运行；spec 和 skill 文件相对配置文件解析。<code>local</code> 使用 <code>go run</code> 以便 Bash/PowerShell 共用配置。部署到不含 Go 的环境时，改为已经安装的服务器可执行文件及其真实路径。首次启动 stdio 较慢时可用 <code>--provider-timeout 0 --timeout 60s</code>。</p>
+<p>本配置包含 stdio 和本地 skill，因此只适合本地文件，不能作为远程目录直接加载。发布到 BOS/远程来源时，应移除 <code>local</code> 提供方，保留服务端 HTTP/SSE/API 入口；相对规范 URL 会基于配置来源地址解析。</p>
+<h3 id="_4">需要账号的配置：单独启用</h3>
+<p>凭据/OAuth 不塞入上述免登录示例。以下都是仓库内已有的独立配置，按需启用，不要直接混合互斥认证方式：</p>
+<table>
+<thead>
+<tr>
+<th>示例</th>
+<th>配置位置与类型</th>
+<th>启用条件</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>系统钥匙串、环境变量、秘密管理器</td>
+<td><code>examples/credentials.json</code> 的 credentials 定义</td>
+<td>配置中 github 可用真实 GitHub 令牌；private-docs 地址是私有服务模板，需要替换</td>
+</tr>
+<tr>
+<td>OAuth</td>
+<td><code>examples/oauth.json</code>，飞书和 Linear</td>
+<td>显式浏览器登录并满足组织授权策略</td>
+</tr>
+<tr>
+<td>免登录公共 MCP</td>
+<td><code>examples/public-walkthrough.json</code>，DeepWiki、Context7、EdgeOne</td>
+<td>网络可用；匿名额度可能变化，EdgeOne 发布工具先 dry-run</td>
+</tr>
+</tbody>
+</table>
+<p>网络服务通过 <code>headers</code> 设置请求头，本地 stdio 服务通过 <code>env</code> 设置子进程环境变量。值可以是固定文本、<code>${VARIABLE}</code>、<code>${VARIABLE:-default}</code> 或 <code>${keyring:name}</code>。环境变量和系统凭据只允许由可信本地配置引用，不能从远程目录读取；同步后的目录保留相同限制。详见“凭据与 OAuth”。</p>
+<p><code>schema_version</code> 为 <code>1</code>，也可省略；未知版本和未知字段会被拒绝。发布端应维护版本化目录（如 <code>/catalog/v1/</code>）和稳定网关契约。</p>
+<p>客户端设置保存在 OS 用户配置目录下的 <code>skill-cli/settings.json</code>。<code>SKILL_CLI_HOME</code> 可切换设置目录用于测试/部署，但不自动隔离系统钥匙串。<code>config set/unset</code> 支持 <code>config_source</code>、<code>proxy</code> 和 <code>no_proxy</code>；<code>config get-value</code> 是 <code>config get</code> 的别名。</p>
+<h3 id="mcp-openapi">从 MCP / OpenAPI 生成配置</h3>
+<pre><code class="language-bash">skill-cli import wiki -type=mcp --url https://mcp.deepwiki.com/mcp --out plugins.json
+skill-cli --config plugins.json list wiki
+
+skill-cli import pets -type=openapi --spec examples/petstore.yaml --url http://127.0.0.1:8080 --out plugins.json
+skill-cli --config plugins.json call pets.getPet --string id=42
+
+skill-cli import pets -type=openapi --spec https://api.example.com/openapi.json --url https://api.example.com --out plugins.json --replace
+</code></pre>
+<p>远程 spec 的地址是模板。MCP 导入初始化服务并读取目录，确认可用后写入配置，不调用业务操作；支持 HTTP/SSE，stdio 仍需手工配置。OpenAPI 导入下载/读取并验证规范，在配置旁 <code>.skill-cli-specs/</code> 保存按内容摘要命名的快照。无效规范不替换现有配置。</p>
+<p>重复导入必须用 <code>--replace</code>，并保留现有提供方凭据绑定。本地 spec/skill_files 相对配置文件解析。远程配置禁止 stdio/command、凭据命令来源和本地技能文件，避免远程目录直接成为本机代码入口。本地配置仍是可信操作者输入。</p>
+</section><section id="section-4"><h2 id="4">4. 搜索与检查</h2>
+<pre><code class="language-bash">skill-cli list
+skill-cli search &quot;documentation&quot; --providers
+skill-cli list demo --limit 0
+skill-cli list --tools --limit 0
+skill-cli search &quot;add&quot; --provider demo --limit 3
+skill-cli describe demo.add
+skill-cli list --tools --best-effort
+</code></pre>
+<p><code>list</code> 和 <code>search --providers</code> 只读配置摘要，不连接服务；工具搜索、提供方工具列表和完整契约检查会读取上游元数据。提供方搜索不自动限制后续搜索，需显式传 <code>--provider</code>。</p>
+<p>搜索采用本地 BM25 词法排序，无模型/数据库依赖；当前没有中文分词或跨语言语义对齐。默认返回 10 个候选，<code>--limit 0</code> 不限数量，<code>--full</code> 恢复完整描述。缩短输出不会减少上游目录工作。</p>
+<p><code>--best-effort</code> 返回 <code>{items,complete,failures}</code>，全部提供方失败仍非零退出。目录不完整不能证明某能力不存在；搜索部署文档的工具也不等于部署工具。</p>
+</section><section id="section-5"><h2 id="5">5. 调用方式</h2>
+<h3 id="shell">简单参数：两种 shell 相同</h3>
+<pre><code class="language-bash">skill-cli call demo.add a=2 b=3
+skill-cli call demo.echo &quot;message=hello world&quot;
+skill-cli call issues.searchIssues query=login limit=2
+skill-cli call pets.getPet --string id=42 verbose=true
+skill-cli call demo.number_string --string value=1234
+</code></pre>
+<p>合法 JSON 数字、布尔值和 null 按原类型解析；其他文本保留为字符串。数字形状的字符串必须用 <code>--string</code>，shell 的 <code>id="42"</code> 通常会去掉引号，不保证字符串类型。重复字段会报错；<code>key=value</code>/<code>--string</code> 与显式 <code>--args</code> 互斥。点号字段不自动展开为嵌套对象。</p>
+<h3 id="json">复杂参数：JSON 文件</h3>
+<pre><code class="language-bash">skill-cli call demo.add --args '@args.json'
+</code></pre>
+<p>文件内容为 <code>{"a":2,"b":3}</code>，保存成无 BOM 的 UTF-8。PowerShell 可把文件参数写为 <code>'@args.json'</code>。标准输入仍支持：</p>
+<p><strong>Bash：</strong></p>
+<pre><code class="language-bash">printf '%s' '{&quot;a&quot;:2,&quot;b&quot;:3}' | skill-cli call demo.add --args -
+</code></pre>
+<p><strong>PowerShell：</strong></p>
+<pre><code class="language-powershell">'{&quot;a&quot;:2,&quot;b&quot;:3}' | skill-cli call demo.add --args -
+</code></pre>
+<h3 id="json_1">复杂 JSON 实例：嵌套对象与数组</h3>
+<p>简单字段用 <code>key=value</code>；嵌套结构优先写入文件，避免 shell 对双引号、空格和特殊字符的处理。下面调用本地 <code>demo.echo</code>，原样返回数据，不会创建订单或访问真实客户。</p>
+<p><strong>Bash：</strong></p>
+<pre><code class="language-bash">cat &gt; nested-args.json &lt;&lt;'JSON'
+{
+  &quot;message&quot;: &quot;订单同步演示&quot;,
+  &quot;payload&quot;: {
+    &quot;customer&quot;: {&quot;id&quot;: &quot;00123&quot;, &quot;name&quot;: &quot;示例客户&quot;},
+    &quot;orders&quot;: [
+      {&quot;id&quot;: &quot;order-1&quot;, &quot;items&quot;: [{&quot;sku&quot;: &quot;book&quot;, &quot;quantity&quot;: 2}]},
+      {&quot;id&quot;: &quot;order-2&quot;, &quot;items&quot;: []}
+    ],
+    &quot;tags&quot;: [&quot;test&quot;, &quot;中文&quot;, &quot;contains spaces&quot;],
+    &quot;dryRun&quot;: true,
+    &quot;cursor&quot;: null
+  }
+}
+JSON
+skill-cli --pretty --config examples/demo.json call demo.echo --args @nested-args.json
+</code></pre>
+<p><strong>PowerShell：</strong></p>
+<pre><code class="language-powershell">$json = @'
+{
+  &quot;message&quot;: &quot;订单同步演示&quot;,
+  &quot;payload&quot;: {
+    &quot;customer&quot;: {&quot;id&quot;: &quot;00123&quot;, &quot;name&quot;: &quot;示例客户&quot;},
+    &quot;orders&quot;: [
+      {&quot;id&quot;: &quot;order-1&quot;, &quot;items&quot;: [{&quot;sku&quot;: &quot;book&quot;, &quot;quantity&quot;: 2}]},
+      {&quot;id&quot;: &quot;order-2&quot;, &quot;items&quot;: []}
+    ],
+    &quot;tags&quot;: [&quot;test&quot;, &quot;中文&quot;, &quot;contains spaces&quot;],
+    &quot;dryRun&quot;: true,
+    &quot;cursor&quot;: null
+  }
+}
+'@
+[System.IO.File]::WriteAllText(
+  (Join-Path $PWD 'nested-args.json'),
+  $json,
+  [System.Text.UTF8Encoding]::new($false)
+)
+skill-cli --pretty --config examples/demo.json call demo.echo --args '@nested-args.json'
+</code></pre>
+<p>先按快速开始章节启动 demo。结果中 <code>data.structuredContent.payload.customer.id</code> 保持字符串 <code>"00123"</code>；<code>orders</code>/<code>tags</code> 保持数组，<code>dryRun</code> 为布尔值，<code>cursor</code> 为 JSON null。完整结果也可能包含 MCP 文本内容块。</p>
+<p>同一个参数文件也可先验证或生成计划：</p>
+<pre><code class="language-bash">skill-cli --config examples/demo.json call demo.echo --args '@nested-args.json' --dry-run
+skill-cli --config examples/demo.json plan demo.echo --args '@nested-args.json'
+</code></pre>
+<p>若调用的是有 JSON 请求体的 OpenAPI 操作，应按 describe 的实际结构，把 API 请求体放进调用参数的 <code>body</code> 字段。例如 <code>{"id":"42","body":{"items":[{"sku":"book","quantity":2}],"options":{"notify":false}}}</code> 是参数结构示意，不是当前 demo 的现成操作。</p>
+<p>直接 HTTP 请求则使用 <code>--body</code> 而非 <code>--args</code>：<code>skill-cli --config examples/demo.json request rest POST /echo --body '@nested-args.json'</code>。前者是工具参数对象，后者是直接发送的 HTTP JSON 请求体。</p>
+<h3 id="openapi-http">OpenAPI 与 HTTP</h3>
+<pre><code class="language-bash">skill-cli --config examples/demo.json call issues.searchIssues query=login limit=2
+skill-cli --config examples/demo.json request rest GET /issues --query query=login --query limit=2
+skill-cli --config examples/demo.json request rest POST /echo --body '@body.json' --header X-Mode=demo
+</code></pre>
+<p>OpenAPI 操作使用 operationId，缺省时回退成 <code>get:/path</code>。JSON 请求体放在参数对象的 body 字段，以 describe 为准。HTTP 的 body 文件可为任意单个 JSON 值；重复 query 会保留同名值。认证头不能通过单次 header 覆盖，配置了操作白名单的提供方禁用原始 HTTP 请求以防绕过。</p>
+</section><section id="section-6-oauth"><h2 id="6-oauth">6. 凭据与 OAuth</h2>
+<h3 id="headers-env">选择 headers 或 env</h3>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>用途</th>
+<th>服务类型</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>headers</td>
+<td>设置 HTTP 请求头</td>
+<td>MCP HTTP、SSE、OpenAPI、普通 HTTP</td>
+</tr>
+<tr>
+<td>env</td>
+<td>设置子进程环境变量</td>
+<td>MCP stdio</td>
+</tr>
+</tbody>
+</table>
+<p>两者使用相同的值语法：</p>
+<table>
+<thead>
+<tr>
+<th>写法</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>"skill-cli"</code></td>
+<td>固定文本，原样使用</td>
+</tr>
+<tr>
+<td><code>"${PLUGIN_TOKEN}"</code></td>
+<td>从运行 skill-cli 的环境中读取变量</td>
+</tr>
+<tr>
+<td><code>"Bearer ${PLUGIN_TOKEN}"</code></td>
+<td>固定前缀与变量拼接</td>
+</tr>
+<tr>
+<td><code>"${REGION:-cn}"</code></td>
+<td>变量未设置或为空时使用 cn</td>
+</tr>
+<tr>
+<td><code>"${keyring:github}"</code></td>
+<td>读取当前 OS 用户的系统凭据条目 github</td>
+</tr>
+</tbody>
+</table>
+<p>只解析上述占位符，不执行 shell 命令，不递归展开替换后的值。必填变量未设置或为空时返回 AUTH_FAILED，并在发送请求或启动子进程前停止。Header 不允许换行或控制字符；值上限为 64 KiB。缺少系统凭据时明确报错，不使用默认值替代令牌。</p>
+<h3 id="http">HTTP：环境变量与固定请求头</h3>
+<p>将以下内容保存为 github.json：</p>
+<pre><code class="language-json">{
+  &quot;providers&quot;: {
+    &quot;github&quot;: {
+      &quot;type&quot;: &quot;http&quot;,
+      &quot;url&quot;: &quot;https://api.github.com&quot;,
+      &quot;headers&quot;: {
+        &quot;Authorization&quot;: &quot;Bearer ${GITHUB_TOKEN}&quot;,
+        &quot;Accept&quot;: &quot;application/vnd.github+json&quot;,
+        &quot;X-GitHub-Api-Version&quot;: &quot;2022-11-28&quot;
+      }
+    }
+  }
+}
+</code></pre>
+<p>由可信宿主或 CI 提供 GITHUB_TOKEN 后执行，Bash 与 PowerShell 相同：</p>
+<pre><code class="language-bash">skill-cli --config github.json config validate
+skill-cli --config github.json request github GET /user
+</code></pre>
+<p>config validate 检查配置结构和占位符语法，不读取秘密，也不验证账号权限。实际请求才读取变量并向 GitHub 验证令牌。不要把真实令牌写进配置文件或命令历史。MCP HTTP/SSE 与 OpenAPI 提供方采用相同的 headers 字段；OpenAPI 还需填写 spec，MCP 还需填写 transport。</p>
+<p>HTTP Header 名称不区分大小写，重复绑定会报错。Host、Content-Length、连接控制头和 MCP 会话/版本头由客户端管理，不能覆盖。配置了 headers 的提供方必须显式指定 url，不能由 OpenAPI 规范决定凭据的接收地址。</p>
+<h3 id="stdio">stdio：子进程环境</h3>
+<pre><code class="language-json">{
+  &quot;providers&quot;: {
+    &quot;local&quot;: {
+      &quot;type&quot;: &quot;mcp&quot;,
+      &quot;transport&quot;: &quot;stdio&quot;,
+      &quot;command&quot;: [&quot;my-mcp-server&quot;],
+      &quot;env&quot;: {
+        &quot;API_KEY&quot;: &quot;${PLUGIN_TOKEN}&quot;,
+        &quot;LOG_LEVEL&quot;: &quot;warn&quot;,
+        &quot;REGION&quot;: &quot;${REGION:-cn}&quot;
+      }
+    }
+  }
+}
+</code></pre>
+<p>my-mcp-server 需替换为实际安装的程序。子进程继承宿主环境，env 覆盖指定变量；上例中 API_KEY 的值来自宿主的 PLUGIN_TOKEN。stdio 使用 env，不使用 headers。变量在启动子进程时解析，更新后需重启相关服务。</p>
+<h3 id="keyring">系统凭据：Keyring</h3>
+<p>Keyring 是操作系统凭据存储的统一称呼，不限于 macOS：</p>
+<table>
+<thead>
+<tr>
+<th>系统</th>
+<th>存储位置</th>
+<th>使用条件</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Windows</td>
+<td>Credential Manager（凭据管理器）</td>
+<td>当前 Windows 用户可访问的系统凭据服务</td>
+</tr>
+<tr>
+<td>macOS</td>
+<td>Keychain（钥匙串）</td>
+<td>当前用户的钥匙串可用且已解锁</td>
+</tr>
+<tr>
+<td>Linux / BSD</td>
+<td>Secret Service，经 D-Bus 访问</td>
+<td>例如 GNOME Keyring；需要可用、已解锁的用户会话</td>
+</tr>
+</tbody>
+</table>
+<p>CLI 使用系统存储，不把令牌写入项目文件；无桌面的 Linux 环境可以使用环境变量。系统存储不可用时会返回 CREDENTIAL_STORE_UNAVAILABLE，不降级到明文文件。<a href="https://github.com/zalando/go-keyring">跨平台存储实现</a>。</p>
+<p>如果 GITHUB_TOKEN 已由可信环境提供，保存一次：</p>
+<pre><code class="language-bash">skill-cli auth set github --from-env GITHUB_TOKEN
+skill-cli auth status github --check
+</code></pre>
+<p>上面两条命令在 Bash 和 PowerShell 中相同。github 是自己选择的凭据条目名称，不是 GitHub 用户名。条目位于当前 OS 用户的 skill-cli 命名空间，建议用 github-work、github-personal 区分账号。</p>
+<p>将 github.json 中的 Authorization 改为：</p>
+<pre><code class="language-json">&quot;headers&quot;: {
+  &quot;Authorization&quot;: &quot;Bearer ${keyring:github}&quot;,
+  &quot;Accept&quot;: &quot;application/vnd.github+json&quot;
+}
+</code></pre>
+<p>此后无需保留 GITHUB_TOKEN 环境变量，也不需要额外的 credentials 定义：</p>
+<pre><code class="language-bash">skill-cli --config github.json request github GET /user
+skill-cli auth set github --from-env NEW_GITHUB_TOKEN --replace
+skill-cli auth delete github
+</code></pre>
+<p>第一条读取系统凭据并调用 API；第二条用可信环境提供的新令牌替换条目；第三条删除本地副本，不撤销上游令牌。也可在 stdio 的 env 值中使用 <code>${keyring:github}</code>。系统条目上限为 2,560 字节；keyring 请求头要求 HTTPS，回环 IP 的 HTTP 仅用于本机测试。</p>
+<p>auth status 只报告本地来源就绪状态，不证明上游接受令牌。新 HTTP 请求重新读取凭据；已打开的流和 stdio 子进程需重启才能使用更新后的值。同一 OS 用户下的其他进程可能访问系统凭据，操作系统凭据存储不是 agent 的权限隔离边界。</p>
+<p>需要接入已安装、已登录的秘密管理器时，参见<a href="https://github.com/wolvever/skill-cli/blob/main/docs/credentials.md">凭据管理参考</a>。</p>
+<h3 id="mcp-oauth">MCP OAuth</h3>
+<p>需要浏览器授权的 MCP 服务使用 oauth，由 CLI 管理会话，不手工设置 Authorization：</p>
+<pre><code class="language-json">{
+  &quot;providers&quot;: {
+    &quot;linear&quot;: {
+      &quot;type&quot;: &quot;mcp&quot;,
+      &quot;transport&quot;: &quot;http&quot;,
+      &quot;url&quot;: &quot;https://mcp.linear.app/mcp&quot;,
+      &quot;oauth&quot;: {}
+    }
+  }
+}
+</code></pre>
+<p>保存为 oauth.json，然后执行：</p>
+<pre><code class="language-bash">skill-cli --config oauth.json auth discover linear
+skill-cli --config oauth.json auth login linear --browser
+skill-cli --config oauth.json auth status linear --oauth
+skill-cli --config oauth.json list linear --limit 10
+skill-cli --config oauth.json auth logout linear
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>命令</th>
+<th>作用</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>auth discover linear</td>
+<td>读取服务公开的 OAuth 元数据，不登录用户账号</td>
+</tr>
+<tr>
+<td>auth login linear --browser</td>
+<td>打开授权页，经本机回调保存 OAuth 会话</td>
+</tr>
+<tr>
+<td>auth status linear --oauth</td>
+<td>查看本地会话状态，不主动刷新</td>
+</tr>
+<tr>
+<td>list linear</td>
+<td>使用已授权会话连接服务并读取工具目录</td>
+</tr>
+<tr>
+<td>auth logout linear</td>
+<td>删除本地会话，不撤销服务端授权</td>
+</tr>
+</tbody>
+</table>
+<p>账号需具备服务要求的权限。支持 PKCE S256、本机回调、state/issuer 检查和预请求刷新；普通调用不会自动弹出登录页或重放被拒绝的操作。OAuth 可搭配非 Authorization 的业务 headers，不可混用其他认证绑定。</p>
+<p>会话绑定配置来源、提供方、服务地址和 OAuth 选项，改变这些信息后需重新登录。OAuth 发现、令牌交换和刷新保持直连。飞书等配置示例见 examples/oauth.json，实际可用操作取决于服务与组织授权。</p>
+</section><section id="section-7"><h2 id="7">7. 参数验证与契约检查</h2>
+<pre><code class="language-bash">skill-cli call demo.add a=2 b=3 --dry-run
+skill-cli plan demo.add a=2 b=3
+</code></pre>
+<p>dry-run 返回 valid:true、invoked:false；plan 还返回完整契约和 contractHash。两者可能连接服务、下载规范或启动 stdio，但不执行业务操作。</p>
+<p><strong>Bash（需要 jq）：</strong></p>
+<pre><code class="language-bash">plan=$(skill-cli plan demo.add a=2 b=3) || exit 1
+hash=$(printf '%s' &quot;$plan&quot; | jq -er '.data.contractHash') || exit 1
+skill-cli call demo.add a=2 b=3 --expect-contract &quot;$hash&quot;
+</code></pre>
+<p><strong>PowerShell：</strong></p>
+<pre><code class="language-powershell">$raw = skill-cli plan demo.add a=2 b=3
+if ($LASTEXITCODE -ne 0) { throw $raw }
+$plan = $raw | ConvertFrom-Json
+skill-cli call demo.add a=2 b=3 --expect-contract $plan.data.contractHash
+</code></pre>
+<p>契约变化返回 CONTRACT_CHANGED 且停止操作。该机制不是签名审批、账号证明或远程事务锁。超时/断连后执行结果可能未知，重复有副作用操作前应确认结果。</p>
+<p>错误体验：<code>skill-cli call demo.number_string value=1,234</code> 返回 TOOL_ERROR 和结构化 INVALID_NUMBER_STRING；改为 <code>skill-cli call demo.number_string --string value=1234</code> 即可成功。CLI 不自动修正或重试。</p>
+</section><section id="section-8"><h2 id="8">8. 代理设置</h2>
+<pre><code class="language-bash">skill-cli proxy set http://127.0.0.1:7890
+skill-cli config set no_proxy &quot;localhost,.corp.example,10.0.0.0/8&quot;
+skill-cli proxy show
+skill-cli --proxy http://127.0.0.1:7890 list --tools
+skill-cli --proxy= list
+skill-cli proxy clear
+</code></pre>
+<p>显式 HTTP(S) 代理用于配置下载、可信本地配置指定的规范和 MCP/API/网关请求，以及升级下载；始终绕过 localhost/回环 IP。排除列表支持主机、域后缀、CIDR 和 *。代理 URL 不接受用户名、密码、查询或路径。</p>
+<p>无显式设置时沿用 Go 环境代理行为（HTTP_PROXY、HTTPS_PROXY、NO_PROXY）。清除设置不清除 shell 环境变量。保存的 no_proxy 配合显式代理使用。远程目录指定的服务与规范直接连接，并在实际连接时验证目标 IP，拒绝私网、回环和保留地址；仅回环 IP 来源的本地测试目录可连接回环服务。OAuth 保持直连；浏览器、stdio 子程序使用自身代理环境，不自动采用 CLI 保存的设置。</p>
+</section><section id="section-9"><h2 id="9">9. 常驻网关与缓存</h2>
+<p>先用现有秘密管理方式，在主机和调用端设置同一个随机 SKILL_CLI_GATEWAY_TOKEN，至少 24 字符。不要在共享终端打印令牌。</p>
+<pre><code class="language-bash"># 可信主机；事先使用 config use 选择配置
+skill-cli --catalog-ttl 30s --discovery-concurrency 4 serve --listen 127.0.0.1:7331
+
+# 另一终端，带同一个网关令牌
+skill-cli --gateway http://127.0.0.1:7331 list
+skill-cli --gateway http://127.0.0.1:7331 call demo.add a=2 b=3
+skill-cli --gateway http://127.0.0.1:7331 list demo --refresh
+</code></pre>
+<p>网关保留 MCP 会话；公共目录缓存默认关闭，TTL 非零才启用。带凭据、OAuth 和 stdio 的目录仍实时读取。TTL、列表变更通知和 refresh 触发失效；刷新失败不静默使用旧目录。一次性 CLI 不共享磁盘目录缓存。</p>
+<p>一个网关对应一个配置与身份；配置/账号变化或连接损坏时重启，没有自动恢复、多租户连接池或完整审批引擎。auth/config/proxy/upgrade 都是在本机管理，不能远程管理可信网关宿主。</p>
+</section><section id="section-10"><h2 id="10">10. 自身升级</h2>
+<pre><code class="language-bash">skill-cli version
+skill-cli upgrade --check
+skill-cli upgrade
+skill-cli upgrade --version v0.2.0
+</code></pre>
+<p>v0.2.0 是格式示例，不代表已有该 Release。update 是 upgrade 的别名。检查模式不写文件；只安装更新的稳定版本，不降级。没有后台自动升级；升级后需重启 CLI/网关进程。</p>
+<p>来源固定为 GitHub wolvever/skill-cli 的正式 Releases，下载平台原始二进制和 checksums.txt，通过 SHA-256 校验后替换当前文件。Windows 保留旧二进制备份并在安装失败时尝试回滚；其他系统同目录原子替换。不自动提权；符号链接解析到实际文件，包管理器安装建议由原包管理器升级。</p>
+<p>没有可用正式 Release 或平台文件时，命令返回 UPDATE_UNAVAILABLE；源码安装可重新构建。</p>
+<p>发布维护者可推送稳定的 vMAJOR.MINOR.PATCH 标签，由工作流构建 Linux/macOS/Windows 的 amd64/arm64 二进制，生成校验和并创建 Release。SHA-256 用于检查文件完整性，不替代发布者签名。</p>
+</section><section id="section-11"><h2 id="11">11. 输出与故障排查</h2>
+<p>运行结果在 stdout 中为一个 JSON：成功 ok:true，失败 ok:false 并含 error/code/hint，保留可用的上游 data。pretty 只改变缩进。帮助与 --version 为纯文本；诊断和 OAuth 地址在 stderr。MCP 数据可在 structuredContent/content，HTTP 数据在 status/contentType/body。</p>
+<table>
+<thead>
+<tr>
+<th>命令或参数</th>
+<th>用途</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>config list/get/set/unset/use/validate/sync</td>
+<td>设置管理、来源与快照</td>
+</tr>
+<tr>
+<td>import NAME -type=mcp</td>
+<td>openapi</td>
+</tr>
+<tr>
+<td>version / upgrade --check</td>
+<td>版本查询 / 稳定更新检查</td>
+</tr>
+<tr>
+<td>proxy set/show/clear</td>
+<td>显式代理管理</td>
+</tr>
+<tr>
+<td>list / list --tools</td>
+<td>提供方 / 跨服务工具目录</td>
+</tr>
+<tr>
+<td>describe ID / call ID key=value</td>
+<td>查看参数 / 简化调用</td>
+</tr>
+<tr>
+<td>--timeout 30s</td>
+<td>整体业务请求期限</td>
+</tr>
+<tr>
+<td>--provider-timeout 10s</td>
+<td>单个服务元数据期限</td>
+</tr>
+<tr>
+<td>--discovery-concurrency 4</td>
+<td>并发发现数，范围 1–32</td>
+</tr>
+<tr>
+<td>--max-bytes 16777216</td>
+<td>输入输出/HTTP/规范等上限，不是总内存上限</td>
+</tr>
+<tr>
+<td>--catalog-max-bytes 16777216</td>
+<td>目录缓存序列化预算</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th>错误码</th>
+<th>处理</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CONFIG_ERROR</td>
+<td>config validate，检查来源、字段与 schema_version</td>
+</tr>
+<tr>
+<td>INVALID_ARGUMENT</td>
+<td>describe 后修正类型；数字字符串用 --string</td>
+</tr>
+<tr>
+<td>AUTH_REQUIRED / AUTH_FAILED</td>
+<td>检查凭据来源或显式 OAuth 登录</td>
+</tr>
+<tr>
+<td>PERMISSION_DENIED</td>
+<td>检查白名单与上游 scope</td>
+</tr>
+<tr>
+<td>TOOL_ERROR</td>
+<td>查看 data.structuredContent 和 data.content</td>
+</tr>
+<tr>
+<td>CONTRACT_CHANGED</td>
+<td>重新 plan 并检查变化</td>
+</tr>
+<tr>
+<td>CHECKSUM_MISMATCH</td>
+<td>目标未替换，核对来源与预期摘要</td>
+</tr>
+<tr>
+<td>UPDATE_UNAVAILABLE</td>
+<td>检查正式平台 Release；源码安装可重新构建</td>
+</tr>
+<tr>
+<td>TIMEOUT / 断连</td>
+<td>先确认业务执行结果，不能盲目重试</td>
+</tr>
+</tbody>
+</table>
+</section><section id="section-12"><h2 id="12">12. 插件发布架构与安全边界</h2><figure class="architecture"><svg viewBox="0 0 1000 390" role="img" aria-labelledby="arch-title arch-desc"><title id="arch-title">插件配置分发与业务调用架构</title><desc id="arch-desc">离线流水线生成配置，发布到 BOS。客户端同步配置并通过插件网关访问 API 或 MCP。插件 hub 同时管理网关。网关独立执行身份和权限检查。</desc><defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10" fill="#617787"/></marker></defs><g fill="#f4f7fa" stroke="#a4b5c3"><rect x="20" y="35" width="150" height="65" rx="5"/><rect x="245" y="35" width="145" height="65" rx="5"/><rect x="245" y="155" width="145" height="65" rx="5"/><rect x="245" y="275" width="145" height="65" rx="5"/><rect x="480" y="275" width="145" height="65" rx="5"/><rect x="710" y="150" width="140" height="75" rx="5"/><rect x="900" y="115" width="85" height="60" rx="5"/><rect x="900" y="210" width="85" height="60" rx="5"/></g><g fill="#183348" text-anchor="middle" font-size="18"><text x="95" y="64">离线流水线</text><text x="95" y="87" font-size="13">生成与发布目录</text><text x="317" y="73">Plugin Hub</text><text x="317" y="185">conf → BOS</text><text x="317" y="206" font-size="13">版本化配置</text><text x="317" y="304">本地 / 远程配置</text><text x="317" y="327" font-size="13">下载、验证与同步</text><text x="553" y="314">skill-cli</text><text x="780" y="180">插件网关</text><text x="780" y="205" font-size="13">身份与权限检查</text><text x="942" y="150" font-size="16">API 服务</text><text x="942" y="245" font-size="16">MCP 服务</text></g><g stroke="#617787" stroke-width="2" fill="none" marker-end="url(#arrow)"><path d="M171 67H238"/><path d="M95 101V187H238"/><path d="M317 221V268"/><path d="M391 307H473"/><path d="M626 307H780V232"/><path d="M391 67H780V143"/><path d="M851 179H875V145H893"/><path d="M875 180V240H893"/></g><text x="475" y="365" fill="#637786" font-size="14">客户端可被修改；网关不能依赖客户端声明的“已验证 / 已审批”。</text></svg><figcaption>建议部署结构。短期凭据由可信宿主与插件网关协作管理。</figcaption></figure>
+<p>建议流程：离线流水线从 plugin hub 生成版本化配置，发布到 BOS/配置服务；客户端读取目录，通过插件网关访问 API/MCP。通用 skill 只说明稳定命令，不嵌入每个插件的地址、schema 和令牌。</p>
+<p>agent 能修改 skill、配置、CLI，甚至另写 HTTP 请求时，本地校验可以被绕过。真正的安全边界在插件网关：独立验证身份、tenant/principal、插件/操作授权、audience/scope、过期时间、路由和限流，并记录审计。不能信任客户端声称“已审批/已验证”。</p>
+<p>临时凭据通过平台的凭据服务提供。CLI 不内置 broker 协议。建议可信宿主用工作负载身份换取短期、限 scope/audience 的网关令牌，agent 不接触长期 API 密钥。现有 command 来源可以调用已存在的可信取令牌程序，但 CLI 不定义其刷新/撤销协议，也没有部署该服务。</p>
+</section><section id="section-13"><h2 id="13">13. 支持范围</h2>
+<p>支持 MCP stdio/HTTP/旧版 SSE 的工具调用，OpenAPI 3.0 JSON/YAML 的标量路径/查询/请求头参数、JSON body 和内部引用，以及直接 HTTP。不支持 Swagger 2、OpenAPI 3.1+、multipart、cookie 参数、外部引用和数组/对象形式的 URL/请求头参数。</p>
+<p>GraphQL、gRPC、通用 JSON-RPC、SDK 生成及 MCP 资源/提示词/任务/订阅命令未暴露。OAuth 不支持设备授权、企业扩展、操作者提供的客户端密钥、撤销、代理/私网授权服务器。搜索、schema 校验和契约摘要都不能证明业务意图或权限。</p>
+<p>更多：<a href="expert-guide.html">HTML 手册</a>、<a href="https://github.com/wolvever/skill-cli/blob/main/docs/oauth.md">OAuth</a>、<a href="https://github.com/wolvever/skill-cli/blob/main/docs/credentials.md">凭据</a>、<a href="https://github.com/wolvever/skill-cli/blob/main/docs/public-mcp-walkthrough.md">公共服务</a>、<a href="https://github.com/wolvever/skill-cli/blob/main/docs/../benchmarks/DISCOVERY-RESULTS.md">历史实验</a>。</p></section></main><footer>skill-cli 中文使用手册 · 示例域名与程序路径按实际部署替换。页面无外部字体、图片或脚本，可离线阅读。</footer></div><div id="status" role="status" aria-live="polite"></div><script>
+let timer;function tell(t){document.getElementById('status').textContent=t;clearTimeout(timer);timer=setTimeout(()=>document.getElementById('status').textContent='',2000)}
+document.querySelectorAll('pre').forEach(pre=>{const code=pre.querySelector('code');if(!code)return;const label=document.createElement('span');label.className='language-label';label.textContent=code.className.includes('powershell')?'PowerShell':code.className.includes('json')?'JSON':'Bash / 通用命令（见正文）';const b=document.createElement('button');b.className='copy';b.textContent='复制';b.type='button';b.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(code.textContent);tell('已复制')}catch{const r=document.createRange();r.selectNodeContents(code);const s=getSelection();s.removeAllRanges();s.addRange(r);tell('文本已选中，请按 Ctrl+C / Cmd+C')}});pre.append(label,b)});
+document.querySelectorAll('table').forEach(t=>{const wrap=document.createElement('div');wrap.className='table-scroll';t.before(wrap);wrap.append(t)});
+document.getElementById('filter').addEventListener('input',e=>{const q=e.target.value.trim().toLowerCase();let count=0;document.querySelectorAll('main>section').forEach((s,i)=>{const show=i===0||!q||s.textContent.toLowerCase().includes(q);s.hidden=!show;if(show&&i>0)count++});document.getElementById('empty').hidden=count>0||!q});
+</script></body></html>

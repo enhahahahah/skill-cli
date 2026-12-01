@@ -142,7 +142,7 @@ func testOAuthTransport(t *testing.T, transport string) {
 func TestOAuthConfigBindingsAndIdentity(t *testing.T) {
 	for _, provider := range []string{
 		`{"type":"http","url":"https://example.com","oauth":{}}`,
-		`{"type":"mcp","transport":"http","url":"https://example.com/mcp","oauth":{},"bearer_env":"TOKEN"}`,
+		`{"type":"mcp","transport":"http","url":"https://example.com/mcp","oauth":{},"headers":{"Authorization":"Bearer ${TOKEN}"}}`,
 		`{"type":"mcp","transport":"stdio","command":["server"],"oauth":{}}`,
 	} {
 		path := filepath.Join(t.TempDir(), "config.json")

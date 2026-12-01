@@ -102,10 +102,10 @@ func newMCP(ctx context.Context, c ProviderConfig, maxBytes int64) (Provider, er
 		cmd := exec.Command(c.Command[0], c.Command[1:]...)
 		cmd.Stderr = os.Stderr
 		cmd.Env = os.Environ()
-		for name, envName := range c.Env {
-			v, ok := os.LookupEnv(envName)
-			if !ok {
-				return nil, NewFault("AUTH_FAILED", "required stdio environment variable is unset: "+envName, "Set the required variable in the trusted host environment.", nil)
+		for name, template := range c.Env {
+			v, err := expandBinding(ctx, c, template, false)
+			if err != nil {
+				return nil, err
 			}
 			cmd.Env = append(cmd.Env, name+"="+v)
 		}

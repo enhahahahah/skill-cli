@@ -42,7 +42,7 @@ def main():
         with tempfile.TemporaryDirectory(prefix='skill-cli-credentials-') as temp:
             cfg=pathlib.Path(temp)/'providers.json'
             source={'source':'keyring'} if args.keyring else {'source':'env','env':'SKILL_CLI_SMOKE_SECRET'}
-            cfg.write_text(json.dumps({'credentials':{alias:source},'providers':{'fixture':{'type':'http','url':'http://127.0.0.1:'+str(server.server_port),'bearer_credential':alias}}}),encoding='utf-8')
+            cfg.write_text(json.dumps({'credentials':{alias:source},'providers':{'fixture':{'type':'http','url':'http://127.0.0.1:'+str(server.server_port),'headers':{'Authorization':'Bearer ${keyring:'+alias+'}' if args.keyring else 'Bearer ${SKILL_CLI_SMOKE_SECRET}'}}}}),encoding='utf-8')
             common=['--config',str(cfg)]
             if args.keyring:
                 run('store', ['auth','set',alias,'--from-env','SKILL_CLI_SMOKE_SECRET']);created=True
