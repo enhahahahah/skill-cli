@@ -34,7 +34,7 @@ Example domains are deployment templates. Configuration selection is explicit `-
 
 Use `skill-cli upgrade`, `skill-cli upgrade 0.2.0`, or the `update` alias. The updater pins `wolvever/skill-cli` stable GitHub Releases, verifies checksums and OS/architecture, probes the candidate's version, and retains a backup with post-install rollback. Versioned Go installs and detected package-manager paths return their original upgrade instructions instead of being overwritten. `--check` reports availability without replacing the executable. See the [upgrade usage guide](docs/usage.zh-CN.md).
 
-The tag workflow produces six platform binaries and `checksums.txt`. No official Release exists yet: actual online upgrades remain unverified and report `UPDATE_UNAVAILABLE` until one is published. SHA-256 checksums are not publisher signatures. Explicit proxy settings cover ordinary network clients and updates; OAuth retains its direct, DNS-checked path. See the Chinese manual for deployment and server-side authorization boundaries.
+The tag workflow builds six platform binaries and `checksums.txt`, validates executable formats and native startup, then creates a draft Release for verification before publication. Stable published Releases feed `upgrade`; drafts and prereleases do not. See the [binary installation and upgrade guide](docs/install.zh-CN.md) for Bash and PowerShell instructions. SHA-256 checksums are not publisher signatures; OS code signing is not provided. Explicit proxy settings cover ordinary network clients and updates; OAuth retains its direct, DNS-checked path.
 
 ## Try it locally
 
