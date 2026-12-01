@@ -22,8 +22,12 @@ func serializeParameter(p *openapi3.Parameter, value any) (string, error) {
 	if (p.In == "path" || p.In == "header") && m.Style != "simple" {
 		return "", fmt.Errorf("parameter %s: only simple style is supported in %s", p.Name, p.In)
 	}
-	if p.In == "query" && m.Style != "form" && m.Style != "deepObject" {
+	delimited := p.In == "query" && (m.Style == "spaceDelimited" || m.Style == "pipeDelimited")
+	if p.In == "query" && m.Style != "form" && m.Style != "deepObject" && !delimited {
 		return "", fmt.Errorf("parameter %s: unsupported query style %s", p.Name, m.Style)
+	}
+	if delimited && m.Explode {
+		return "", fmt.Errorf("parameter %s: delimited arrays require explode=false", p.Name)
 	}
 	if p.In != "query" && p.In != "path" && p.In != "header" {
 		return "", fmt.Errorf("parameter location %s is unsupported; configure credential cookies through provider headers", p.In)
@@ -66,6 +70,13 @@ func serializeParameter(p *openapi3.Parameter, value any) (string, error) {
 			}
 			items = append(items, s)
 		}
+		if delimited {
+			separator := "%20"
+			if m.Style == "pipeDelimited" {
+				separator = "|"
+			}
+			return pair(strings.Join(items, separator)), nil
+		}
 		if p.In == "query" && m.Explode {
 			for i := range items {
 				items[i] = pair(items[i])
@@ -74,6 +85,9 @@ func serializeParameter(p *openapi3.Parameter, value any) (string, error) {
 		}
 		return pair(strings.Join(items, ",")), nil
 	case map[string]any:
+		if delimited {
+			return "", fmt.Errorf("parameter %s: delimited style requires a scalar array", p.Name)
+		}
 		keys := make([]string, 0, len(v))
 		for k := range v {
 			keys = append(keys, k)
@@ -105,6 +119,9 @@ func serializeParameter(p *openapi3.Parameter, value any) (string, error) {
 		}
 		return pair(strings.Join(items, ",")), nil
 	default:
+		if delimited {
+			return "", fmt.Errorf("parameter %s: delimited style requires a scalar array", p.Name)
+		}
 		if m.Style == "deepObject" {
 			return "", fmt.Errorf("deepObject requires a flat object")
 		}
