@@ -135,3 +135,40 @@ func TestInvocationDisconnectIsUnknownAndGeneratedID(t *testing.T) {
 		t.Fatal(raw, calls.Load())
 	}
 }
+func TestRevisionRejectionRequiresHTTP409(t *testing.T) {
+	for _, status := range []int{200, 409, 500} {
+		t.Run(fmt.Sprint(status), func(t *testing.T) {
+			var calls atomic.Int32
+			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				w.WriteHeader(status)
+				fmt.Fprint(w, `{"ok":false,"code":"REVISION_CHANGED","data":{"note":"provider already attempted work"}}`)
+			}))
+			defer s.Close()
+			c := newClient(t, s.URL+"/api/v1/skills", "synthetic-token", t.TempDir(), 0)
+			v, err := c.InvokeDetailed(context.Background(), "demo", "add", "7", nil, catalog.InvocationOptions{ID: invocation})
+			code, _ := capability.ErrorDetails(err)
+			if err == nil || calls.Load() != 1 {
+				t.Fatal(err)
+			}
+			if (code == "REVISION_CHANGED") != (status == 409) {
+				t.Fatal("misrepresented unknown outcome as revision rejection", code, string(capability.Encode(v, err)))
+			}
+		})
+	}
+}
+func TestInvocationAcknowledgmentMustBeUnambiguous(t *testing.T) {
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Add("X-Skill-Invocation-ID", invocation)
+		w.Header().Add("X-Skill-Invocation-ID", "inv_ffffffffffffffffffffffffffffffff")
+		w.Header().Set("X-Skill-Deduplication", "recorded")
+		fmt.Fprint(w, `{"ok":true,"data":{"revision":"7","result":{"sum":5}}}`)
+	}))
+	defer s.Close()
+	c := newClient(t, s.URL+"/api/v1/skills", "synthetic-token", t.TempDir(), 0)
+	v, err := c.InvokeDetailed(context.Background(), "demo", "add", "7", nil, catalog.InvocationOptions{ID: invocation})
+	raw := string(capability.Encode(v, err))
+	if err == nil || !strings.Contains(raw, `"deduplication":"not_confirmed"`) {
+		t.Fatal(raw)
+	}
+}

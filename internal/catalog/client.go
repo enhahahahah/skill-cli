@@ -225,7 +225,9 @@ func (c *Client) responseError(resp *http.Response) error {
 		Code string `json:"code"`
 	}
 	if json.Unmarshal(b, &envelope) == nil && errorCode.MatchString(envelope.Code) && !c.containsSecret(envelope.Code) {
-		code = envelope.Code
+		if envelope.Code != "REVISION_CHANGED" || resp.StatusCode == http.StatusConflict {
+			code = envelope.Code
+		}
 	}
 	hint := "Check the gateway response contract and upstream availability. Do not replay uncertain operations."
 	switch code {
@@ -436,6 +438,9 @@ func (c *Client) invoke(ctx context.Context, id, operation, revision string, arg
 		code := "TOOL_ERROR"
 		if errorCode.MatchString(envelope.Code) && !c.containsSecret(envelope.Code) {
 			code = envelope.Code
+		}
+		if code == "REVISION_CHANGED" {
+			code = "TOOL_ERROR"
 		}
 		var details any
 		if len(envelope.Data) > 0 {

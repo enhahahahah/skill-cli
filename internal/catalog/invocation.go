@@ -54,7 +54,7 @@ func (c *Client) InvokeDetailed(ctx context.Context, id, operation, revision str
 		}
 		ack, dedup := resp.Header.Get("X-Skill-Invocation-ID"), resp.Header.Get("X-Skill-Deduplication")
 		if ack != "" || dedup != "" {
-			if ack != o.ID || (dedup != "recorded" && dedup != "replayed") {
+			if len(resp.Header.Values("X-Skill-Invocation-ID")) != 1 || len(resp.Header.Values("X-Skill-Deduplication")) != 1 || ack != o.ID || (dedup != "recorded" && dedup != "replayed") {
 				invalidAck = true
 				return
 			}
