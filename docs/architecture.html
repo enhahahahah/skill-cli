@@ -474,6 +474,11 @@ skill-cli call github.get_me
 </code></pre>
 <p>已有会话可在同一 Runtime 中复用，元数据是否复用取决于缓存策略。两段路径是职责说明，不意味着每一步都会产生独立网络请求；例如参数验证可能读取工具定义，而本地摘要搜索可以只使用配置。</p>
 <p>auth login、auth set、auth status 等管理命令可直接使用凭据/OAuth 模块，不必经过业务调用 Runtime。直接运行 CLI 时，Runtime 随命令结束而关闭；serve 模式将同一个 Runtime 保留在可信宿主上，以复用连接与会话。</p>
+<h3 id="runtime">本机会话恢复与 Runtime 重载</h3>
+<p>MCP 会话由带引用计数的 managedProvider 管理。目录读取遇到 SDK 的 ErrConnectionClosed、ErrSessionMissing 等类型化传输错误时，只退休当前匹配的 Provider 实例，清空该代目录，再单次重建与重读；总时限不延长。初次连接失败不由 Runtime 重试。SDK 的一次 Connect 内可能包含协议协商及旧版 initialize 回退，这不属于业务调用重放。认证、限流、业务错误和取消不触发重连。业务 Invoke 断连只退休实例并返回 CONNECTION_LOST，绝不自动再次发送 tools/call。</p>
+<p>退休实例停止接收新任务；已经持有租约的调用继续完成，最后一个租约释放后才关闭会话。迟到的旧错误不能删除新实例。describe/plan 将 MCP 目录与会话代号绑定；期间发生切换则返回 CONTRACT_CHANGED，不把旧 schema 与新会话组合执行。Runtime.Close 取消其派生的请求上下文，避免嵌入调用方使用无限期 context 时阻塞关闭。</p>
+<p>本机执行网关可用独立管理令牌启用 POST /v1/admin/reload，客户端命令为 skill-cli --gateway URL gateway reload。该接口不属于远端插件目录的三个 API。Host、Origin、方法、管理令牌和仅含空对象的请求体全部通过检查后，才读取启动时固定的配置来源；不接受来源覆盖。业务令牌无权重载，管理令牌不得与业务令牌相同。远端配置继续执行原有不可启动本机程序或定义宿主凭据的规则。</p>
+<p>重载按序构造候选 Runtime 并原子替换指针。每个入站请求持有一代 Runtime 租约，新请求取得新代，旧代在其请求全部结束后关闭。旧会话、凭据解析器和目录缓存不迁入新代。配置解析失败保持当前代；成功只表示配置已验证，连接仍惰性建立。正常重载不取消旧请求；网关关闭先执行有期限的 HTTP drain，再取消各代 Runtime。代理、监听参数和管理/业务令牌不热更新，SIGHUP 与自动文件监听不在本实现范围。</p>
 </section><section><h2 id="4">4. 第一阶段只提供三个接口</h2>
 <table>
 <thead>
@@ -911,7 +916,7 @@ Content-Type: application/json
 <tbody>
 <tr>
 <td>本地 BM25</td>
-<td>search.go 自写 Go 标准库实现，k1=1.2、b=0.75；没有第三方检索库或向量模型</td>
+<td>search.go + search_language.go，自写 Go 标准库实现，k1=1.2、b=0.75；汉字二元片段与有界别名扩展，没有第三方检索库或向量模型</td>
 </tr>
 <tr>
 <td>BM25 索引</td>
@@ -943,6 +948,12 @@ Content-Type: application/json
 </tr>
 </tbody>
 </table>
+<h3 id="_1">中文检索与术语别名</h3>
+<p>主索引保留英文、camelCase、标识符切分与完整 ID 优先规则，中英文交界额外切开。辅助索引把连续汉字切成重叠二元片段，不依赖词典、模型下载、SQLite 或后台服务。辅助统计独立于主 BM25，得分权重 0.35，避免改变纯英文检索的文档长度统计。不索引通用单汉字；查询含多个不同片段时，纯片段候选至少命中两个，防止“人工智能”仅凭“智能”匹配“智能手机”。这仍是词法检索，不能保证识别动作反义、否定或跨语言概念。</p>
+<p>每个字段最多读取 4,096 个 rune，每个工具最多保留 2,048 个不同汉字片段；查询最多读取前 128 个 rune，保留 64 个片段。这些限制只作用于辅助片段，原有主索引继续处理完整文本。相同字段中重复片段只记一次，降低重复元数据造成的膨胀。</p>
+<p>可信本地配置可以设置顶层 <code>search_aliases</code>，例如 <code>{"工单":["issue"],"加法":["add"]}</code>。匹配原始查询后，目标词以 0.6 查询权重加入；不递归展开、不修改参数或授权。中文来源按字面短语匹配；英文来源检查字母/数字边界，issue 不匹配 reissue。最多 128 个来源，每个 1–4 个目标，每项 64 rune，总 UTF-8 字节数 16 KiB，每次查询最多新增 64 个索引特征。大小写归一后的重复来源/目标、空值与控制字符被拒绝。索引持有配置副本，外部修改映射不改变已有索引。</p>
+<p>远程配置不得提供 <code>search_aliases</code>；全局远端目录查询原样交给网关。单 skill 本地检索使用汉字片段但不加载原生配置别名，避免目录模式隐式读取无关配置。别名是检索元数据，不是命令、环境变量模板或权限策略。调用仍需 describe/schema 检查和服务端鉴权。</p>
+<p>回归测试固定 30 个中文动作/对象查询和 15 个字面干扰/单字/无关负例，检查 Top1、Recall@5 与误召回，同时保留英文排序、拼写回退、完整 ID 优先测试；这些是受控词法测试，不代表实际模型任务成功率。</p>
 <figure class="diagram" id="figure-skill-cli-credentials"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 865" role="img" aria-labelledby="skill-cli-credentials-title skill-cli-credentials-desc">
 <title id="skill-cli-credentials-title">凭据在哪里解密、使用与保护</title><desc id="skill-cli-credentials-desc">凭据引用保存在配置，密钥存放于系统凭据库或可信宿主。Runtime 解析引用后在内存使用明文，通过 HTTPS Header 或可信 stdio 子进程环境传递。网关客户端只持有网关令牌。</desc>
 <defs><marker id="skill-cli-credentials-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10" fill="#537184"/></marker></defs>
@@ -1089,6 +1100,8 @@ skill-cli call github.get_me
 <p>关键实现：internal/cli/upgrade.go、upgrade_installation.go、upgrade_verify.go。集成测试编译真实候选程序，并启动一个测试程序副本执行运行中自替换，避免只测试静态文件写入。线上项目尚无正式 Release 时返回 UPDATE_UNAVAILABLE，不把本地 fixture 验证当作生产下载验证。</p>
 <p>升级命令、备份和失败恢复说明见<a href="usage.zh-CN.md">使用手册</a>。</p>
 <p>相关文档：<a href="usage.zh-CN.md">使用手册</a>、<a href="expert-guide.html">HTML 使用手册</a>、<a href="architecture.html">HTML 技术设计与交互图</a>。</p>
+<h3 id="_2">有界观测与诊断</h3>
+<p>统一调用入口可用 <code>--trace</code> 向 stderr 输出请求编号、动作、结果码和耗时，参数、目标及错误正文不进入事件。HTTP 传输可携带本地随机生成的 <code>X-Skill-CLI-Request-ID</code>。Runtime 只保留固定动作集合的计数、错误、在途数量和累计耗时，通过已有鉴权网关的 stats 动作读取，不持久化或外传。stdio stderr 对显式注入的环境值保留缓冲尾部做跨块脱敏；继承环境与工具结果不在脱敏保证内。</p>
 </section><section><h2 id="oauth">OAuth 客户端扩展</h2>
 <p>预注册客户端配置由本地 oauth.client_id、client_secret_credential 和 token_endpoint_auth_method 组成，支持 basic/post。引用仅允许可信本地配置，远端配置或 catalog_source 不能要求读取本地 keyring。密钥经现有 OS Store 读取；授权码交换、刷新和撤销才使用，普通元数据发现不发送。预注册密钥不复制到分块 OAuth 会话，刷新/撤销重新读取以支持轮换。DCR 仍保留原有公开客户端与服务端下发密钥行为。</p>
 <p>显式 auth login --device 使用 RFC8628：读取受保护资源与 issuer 元数据，取得公布的设备端点，向用户展示验证网址/用户码，按 interval 轮询；authorization_pending 继续等待，slow_down 加 5 秒，拒绝、到期、取消或未知错误结束。使用现有 golang.org/x/oauth2 DeviceAccessToken；请求保持有界、直连 DNS 检查、不跟随重定向。设备响应限制有效期 1–86,400 秒、间隔 0–3,600 秒、设备码 8 KiB、用户码 256 字节且拒绝控制字符。默认间隔 5 秒，登录总期限仍由 --login-timeout 限定。仅成功令牌入 OS 存储，设备码与用户码不持久化。要求预注册客户端，不为设备模式执行 DCR。</p>

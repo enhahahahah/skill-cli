@@ -25,6 +25,7 @@ var Version = "0.1.0-dev"
 
 type options struct {
 	config, gateway, tokenEnv                    string
+	adminTokenEnv                                string
 	catalogURL, catalogCredential, catalogCursor string
 	timeout                                      time.Duration
 	maxBytes                                     int64
@@ -32,7 +33,7 @@ type options struct {
 	catalogTTL, providerTimeout                  time.Duration
 	discoveryConcurrency                         int
 	catalogMaxBytes                              int64
-	pretty                                       bool
+	pretty, trace                                bool
 	proxy, noProxy                               string
 }
 
@@ -71,6 +72,7 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 	root.PersistentFlags().StringVar(&o.config, "config", "skill-cli.json", "Local/HTTPS provider configuration; overrides the saved source")
 	root.PersistentFlags().StringVar(&o.proxy, "proxy", "", "HTTP(S) proxy override; credentials in the URL are not accepted")
 	root.PersistentFlags().StringVar(&o.noProxy, "no-proxy", "", "Comma-separated proxy bypass hosts/domains/IP ranges")
+	root.PersistentFlags().BoolVar(&o.trace, "trace", false, "Emit a bounded invocation trace on stderr, without arguments or credentials")
 	root.PersistentFlags().BoolVar(&o.pretty, "pretty", false, "Indent JSON output for reading; compact JSON remains the default for agents")
 	root.PersistentFlags().StringVar(&o.gateway, "gateway", "", "Invoke through a trusted gateway URL; no local provider config required")
 	root.PersistentFlags().StringVar(&o.tokenEnv, "gateway-token-env", "SKILL_CLI_GATEWAY_TOKEN", "Environment variable holding the gateway bearer token")
@@ -114,6 +116,12 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 		}
 		return nil
 	}
+	root.AddCommand(&cobra.Command{Use: "stats", Short: "Read in-memory counters from an authenticated local gateway", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
+		if o.gateway == "" {
+			return capability.InvalidArgument("stats requires --gateway")
+		}
+		return execute(c, o, capability.Request{Action: "stats"})
+	}})
 	var listLimit int
 	var listFull bool
 	var listRefresh bool
@@ -238,13 +246,14 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 	serve := &cobra.Command{Use: "serve", Short: "Run a loopback gateway retaining MCP sessions (single principal)", Args: cobra.NoArgs}
 	var listen string
 	serve.Flags().StringVar(&listen, "listen", "127.0.0.1:7331", "Loopback listening address; token environment variable is required")
+	serve.Flags().StringVar(&o.adminTokenEnv, "reload-token-env", "SKILL_CLI_GATEWAY_ADMIN_TOKEN", "Optional distinct admin token environment variable enabling local configuration reload")
 	serve.RunE = func(c *cobra.Command, _ []string) error {
 		if o.gateway != "" || o.catalogURL != "" {
 			return errors.New("serve requires local config; omit --gateway and --catalog")
 		}
 		return serveGateway(c.Context(), o, listen, c.ErrOrStderr())
 	}
-	root.AddCommand(catalogCommand(o), list, search, describe, call, plan, request, serve, authCommand(o), configCommand(o), proxyCommand(o), upgradeCommand(o), unifiedImportCommand(o))
+	root.AddCommand(gatewayCommand(o), catalogCommand(o), list, search, describe, call, plan, request, serve, authCommand(o), configCommand(o), proxyCommand(o), upgradeCommand(o), unifiedImportCommand(o))
 	root.AddCommand(&cobra.Command{Use: "version", Short: "Print CLI version and platform as JSON", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error { return printResult(c, o, versionInfo(), nil) }})
 	return root
 }
@@ -285,8 +294,13 @@ func readJSON(s string, stdin io.Reader, limit int64) (json.RawMessage, error) {
 	}
 	return json.RawMessage(b), nil
 }
-func execute(c *cobra.Command, o *options, req capability.Request) error {
-	ctx, cancel := context.WithTimeout(c.Context(), o.timeout)
+func execute(c *cobra.Command, o *options, req capability.Request) (result error) {
+	started := time.Now()
+	requestID := hostutil.NewRequestID()
+	if o.trace {
+		defer func() { writeTrace(c.ErrOrStderr(), requestID, req.Action, time.Since(started), result) }()
+	}
+	ctx, cancel := context.WithTimeout(hostutil.WithRequestID(c.Context(), requestID), o.timeout)
 	defer cancel()
 	var data any
 	var err error
@@ -338,6 +352,8 @@ func formatJSON(b []byte, pretty bool) []byte {
 
 type printedError struct{ error }
 
+func (e *printedError) Unwrap() error { return e.error }
+
 func gatewayURL(raw string) error {
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
@@ -366,6 +382,7 @@ func remote(ctx context.Context, o *options, r capability.Request) (any, error) 
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
+	hostutil.SetRequestID(req)
 	client := &http.Client{Transport: hostutil.Transport(), CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("gateway redirect refused") }}
 	resp, err := client.Do(req)
 	if err != nil {
@@ -411,12 +428,17 @@ func serveGateway(ctx context.Context, o *options, listen string, logs io.Writer
 		return err
 	}
 	runtime := newRuntime(cfg, o)
-	defer runtime.Close()
+	holder := newGatewayRuntime(runtime)
+	defer holder.Close()
+	adminToken := os.Getenv(o.adminTokenEnv)
+	if adminToken != "" && (len(adminToken) < 24 || adminToken == token) {
+		return errors.New("admin reload token must be distinct from the invocation token and at least 24 characters")
+	}
 	listener, err := net.Listen("tcp", listen)
 	if err != nil {
 		return err
 	}
-	srv := &http.Server{Handler: gatewayHandler(runtime, o, token, listener.Addr().String()), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: o.timeout, WriteTimeout: o.timeout + 5*time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
+	srv := &http.Server{Handler: reloadableGatewayHandler(holder, o, token, adminToken, listener.Addr().String(), o.config), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: o.timeout, WriteTimeout: o.timeout + 5*time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
 	done := make(chan error, 1)
 	go func() { done <- srv.Serve(listener) }()
 	fmt.Fprintln(logs, "skill-cli gateway listening on", listener.Addr())
@@ -437,6 +459,9 @@ func serveGateway(ctx context.Context, o *options, listen string, logs io.Writer
 	}
 }
 func gatewayHandler(runtime *capability.Runtime, o *options, token, host string) http.Handler {
+	return invocationHandler(runtime.Execute, o, token, host)
+}
+func invocationHandler(execute func(context.Context, capability.Request) (any, error), o *options, token, host string) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/invoke", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -497,7 +522,7 @@ func gatewayHandler(runtime *capability.Runtime, o *options, token, host string)
 		}
 		callCtx, cancel := context.WithTimeout(r.Context(), o.timeout)
 		defer cancel()
-		data, err := runtime.Execute(callCtx, request)
+		data, err := execute(callCtx, request)
 		status := 200
 		if err != nil {
 			status = 422

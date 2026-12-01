@@ -77,6 +77,7 @@ func (t *authTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 		r.Header.Set(name, value)
 	}
+	hostutil.SetRequestID(r)
 	return t.next.RoundTrip(r)
 }
 func httpClient(c ProviderConfig, _ int64) (*http.Client, error) {
@@ -216,6 +217,10 @@ func requestWithOptions(ctx context.Context, c ProviderConfig, method, path stri
 	if err != nil {
 		return nil, err
 	}
+	return executeHTTPRequest(req, c, limit)
+}
+
+func executeHTTPRequest(req *http.Request, c ProviderConfig, limit int64) (any, error) {
 	client, err := httpClient(c, limit)
 	if err != nil {
 		return nil, err

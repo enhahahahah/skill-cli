@@ -24,6 +24,7 @@ type Config struct {
 	SchemaVersion int                               `json:"schema_version,omitempty"`
 	Providers     map[string]ProviderConfig         `json:"providers"`
 	Credentials   map[string]credentials.Definition `json:"credentials,omitempty"`
+	SearchAliases map[string][]string               `json:"search_aliases,omitempty"`
 }
 type ProviderConfig struct {
 	Type              string              `json:"type"`
@@ -83,6 +84,12 @@ func LoadConfigContext(ctx context.Context, path string) (c Config, err error) {
 	}
 	if c.SchemaVersion < 0 || c.SchemaVersion > 1 {
 		return c, fmt.Errorf("unsupported config schema_version; this CLI supports 1 (or omitted legacy format)")
+	}
+	if err = ValidateSearchAliases(c.SearchAliases); err != nil {
+		return c, err
+	}
+	if remote && len(c.SearchAliases) > 0 {
+		return c, fmt.Errorf("remote configuration cannot define client search aliases; use trusted local configuration")
 	}
 	if remote {
 		if len(c.Credentials) > 0 {

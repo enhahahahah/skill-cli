@@ -12,7 +12,10 @@ import (
 	"os/exec"
 )
 
-type mcpProvider struct{ session *mcp.ClientSession }
+type mcpProvider struct {
+	session *mcp.ClientSession
+	stderr  *secretWriter
+}
 
 // The SDK's HTTP transport otherwise turns these into generic connection
 // errors. Preserve actionable status codes for agents without returning bodies.
@@ -97,10 +100,11 @@ func newMCP(ctx context.Context, c ProviderConfig, maxBytes int64) (Provider, er
 		}
 	}})
 	var transport mcp.Transport
+	var stderr *secretWriter
 	if c.Transport == "stdio" {
 		// No shell interpolation. Session owns the subprocess beyond this request.
 		cmd := exec.Command(c.Command[0], c.Command[1:]...)
-		cmd.Stderr = os.Stderr
+		var injected []string
 		cmd.Env = os.Environ()
 		for name, template := range c.Env {
 			v, err := expandBinding(ctx, c, template, false)
@@ -108,6 +112,7 @@ func newMCP(ctx context.Context, c ProviderConfig, maxBytes int64) (Provider, er
 				return nil, err
 			}
 			cmd.Env = append(cmd.Env, name+"="+v)
+			injected = append(injected, v)
 		}
 		for name, ref := range c.EnvCredentials {
 			value, err := resolveCredential(ctx, c, ref)
@@ -115,7 +120,10 @@ func newMCP(ctx context.Context, c ProviderConfig, maxBytes int64) (Provider, er
 				return nil, err
 			}
 			cmd.Env = append(cmd.Env, name+"="+value)
+			injected = append(injected, value)
 		}
+		stderr = newSecretWriter(os.Stderr, injected)
+		cmd.Stderr = stderr
 		transport = &mcp.CommandTransport{Command: cmd}
 	} else {
 		h, err := httpClient(c, maxBytes)
@@ -133,6 +141,9 @@ func newMCP(ctx context.Context, c ProviderConfig, maxBytes int64) (Provider, er
 		}
 	}
 	session, err := client.Connect(ctx, transport, nil)
+	if err != nil && stderr != nil {
+		_ = stderr.Close()
+	}
 	if err != nil {
 		var fault *Fault
 		if errors.As(err, &fault) {
@@ -140,7 +151,7 @@ func newMCP(ctx context.Context, c ProviderConfig, maxBytes int64) (Provider, er
 		}
 		return nil, NewFault("PROVIDER_UNAVAILABLE", err.Error(), "Check the configured server command or endpoint. Do not replay an uncertain mutation.", err)
 	}
-	return &mcpProvider{session}, nil
+	return &mcpProvider{session: session, stderr: stderr}, nil
 }
 func (p *mcpProvider) Discover(ctx context.Context) ([]Capability, error) {
 	out := []Capability{}
@@ -165,4 +176,10 @@ func (p *mcpProvider) Invoke(ctx context.Context, op string, args map[string]any
 	}
 	return result, nil
 }
-func (p *mcpProvider) Close() error { return p.session.Close() }
+func (p *mcpProvider) Close() error {
+	err := p.session.Close()
+	if p.stderr != nil {
+		_ = p.stderr.Close()
+	}
+	return err
+}

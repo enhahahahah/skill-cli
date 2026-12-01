@@ -152,6 +152,22 @@ func (r *Runtime) catalog(ctx context.Context, name string, refresh bool) ([]Cap
 	generation := r.generations[name]
 	r.mu.Unlock()
 	caps, err := p.Discover(ctx)
+	if err != nil && r.config.Providers[name].Type == "mcp" && brokenSession(err) && ctx.Err() == nil {
+		r.retireProvider(name, p)
+		p, err = r.provider(ctx, name)
+		if err == nil {
+			r.mu.Lock()
+			generation = r.generations[name]
+			r.mu.Unlock()
+			caps, err = p.Discover(ctx)
+			if err != nil && brokenSession(err) {
+				r.retireProvider(name, p)
+				if ctx.Err() == nil {
+					err = NewFault("CONNECTION_LOST", "MCP metadata connection lost after one recovery attempt", "Check the provider connection. Recovery was bounded to one replacement; no business operation was sent.", err)
+				}
+			}
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -235,7 +251,11 @@ func (r *Runtime) searchProviders(req Request) (any, error) {
 		}
 		caps = matches
 	} else {
-		caps = NewSearchIndex(caps, nil).Search(req.Query)
+		index, err := NewSearchIndexWithAliases(caps, nil, r.config.SearchAliases)
+		if err != nil {
+			return nil, err
+		}
+		caps = index.Search(req.Query)
 	}
 	if req.Limit > 0 && len(caps) > req.Limit {
 		caps = caps[:req.Limit]
