@@ -361,7 +361,7 @@ skill-cli call api.submit 'body={&quot;title&quot;:&quot;你好&quot;,&quot;tags
 <p>Swagger 2.0 使用同一导入命令，不需要更换 provider 类型。先启动快速上手中的演示服务，再运行以下命令（Bash 与 PowerShell 相同）：</p>
 <pre><code class="language-bash">skill-cli import swagger -type=openapi --spec examples/swagger2.yaml --url http://127.0.0.1:8080 --out swagger-config.json
 skill-cli --config swagger-config.json describe swagger.getPet
-skill-cli --config swagger-config.json call swagger.getPet id=42
+skill-cli --config swagger-config.json call swagger.getPet --string id=42
 </code></pre>
 <p>转换使用已有 kin-openapi 的 openapi2/openapi2conv，不额外安装工具。Swagger 的 definitions、全局参数内部引用和 JSON body 统一转换后再校验。query 数组的 collectionFormat 支持 csv（未填写也按 csv）、multi、ssv、pipes；非 query 数组仅支持 csv。Swagger formData 不做隐式转换，请使用 OpenAPI 的 multipart 定义。外部引用仍被拒绝；securityDefinitions 只描述鉴权要求，不自动读凭据、登录或发送密钥。<code>--url</code> 明确指定服务地址时，调用继续绑定到这个地址。</p>
 <p>不支持的格式会在调用前明确报错：Swagger formData、tsv/未知 collectionFormat、OpenAPI 3.2+、外部 <code>$ref</code>、自定义文档 schema dialect、cookie 参数、<code>allowReserved</code>、参数 <code>content</code>、matrix/label 样式、嵌套 URL/header 数组或对象、multipart 二进制文件和 <code>encoding</code> 覆盖。Cookie 等认证信息继续由配置中的 headers 和可信凭据绑定管理，不能通过工具参数覆盖。规范中的 <code>securitySchemes</code> 不会自动创建凭据。</p>
