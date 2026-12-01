@@ -37,14 +37,21 @@ func TestUpgradeVersionInputAndInstallOwnership(t *testing.T) {
 	if newer("v0.2.0", "0.2.0+local") {
 		t.Fatal("build metadata treated as prerelease")
 	}
-	for _, tc := range []struct{ path, version, want string }{
-		{"/opt/homebrew/Cellar/skill-cli/1.0/bin/skill-cli", "", "homebrew"},
-		{`C:\Users\test\scoop\apps\skill-cli\current\skill-cli.exe`, "", "scoop"},
-		{"/home/user/go/bin/skill-cli", "v0.1.0", "go"},
-		{"/home/user/go/bin/skill-cli", "v0.0.0-20261201000000-abcdef123456", "go"},
-		{"/work/bin/skill-cli", "(devel)", "standalone"},
+	for _, tc := range []struct{ path, version, sum, distribution, want string }{
+		{"/opt/homebrew/Cellar/skill-cli/1.0/bin/skill-cli", "", "", "", "homebrew"},
+		{`C:\Users\test\scoop\apps\skill-cli\current\skill-cli.exe`, "", "", "", "scoop"},
+		{"/home/user/go/bin/skill-cli", "v0.1.0", "h1:installed", "", "go"},
+		{"/home/user/go/bin/skill-cli", "v0.0.0-20261201000000-abcdef123456", "h1:installed", "", "go"},
+		{"/work/bin/skill-cli", "(devel)", "", "", "standalone"},
+		{"/work/bin/skill-cli", "v0.1.0", "", "", "standalone"},
+		{"/work/bin/skill-cli", "v0.1.0+dirty", "", "", "standalone"},
+		{"/work/bin/skill-cli", "v0.0.0-20261201000000-abcdef123456", "", "", "standalone"},
+		{"/work/bin/skill-cli", "v0.1.0", "h1:module", "standalone", "standalone"},
+		{"/opt/homebrew/Cellar/skill-cli/1.0/bin/skill-cli", "v0.1.0", "h1:module", "standalone", "homebrew"},
+		{`C:\Users\test\scoop\apps\skill-cli\current\skill-cli.exe`, "v0.1.0", "h1:module", "standalone", "scoop"},
+		{"/work/bin/skill-cli", "v0.1.0", "h1:module", "other", "unknown"},
 	} {
-		if got := detectInstallMethod(tc.path, tc.version); got != tc.want {
+		if got := detectInstallMethod(tc.path, tc.version, tc.sum, tc.distribution); got != tc.want {
 			t.Fatal(got, tc.want)
 		}
 	}
