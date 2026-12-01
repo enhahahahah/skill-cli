@@ -79,6 +79,29 @@ skill-cli --config https://plugins.example.com/catalog/v1/config.json list
 
 来源要求 HTTPS；本机回环 IP 的 HTTP 仅用于测试。来源不允许用户信息、查询参数或片段，不跟随重定向，不携带来源认证。暂不支持受保护配置下载或 BOS 预签名查询 URL；私有分发可先通过现有可信渠道下载到本地。配置内容不应包含秘密。
 
+### 按需插件网关目录
+
+已部署符合三接口契约的网关时，可以只搜索摘要、按需获取一个 skill，然后调用其中操作，不下载整个目录。以下 URL 为部署模板：
+
+```bash
+skill-cli auth set work-catalog --from-env SKILL_GATEWAY_TOKEN
+skill-cli catalog use https://gateway.example.com/api/v1/skills --credential work-catalog
+skill-cli catalog status
+skill-cli search "在线文档" --limit 5
+skill-cli list github
+skill-cli describe github.get_me
+skill-cli call github.get_me
+skill-cli catalog clear
+```
+
+Bash 与 PowerShell 命令相同。Token 由可信环境预先提供，不作为命令参数或配置明文保存。也可不保存默认来源，单次使用 `--catalog URL --catalog-credential work-catalog`。显式 --config/--gateway 可继续选择原模式，不能与显式 --catalog 混用；config use 会清除保存的目录选择。
+
+远端 search/list 无目标时返回 skill 摘要对象与 next_cursor，默认最多 5 项、上限 50；后续页用 --cursor。`search --provider github` 只读取该 skill 并本地搜索操作。`list --tools` 不在目录模式支持，避免连接所有插件。
+
+单 skill 配置含其 operations，describe 只输出目标 schema；call 在本地校验后发送 operation、revision、arguments。plan、--dry-run 不执行业务调用；--expect-contract 可防止身份或契约变化。上游返回 REVISION_CHANGED 时仅重新读取定义并报告差异，不重放操作。
+
+配置保存在 OS 用户缓存目录/skill-cli/registries/ 下，以网关和令牌摘要隔离，每个 skill 用 current.json 原子保存完整配置、visibility、revision 和 ETag。每次使用都向网关重新确认权限和版本；下载失败不静默使用旧副本。令牌轮换会产生新缓存分区，原始令牌不写入缓存。目录服务端需要自行部署，CLI 不内置生产插件网关。
+
 ### 同步本地快照
 
 ```bash
@@ -768,12 +791,18 @@ skill-cli --gateway http://127.0.0.1:7331 list demo --refresh
 skill-cli version
 skill-cli upgrade --check
 skill-cli upgrade
+skill-cli upgrade 0.2.0
+skill-cli update v0.2.0
 skill-cli upgrade --version v0.2.0
 ```
 
-v0.2.0 是格式示例，不代表已有该 Release。update 是 upgrade 的别名。检查模式不写文件；只安装更新的稳定版本，不降级。没有后台自动升级；升级后需重启 CLI/网关进程。
+v0.2.0 是格式示例，不代表已有该 Release。update 是 upgrade 的别名；位置版本与 --version 二选一，也可用 latest 选择最新稳定版。检查模式不修改可执行文件；只安装更新的稳定版本，不降级。没有后台自动升级；升级后需重启 CLI/网关进程。
 
-来源固定为 GitHub wolvever/skill-cli 的正式 Releases，下载平台原始二进制和 checksums.txt，通过 SHA-256 校验后替换当前文件。Windows 保留旧二进制备份并在安装失败时尝试回滚；其他系统同目录原子替换。不自动提权；符号链接解析到实际文件，包管理器安装建议由原包管理器升级。
+来源固定为 GitHub wolvever/skill-cli 的正式 Releases。独立二进制和本地 go build 的程序可直接升级：下载平台文件和 checksums.txt，验证 SHA-256、可执行格式及 CPU 架构，在同目录暂存并运行 version 验证，然后备份旧文件并替换。安装后再次验证，失败则尝试恢复旧版本。Windows 采用旧文件改名加替换，Unix 采用同目录原子替换；成功时输出 backup 路径，确认新版本正常后可自行清理备份。
+
+go install 的版本化构建以及检测到 Homebrew、Scoop、Chocolatey、npm 管理路径的程序不会被直接覆盖，返回 UPDATE_MANAGED_INSTALL 和处理提示。Go 安装可使用 `go install github.com/wolvever/skill-cli/cmd/skill-cli@latest`。CLI 不自动执行包管理器、不提权；符号链接解析到实际可执行文件。
+
+结果包含 current、latest、available、installed、installation_method、executable、platform 和 status。升级成功另有 backup 与 restart_required；并发更新或下载期间文件变化会停止替换。若返回 UPDATE_ROLLED_BACK，旧文件已恢复；UPDATE_ROLLBACK_FAILED 则需按 hint 中的备份路径手工恢复。
 
 没有可用正式 Release 或平台文件时，命令返回 UPDATE_UNAVAILABLE；源码安装可重新构建。
 

@@ -8,7 +8,8 @@ jobs:
   test:
     strategy:
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # Pin the standard Intel fleet to avoid macOS arm64 acquisition queues.
+        os: [ubuntu-latest, windows-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -19,6 +20,12 @@ jobs:
       - run: go vet ./...
       - run: go test ./...
       - run: go build ./cmd/skill-cli
+      - if: runner.os == 'macOS'
+        name: Cross-build Apple Silicon CLI
+        env:
+          GOOS: darwin
+          GOARCH: arm64
+        run: go build -o bin/skill-cli-darwin-arm64 ./cmd/skill-cli
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
@@ -31,5 +38,7 @@ jobs:
       - run: python scripts/credential_smoke.py
       - if: runner.os == 'Windows'
         run: python scripts/credential_smoke.py --keyring
+      - if: runner.os == 'Windows'
+        run: python scripts/catalog_smoke.py
       - if: runner.os == 'Linux'
         run: go test -race ./...

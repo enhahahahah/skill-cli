@@ -10,7 +10,7 @@
 <rect x="30" y="202" width="1060" height="306" rx="10" fill="#f2f7fb" stroke-dasharray="7 5"/>
 <text x="50" y="236" class="heading">skill-cli / 可选的本机 serve · 单身份执行上下文</text>
 <rect x="52" y="264" width="320" height="124" rx="8" fill="white"/>
-<text x="69" y="295" class="heading">目录客户端【设计】</text>
+<text x="69" y="295" class="heading">目录客户端【已实现】</text>
 <text x="69" y="324" class="detail">服务端搜索 top-k 摘要</text>
 <text x="69" y="349" class="detail">按需 GET 一个 skill JSON</text>
 <text x="69" y="374" class="detail">配置内包含操作 schema</text>
@@ -21,7 +21,7 @@
 <text x="417" y="374" class="detail">MCP / OpenAPI / HTTP 适配</text>
 <rect x="748" y="264" width="320" height="124" rx="8" fill="white"/>
 <text x="765" y="295" class="heading">缓存与凭据</text>
-<text x="765" y="324" class="detail">磁盘 skill JSON【设计】</text>
+<text x="765" y="324" class="detail">磁盘 skill JSON【已实现】</text>
 <text x="765" y="349" class="detail">内存 BM25 / 会话【现有】</text>
 <text x="765" y="374" class="detail">网关令牌：OS/可信宿主</text>
 <text x="53" y="431" class="note">只获取访问过的内容；不拉取完整目录；本地不需要 SQLite / 向量数据库。</text>
@@ -56,5 +56,5 @@
 <text x="47" y="1070" class="detail">腾讯文档、GitHub、飞书等；分别执行供应商侧权限与资源范围检查</text>
 <text x="47" y="1095" class="detail">目录发布存储与服务端检索引擎由网关选择，不成为客户端部署依赖</text>
 <path d="M560 965V1002" class="line"/>
-<text x="30" y="1156" class="note">这是目标架构。当前 CLI 已实现的内部模块、内存缓存与 Keyring 见后续两张实现图。</text>
+<text x="30" y="1156" class="note">客户端模块已实现；远端网关需另行按三个接口契约部署。</text>
 </svg>

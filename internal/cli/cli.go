@@ -24,15 +24,16 @@ import (
 var Version = "0.1.0-dev"
 
 type options struct {
-	config, gateway, tokenEnv   string
-	timeout                     time.Duration
-	maxBytes                    int64
-	credentialStore             credentials.Store
-	catalogTTL, providerTimeout time.Duration
-	discoveryConcurrency        int
-	catalogMaxBytes             int64
-	pretty                      bool
-	proxy, noProxy              string
+	config, gateway, tokenEnv                    string
+	catalogURL, catalogCredential, catalogCursor string
+	timeout                                      time.Duration
+	maxBytes                                     int64
+	credentialStore                              credentials.Store
+	catalogTTL, providerTimeout                  time.Duration
+	discoveryConcurrency                         int
+	catalogMaxBytes                              int64
+	pretty                                       bool
+	proxy, noProxy                               string
 }
 
 func Run() int {
@@ -58,13 +59,15 @@ func NewCommand() *cobra.Command {
 }
 func newCommandWithStore(store credentials.Store) *cobra.Command {
 	o := &options{credentialStore: store}
-	root := &cobra.Command{Use: "skill-cli", Short: "Discover, inspect and invoke MCP tools and HTTP APIs", Version: Version, SilenceUsage: true, SilenceErrors: true}
+	root := &cobra.Command{Use: "skill-cli", Short: "Discover, inspect and invoke MCP tools and HTTP APIs", Version: effectiveVersion(), SilenceUsage: true, SilenceErrors: true}
 	root.Long = `One CLI for progressive capability discovery and JSON invocation.
 
 Start with list, search, describe, then call. Operational results are one JSON
 envelope on stdout: {"ok":true,"data":...} or {"ok":false,"error":...}.
 Failures exit 1, including MCP isError results. Help and version are plain text.
 Calls are never automatically replayed. A timeout may have an unknown outcome.`
+	root.PersistentFlags().StringVar(&o.catalogURL, "catalog", "", "Remote skill collection URL, e.g. https://gateway.example.com/api/v1/skills")
+	root.PersistentFlags().StringVar(&o.catalogCredential, "catalog-credential", "", "OS keyring alias for the gateway bearer token")
 	root.PersistentFlags().StringVar(&o.config, "config", "skill-cli.json", "Local/HTTPS provider configuration; overrides the saved source")
 	root.PersistentFlags().StringVar(&o.proxy, "proxy", "", "HTTP(S) proxy override; credentials in the URL are not accepted")
 	root.PersistentFlags().StringVar(&o.noProxy, "no-proxy", "", "Comma-separated proxy bypass hosts/domains/IP ranges")
@@ -84,6 +87,15 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 		}
 		if !c.Flags().Changed("config") && s.ConfigSource != "" {
 			o.config = s.ConfigSource
+		}
+		if !c.Flags().Changed("catalog") && !c.Flags().Changed("config") && o.gateway == "" {
+			o.catalogURL = s.CatalogSource
+		}
+		if !c.Flags().Changed("catalog-credential") && o.catalogURL != "" && strings.TrimRight(o.catalogURL, "/") == strings.TrimRight(s.CatalogSource, "/") {
+			o.catalogCredential = s.CatalogCredential
+		}
+		if o.catalogURL != "" && (o.gateway != "" || c.Flags().Changed("config")) {
+			return capability.InvalidArgument("--catalog cannot combine with --gateway or explicit --config")
 		}
 		if !c.Flags().Changed("proxy") {
 			o.proxy = s.Proxy
@@ -113,6 +125,7 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 		}
 		return execute(c, o, r)
 	}}
+	list.Flags().StringVar(&o.catalogCursor, "cursor", "", "Remote catalog continuation cursor")
 	list.Flags().IntVar(&listLimit, "limit", 0, "Maximum entries sorted by ID (0 returns all)")
 	list.Flags().BoolVar(&listFull, "full", false, "Include complete descriptions and annotations, without schemas")
 	list.Flags().BoolVar(&listRefresh, "refresh", false, "Bypass catalog cache; reload an OpenAPI spec")
@@ -125,6 +138,7 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 	var full bool
 	var bestEffort bool
 	var providersOnly, searchRefresh bool
+	search.Flags().StringVar(&o.catalogCursor, "cursor", "", "Remote catalog continuation cursor")
 	search.Flags().StringVar(&provider, "provider", "", "Search only this provider")
 	search.Flags().IntVar(&limit, "limit", 10, "Maximum returned operations (0 returns all)")
 	search.Flags().StringVar(&match, "match", "ranked", "ranked (local BM25) or substring (legacy ID order)")
@@ -225,12 +239,12 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 	var listen string
 	serve.Flags().StringVar(&listen, "listen", "127.0.0.1:7331", "Loopback listening address; token environment variable is required")
 	serve.RunE = func(c *cobra.Command, _ []string) error {
-		if o.gateway != "" {
-			return errors.New("serve cannot be combined with --gateway")
+		if o.gateway != "" || o.catalogURL != "" {
+			return errors.New("serve requires local config; omit --gateway and --catalog")
 		}
 		return serveGateway(c.Context(), o, listen, c.ErrOrStderr())
 	}
-	root.AddCommand(list, search, describe, call, plan, request, serve, authCommand(o), configCommand(o), proxyCommand(o), upgradeCommand(o), unifiedImportCommand(o))
+	root.AddCommand(catalogCommand(o), list, search, describe, call, plan, request, serve, authCommand(o), configCommand(o), proxyCommand(o), upgradeCommand(o), unifiedImportCommand(o))
 	root.AddCommand(&cobra.Command{Use: "version", Short: "Print CLI version and platform as JSON", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error { return printResult(c, o, versionInfo(), nil) }})
 	return root
 }
@@ -276,7 +290,15 @@ func execute(c *cobra.Command, o *options, req capability.Request) error {
 	defer cancel()
 	var data any
 	var err error
-	if o.gateway != "" {
+	if o.catalogURL == "" && o.catalogCursor != "" {
+		return printResult(c, o, nil, capability.InvalidArgument("--cursor requires remote catalog mode"))
+	}
+	if o.catalogURL != "" {
+		if (req.Action == "search" || (req.Action == "list" && req.Target == "")) && !c.Flags().Changed("limit") {
+			req.Limit = 5
+		}
+		data, err = executeCatalog(ctx, o, req)
+	} else if o.gateway != "" {
 		data, err = remote(ctx, o, req)
 	} else {
 		var cfg capability.Config

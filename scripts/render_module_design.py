@@ -46,7 +46,7 @@ def arrow(x,y,end_y):
     svg.append(f'<path d="M{x} {y}V{end_y-8}" stroke="#4e748b" stroke-width="3"/><path d="M{x-7} {end_y-12}L{x} {end_y}L{x+7} {end_y-12}" fill="#4e748b"/>')
 
 text(30,20,'skill-cli 模块设计',26,bold=True)
-text(30,60,'实线：现有模块 / 扩展现有模块    虚线：拟新增模块',17,color='#526e7e')
+text(30,60,'客户端模块已实现；远端插件网关由服务端另行部署',17,color='#526e7e')
 rect(30,105,1060,88,'#edf5fb')
 text(48,117,'CLI 命令前端 · internal/cli · Cobra',20,bold=True)
 text(48,152,'search / list / describe / call / request；解析参数，输出统一 JSON 信封',18)
@@ -61,10 +61,10 @@ box(50,466,326,187,'配置管理【现有】',[
  '本地 / 远程 JSON 校验',
  'MCP / OpenAPI 导入',
  '代理、版本与升级设置',
- '目录连接设置：待扩展'])
+ '目录连接与凭据别名设置'])
 box(397,466,326,187,'发现与搜索【扩展】',[
  '本地 BM25：自写 Go',
- '远端跨插件搜索：待接入',
+ '远端跨插件搜索：已接入',
  '只向 agent 返回少量摘要',
  'describe 展示目标操作 schema'])
 box(744,466,326,187,'凭据与 OAuth【现有】',[
@@ -72,14 +72,14 @@ box(744,466,326,187,'凭据与 OAuth【现有】',[
  'go-keyring / env / command',
  'PKCE、回调、令牌刷新',
  '秘密不写入目录配置'])
-box(50,699,326,187,'Catalog Client【新增】',[
+box(50,699,326,187,'Catalog Client【已实现】',[
  'GET /api/v1/skills?q=…',
  '按需获取单个 skill JSON',
  '配置包含该 skill 的操作',
- 'ETag 条件请求与版本校验'],new=True)
+ 'ETag 条件请求与版本校验'])
 box(397,699,326,187,'元数据缓存【扩展】',[
  '现有：匿名目录内存 TTL',
- '新增：按身份 / 版本存 JSON',
+ '磁盘：身份 / 版本 / ETag',
  'ETag / invoke revision 校验',
  '不缓存业务调用结果'])
 box(744,699,326,187,'协议执行【扩展】',[
@@ -92,7 +92,7 @@ rect(30,989,1060,111,'#edf5fb')
 text(48,1003,'外部执行边界',20,bold=True)
 text(48,1037,'插件网关：/api/v1/skills…，持有供应商凭据并实时授权',18)
 text(48,1066,'本地配置模式：也可直接连接 MCP / OpenAPI / HTTP 服务',18)
-text(30,1142,'存储：系统凭据库保存秘密；Runtime 保存内存状态；目录磁盘缓存属于新增设计。',17)
+text(30,1142,'存储：系统凭据库保存秘密；Runtime 保存内存状态；目录磁盘缓存已实现。',17)
 text(30,1177,'检索：无第三方 BM25 库，无 SQLite，无本地向量数据库。',17)
 text(30,1212,'客户端校验不替代服务端授权；同 OS 用户进程不能只靠 Keyring 相互隔离。',17)
 svg.append('</svg>')

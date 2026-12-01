@@ -32,9 +32,9 @@ p=begin('按需目录：先发现，再获取，再调用','Agent 通过 CLI 搜
 box(p,30,78,1060,80,'Agent / 脚本',['search → describe → call；通用 skill 不携带上千个插件的配置'])
 p.append('<rect x="30" y="202" width="1060" height="306" rx="10" fill="#f2f7fb" stroke-dasharray="7 5"/>')
 p.append('<text x="50" y="236" class="heading">skill-cli / 可选的本机 serve · 单身份执行上下文</text>')
-box(p,52,264,320,124,'目录客户端【设计】',['服务端搜索 top-k 摘要','按需 GET 一个 skill JSON','配置内包含操作 schema'],'white')
+box(p,52,264,320,124,'目录客户端【已实现】',['服务端搜索 top-k 摘要','按需 GET 一个 skill JSON','配置内包含操作 schema'],'white')
 box(p,400,264,320,124,'Runtime【现有 + 扩展】',['配置校验、allow、参数验证','固定 revision / 契约检查','MCP / OpenAPI / HTTP 适配'],'white')
-box(p,748,264,320,124,'缓存与凭据',['磁盘 skill JSON【设计】','内存 BM25 / 会话【现有】','网关令牌：OS/可信宿主'],'white')
+box(p,748,264,320,124,'缓存与凭据',['磁盘 skill JSON【已实现】','内存 BM25 / 会话【现有】','网关令牌：OS/可信宿主'],'white')
 note(p,53,431,'只获取访问过的内容；不拉取完整目录；本地不需要 SQLite / 向量数据库。')
 note(p,53,468,'再次使用时条件 GET：304 复用，200 更新；invoke 校验读取时的 revision。')
 arrow(p,'M560 158V194')
@@ -49,7 +49,7 @@ note(p,53,931,'目录搜索的结果不是授权；缓存、版本号和只读�
 arrow(p,'M560 650V686')
 box(p,30,1010,1060,99,'外部供应商 MCP / API',['腾讯文档、GitHub、飞书等；分别执行供应商侧权限与资源范围检查','目录发布存储与服务端检索引擎由网关选择，不成为客户端部署依赖'])
 arrow(p,'M560 965V1002')
-note(p,30,1156,'这是目标架构。当前 CLI 已实现的内部模块、内存缓存与 Keyring 见后续两张实现图。')
+note(p,30,1156,'客户端模块已实现；远端网关需另行按三个接口契约部署。')
 save(p,'gateway-lazy-architecture.svg')
 
 def sequence(name,title,actors,steps,foot):
