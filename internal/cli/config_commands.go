@@ -27,8 +27,9 @@ func absoluteSource(s string) (string, error) {
 }
 func configCommand(o *options) *cobra.Command {
 	root := &cobra.Command{Use: "config", Short: "Manage settings, configuration sources and provider imports"}
+	root.AddCommand(profilesCommand(o))
 	root.AddCommand(&cobra.Command{Use: "get <property>", Aliases: []string{"get-value"}, Short: "Read one saved client setting", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, a []string) error {
-		s, e := readSettings()
+		s, e := o.readSettings()
 		if e != nil {
 			return e
 		}
@@ -45,9 +46,9 @@ func configCommand(o *options) *cobra.Command {
 		}
 		return printResult(c, o, map[string]string{"property": a[0], "value": value}, nil)
 	}})
-	root.AddCommand(&cobra.Command{Use: "list", Short: "Show client settings (not provider credentials)", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error { s, e := readSettings(); return printResult(c, o, s, e) }})
+	root.AddCommand(&cobra.Command{Use: "list", Short: "Show client settings (not provider credentials)", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error { s, e := o.readSettings(); return printResult(c, o, s, e) }})
 	root.AddCommand(&cobra.Command{Use: "set <property> <value>", Short: "Set config_source, proxy or no_proxy", Args: cobra.ExactArgs(2), RunE: func(c *cobra.Command, a []string) error {
-		e := editSettings(func(s *settings) error {
+		e := o.editSettings(func(s *settings) error {
 			switch a[0] {
 			case "config_source":
 				v, e := absoluteSource(a[1])
@@ -72,7 +73,7 @@ func configCommand(o *options) *cobra.Command {
 		return printResult(c, o, map[string]string{"property": a[0], "state": "saved"}, e)
 	}})
 	root.AddCommand(&cobra.Command{Use: "unset <property>", Short: "Remove one client setting", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, a []string) error {
-		e := editSettings(func(s *settings) error {
+		e := o.editSettings(func(s *settings) error {
 			switch a[0] {
 			case "config_source":
 				s.ConfigSource = ""
@@ -103,7 +104,7 @@ func configCommand(o *options) *cobra.Command {
 		if _, e = capability.LoadConfig(source); e != nil {
 			return printResult(c, o, nil, e)
 		}
-		e = editSettings(func(s *settings) error {
+		e = o.editSettings(func(s *settings) error {
 			s.ConfigSource = source
 			s.CatalogSource = ""
 			s.CatalogCredential = ""
@@ -344,18 +345,18 @@ func snapshotConfig(c capability.Config) capability.Config {
 func proxyCommand(o *options) *cobra.Command {
 	root := &cobra.Command{Use: "proxy", Short: "Configure an HTTP(S) proxy for config, API and upgrade traffic"}
 	root.AddCommand(&cobra.Command{Use: "show", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
-		s, e := readSettings()
+		s, e := o.readSettings()
 		return printResult(c, o, map[string]string{"proxy": s.Proxy, "no_proxy": s.NoProxy}, e)
 	}})
 	root.AddCommand(&cobra.Command{Use: "set <url>", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, a []string) error {
 		if e := hostutil.ValidateProxy(a[0]); e != nil {
 			return e
 		}
-		e := editSettings(func(s *settings) error { s.Proxy = a[0]; return nil })
+		e := o.editSettings(func(s *settings) error { s.Proxy = a[0]; return nil })
 		return printResult(c, o, map[string]string{"state": "saved"}, e)
 	}})
 	root.AddCommand(&cobra.Command{Use: "clear", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
-		e := editSettings(func(s *settings) error { s.Proxy = ""; s.NoProxy = ""; return nil })
+		e := o.editSettings(func(s *settings) error { s.Proxy = ""; s.NoProxy = ""; return nil })
 		return printResult(c, o, map[string]string{"state": "removed"}, e)
 	}})
 	return root

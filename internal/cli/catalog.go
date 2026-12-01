@@ -28,17 +28,17 @@ func catalogCommand(o *options) *cobra.Command {
 		if credential != "" && !credentials.ValidName(credential) {
 			return capability.InvalidArgument("invalid catalog credential alias")
 		}
-		err := editSettings(func(s *settings) error { s.CatalogSource = a[0]; s.CatalogCredential = credential; return nil })
+		err := o.editSettings(func(s *settings) error { s.CatalogSource = a[0]; s.CatalogCredential = credential; return nil })
 		return printResult(c, o, map[string]any{"catalog_source": a[0], "credential": credential, "state": "saved"}, err)
 	}}
 	use.Flags().StringVar(&credential, "credential", "", "OS keyring alias; token values are never accepted")
 	root.AddCommand(use)
 	root.AddCommand(&cobra.Command{Use: "status", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
-		s, e := readSettings()
+		s, e := o.readSettings()
 		return printResult(c, o, map[string]string{"catalog_source": s.CatalogSource, "credential": s.CatalogCredential}, e)
 	}})
 	root.AddCommand(&cobra.Command{Use: "clear", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
-		e := editSettings(func(s *settings) error { s.CatalogSource = ""; s.CatalogCredential = ""; return nil })
+		e := o.editSettings(func(s *settings) error { s.CatalogSource = ""; s.CatalogCredential = ""; return nil })
 		return printResult(c, o, map[string]string{"state": "removed"}, e)
 	}})
 	return root

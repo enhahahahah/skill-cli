@@ -6,5 +6,5 @@ import (
 )
 
 func newRuntime(cfg capability.Config, o *options) *capability.Runtime {
-	return capability.NewWithOptions(cfg, o.maxBytes, credentials.New(cfg.Credentials, o.credentialStore), capability.RuntimeOptions{CatalogTTL: o.catalogTTL, CatalogMaxBytes: o.catalogMaxBytes, DiscoveryConcurrency: o.discoveryConcurrency, ProviderTimeout: o.providerTimeout})
+	return capability.NewWithOptions(o.profiledConfig(cfg), o.maxBytes, credentials.New(cfg.Credentials, o.credentialStore), capability.RuntimeOptions{CatalogTTL: o.catalogTTL, CatalogMaxBytes: o.catalogMaxBytes, DiscoveryConcurrency: o.discoveryConcurrency, ProviderTimeout: o.providerTimeout})
 }

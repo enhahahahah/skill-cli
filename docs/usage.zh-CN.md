@@ -65,6 +65,46 @@ skill-cli call legacy.add a=2 b=3
 
 服务终端按 Ctrl+C 停止；更新代码后需要重启。体验完成可执行 `skill-cli config unset config_source` 清除保存的默认来源。
 
+### 配置档案：按工作环境切换
+
+`default` 保留已有配置与 OAuth 登录。可以创建空白的命名档案，分别保存默认配置来源、远端目录与凭据别名、代理及绕过规则。新档案不复制当前设置，也不复制令牌。
+
+**Bash：**
+
+```bash
+skill-cli config profiles create work
+skill-cli --profile work config use providers.json
+skill-cli --profile work proxy set http://127.0.0.1:7890
+skill-cli config profiles list
+skill-cli config profiles use work
+skill-cli list
+skill-cli --profile default list
+skill-cli config profiles use default
+skill-cli config profiles delete work
+```
+
+**PowerShell：**
+
+```powershell
+skill-cli config profiles create work
+skill-cli --profile work config use providers.json
+skill-cli --profile work proxy set http://127.0.0.1:7890
+skill-cli config profiles list
+skill-cli config profiles use work
+skill-cli list
+skill-cli --profile default list
+skill-cli config profiles use default
+skill-cli config profiles delete work
+```
+
+`--profile NAME` 只选择本次命令的档案；`config profiles use NAME` 明确更改后续命令的默认档案。名称必须以小写字母开头，只能含小写字母、数字、下划线、短横线，最多 32 字符；最多 64 个命名档案。未知名称不会自动创建。`list` 标出 active（保存的默认）与 selected（本次选择）。
+
+档案内的 `config use`、`catalog use/status/clear`、`config get/set/list` 和 `proxy` 管理只影响该档案。显式 `--config` 仍优先于保存的来源和目录；显式 `--gateway` 使用本机执行网关而不采用保存的远端目录。`--catalog` 不能与显式 `--config` 或 `--gateway` 混用。
+
+每个命名档案有独立的 OAuth 登录空间：即使配置文件路径、提供方名、服务地址完全相同，也需要在选中的档案中执行 `auth login`。直接调用、常驻 Runtime 与 `auth status/logout` 使用同一空间。旧 `default` 登录保持可用；切换档案不会替用户选择另一个上游账号。命名凭据仍是宿主的 OS 凭据库条目，若两个档案显式引用同一别名，就会使用同一个条目；需要不同账号时，应配置不同凭据别名并分别授权。
+
+删除档案只删除其设置，不删除或撤销命名凭据与 OAuth 令牌。不能删除 `default`，删除当前 active 档案前必须明确切换到其他档案。删除后重新创建同名档案会分配新身份，不会恢复旧 OAuth 登录；需要清理旧会话时先在原档案执行 `auth logout`。设置集中保存在同一 `settings.json`，写入使用文件锁与原子替换；一条命令执行期间不会因别的命令切换 active 而写入其他档案。档案是配置组织方式，同一 OS 用户之间的进程隔离仍由操作系统负责。
+
 ## 3. 设置配置
 
 ### 本地文件与远程地址
