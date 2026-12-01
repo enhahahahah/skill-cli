@@ -543,6 +543,26 @@ query spaceDelimited/pipeDelimited 仅接受标量数组、explode=false。每�
 ## Agent 入口与渐进式 CLI 接口
 
 通用 skill 按配置、回环执行网关与远端 skill 目录区分入口，不枚举插件。capabilities 默认仅输出本机程序支持的协议与顶层命令索引；capabilities COMMAND SUBCOMMAND 通过 Cobra 已注册命令提取一个命令的语法及 flag 类型、描述与声明默认值。接口不解析用户配置或访问凭据，不能把当前 flag 值当作默认值回显。schema_version 用于机器接口兼容识别，具体插件仍走 search/describe/call。新命令注册后自动出现在索引；旧发行版可用 --help，agent 无需因每个插件上架而更新 skill。
+## 显式任务生命周期与 Runtime 租约
+
+serve --tasks 启用 internal/taskqueue 的有界内存队列。唯一新增接口为经过同一 Host/Origin/调用令牌校验的 POST /v1/tasks，body.action 为 start/status/wait/cancel；start 嵌入既有 capability.Request，只接受 call/request。客户端不能覆盖配置或端点，执行复用原有 schema、契约、白名单与鉴权。不默认启用，不等于原生 MCP Tasks。
+
+```text
+认证 start → 队列/预算检查 → 当前 generation 租约 → queued → worker → running
+                                                     取消/截止 → cancelling
+                                                                    ↓
+status → 有界元数据                 wait → 实际结果 / 原始错误 / unknown
+reload → 新 generation              旧 generation → 租约归零后关闭
+```
+
+租约在接收而非 worker 开始时取得，避免排队期间 reload 改变目的地。排队取消/截止会移除任务、释放租约且不执行；运行取消只传 context，不证明上游撤销。忽略 context 的提供方继续占用原 worker，不创建替代 worker。Close 在任务锁外取消/释放排队租约，再发 Runtime 关闭信号；代次关闭与 worker join 共用有界等待，停机后的业务结果可能不确定。
+
+状态为 queued/running/cancelling/succeeded/failed/cancelled/unknown。运行后的网络不确定性、取消和超时标记 unknown，同时保留原错误码；failed 也不表示业务回滚。wait 完成后重新查询存在性/TTL，避免调度延迟绕过过期限制；轮询截止不取消业务。结果按原始 envelope 序列化保存，显式 wait 返回 task+result，保留原 isError/业务错误及非零退出。结果预算不足时不保留完整载荷，result_available=false 并返回 TASK_RESULT_UNAVAILABLE，禁止为输出重放调用。
+
+默认 workers2/queue16/records128、排队 JSON8MiB、结果 JSON32MiB；参数有数量/时间/字节上限。TTL 从真实终态开始，按本机时钟惰性回收；deadline 从接收开始，包含排队。序列化预算不是 RSS 上限，保留的 Runtime 代次可能另占资源。元数据只含固定形状 ID、状态、时间、代次、经过校验的 request_id、结果可用性与错误码，不含目标、参数、URL 或凭据。后台只复制合法 request_id，不继承客户端取消或其他任意 context 值。
+
+task ID 含每次启动的随机32hex和任务随机32hex。崩溃、重启、过期或其他实例 ID 均 TASK_UNKNOWN，不持久化恢复，不自动重发。网关仍为单配置、单可信身份，共享令牌不隔离 agent 或租户。配置代次不冻结动态凭据、schema 和上游数据，expect-contract 仍可在 worker 调用前约束契约。tasks 不扩展远端目录协议，结果可由客户端已有 select/output-file/store-result 处理。
+
 ## 结果处理与本地结果存储
 
 统一 CLI 输出入口在 native、local gateway、remote catalog 执行之后处理输出。internal/outputs 提供有界 JSON Pointer 投影、私有文件暂存和原子发布；internal/resultstore 负责 OS 用户/不可变 profile ID 分区、随机句柄、TTL、配额和跨进程文件锁。协议 Runtime 不依赖结果存储；默认没有结果磁盘写入。

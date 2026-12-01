@@ -12,6 +12,7 @@ import (
 	"github.com/wolvever/skill-cli/internal/catalog"
 	"github.com/wolvever/skill-cli/internal/credentials"
 	"github.com/wolvever/skill-cli/internal/hostutil"
+	"github.com/wolvever/skill-cli/internal/taskqueue"
 	"io"
 	"net"
 	"net/http"
@@ -27,6 +28,9 @@ var Version = "0.1.0-dev"
 type options struct {
 	catalogTokenEnv                                   string
 	invocationID, approvalCredential                  string
+	taskRecoveryID                                    string
+	tasksEnabled                                      bool
+	taskOptions                                       taskqueue.Options
 	profile, profileID                                string
 	outputFile                                        string
 	selectPaths                                       []string
@@ -95,6 +99,8 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 	root.PersistentFlags().IntVar(&o.discoveryConcurrency, "discovery-concurrency", 4, "Maximum parallel provider discovery operations, 1-32")
 	root.PersistentFlags().DurationVar(&o.providerTimeout, "provider-timeout", 10*time.Second, "Per-provider metadata deadline; 0 uses only the overall request deadline")
 	root.PersistentPreRunE = func(c *cobra.Command, _ []string) error {
+		o.taskRecoveryID = ""
+		o.invocationAttempted = false
 		if c.Name() == "capabilities" {
 			if o.outputFile != "" || o.storeResult {
 				return capability.InvalidArgument("capabilities does not persist output; use shell redirection for this public command contract")
@@ -291,6 +297,7 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 	var listen string
 	serve.Flags().StringVar(&listen, "listen", "127.0.0.1:7331", "Loopback listening address; token environment variable is required")
 	serve.Flags().StringVar(&o.adminTokenEnv, "reload-token-env", "SKILL_CLI_GATEWAY_ADMIN_TOKEN", "Optional distinct admin token environment variable enabling local configuration reload")
+	addTaskServeFlags(serve, o)
 	serve.RunE = func(c *cobra.Command, _ []string) error {
 		if o.gateway != "" || o.catalogURL != "" {
 			return errors.New("serve requires local config; omit --gateway and --catalog")
@@ -300,6 +307,7 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 	root.AddCommand(doctorCommand(o), capabilitiesCommand(o), gatewayCommand(o), catalogCommand(o), list, search, describe, call, plan, request, serve, authCommand(o), configCommand(o), proxyCommand(o), upgradeCommand(o), unifiedImportCommand(o))
 	root.AddCommand(&cobra.Command{Use: "version", Short: "Print CLI version and platform as JSON", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error { return printResult(c, o, versionInfo(), nil) }})
 	root.AddCommand(resultCommand(o))
+	root.AddCommand(taskCommand(o))
 	return root
 }
 func readArgs(s string, stdin io.Reader, limit int64) (map[string]any, error) {
@@ -470,6 +478,18 @@ func serveGateway(ctx context.Context, o *options, listen string, logs io.Writer
 	runtime := newRuntime(cfg, o)
 	holder := newGatewayRuntime(runtime)
 	defer holder.Close()
+	if o.tasksEnabled {
+		if o.maxBytes < 4096 {
+			return capability.InvalidArgument("tasks require serve max-bytes of at least4096")
+		}
+		limits := o.taskOptions
+		limits.MaxResultBytes = o.maxBytes - 2048
+		jobs, e := taskqueue.New(limits, func() (taskqueue.Lease, error) { return holder.acquire() })
+		if e != nil {
+			return capability.InvalidArgument(e.Error())
+		}
+		holder.tasks = jobs
+	}
 	adminToken := os.Getenv(o.adminTokenEnv)
 	if adminToken != "" && (len(adminToken) < 24 || adminToken == token) {
 		return errors.New("admin reload token must be distinct from the invocation token and at least 24 characters")
@@ -560,12 +580,8 @@ func invocationHandler(execute func(context.Context, capability.Request) (any, e
 			send(400, nil, errors.New("expected one JSON request"))
 			return
 		}
-		traceCtx := inboundRequestContext(r.Context(), r.Header.Get("X-Skill-CLI-Request-ID"))
-		traceReq := r.WithContext(traceCtx)
-		traceReq.Header = traceReq.Header.Clone()
-		traceReq.Header.Del("X-Skill-CLI-Request-ID")
-		hostutil.SetRequestID(traceReq)
-		w.Header().Set("X-Skill-CLI-Request-ID", traceReq.Header.Get("X-Skill-CLI-Request-ID"))
+		traceCtx := hostutil.WithInboundRequestID(r.Context(), r.Header.Get("X-Skill-CLI-Request-ID"))
+		w.Header().Set("X-Skill-CLI-Request-ID", hostutil.RequestID(traceCtx))
 		callCtx, cancel := context.WithTimeout(traceCtx, o.timeout)
 		defer cancel()
 		data, err := execute(callCtx, request)

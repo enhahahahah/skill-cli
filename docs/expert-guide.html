@@ -3,7 +3,7 @@
 </style></head><body><a class="skip" href="#manual">跳到正文</a><header><div class="bar"><a class="brand" href="#manual">skill-cli</a><span>开发者文档 / 中文说明手册</span><a href="https://github.com/wolvever/skill-cli">GitHub</a></div></header><div class="tabs"><div><a href="#manual">使用指南</a><a href="usage.zh-CN.md">Markdown 原文</a><a href="https://github.com/wolvever/skill-cli/blob/main/README.md">项目说明</a></div></div><div class="page"><p class="breadcrumb">文档 / skill-cli / 安装、配置与调用</p><div class="tools"><span class="badge">ALPHA</span><span class="badge">Bash + PowerShell</span><input id="filter" type="search" aria-label="搜索本页章节" placeholder="搜索本页：config、代理、OAuth、升级…"></div><p id="empty" hidden>未找到匹配章节，请尝试其他关键词。</p><main id="manual"><section><h1 id="skill-cli">skill-cli 使用手册</h1>
 <p>skill-cli 为智能体与脚本提供统一工具入口：通过配置加载 MCP、OpenAPI 和 HTTP 服务，按需搜索、检查、调用。插件目录独立发布，通用 skill 保持稳定，CLI 通过配置同步和自身升级取得更新。</p>
 <p>本文按安装、配置、搜索、调用、认证、升级组织，包含 Bash 与 PowerShell 示例。快速开始使用本地演示服务；<code>example.com</code> 地址表示需要替换的部署模板。</p>
-<details class="toc" open><summary>本页目录</summary><nav aria-label="本页目录"><a href="#1">1. 安装与版本</a><a href="#2">2. 快速开始</a><a href="#3">3. 设置配置</a><a href="#4">4. 搜索与检查</a><a href="#5">5. 调用方式</a><a href="#6-oauth">6. 凭据与 OAuth</a><a href="#7">7. 参数验证与契约检查</a><a href="#8">8. 代理设置</a><a href="#9">9. 常驻网关与缓存</a><a href="#10">10. 自身升级</a><a href="#11">11. 输出与故障排查</a><a href="#12">12. 插件发布架构与安全边界</a><a href="#13-skill-cli">13. skill-cli 内部设计</a><a href="#14">14. 支持范围</a><a href="#_19">远端网关：临时身份、审批与调用确认</a></nav></details></section><section id="section-1"><h2 id="1">1. 安装与版本</h2>
+<details class="toc" open><summary>本页目录</summary><nav aria-label="本页目录"><a href="#1">1. 安装与版本</a><a href="#2">2. 快速开始</a><a href="#3">3. 设置配置</a><a href="#4">4. 搜索与检查</a><a href="#5">5. 调用方式</a><a href="#6-oauth">6. 凭据与 OAuth</a><a href="#7">7. 参数验证与契约检查</a><a href="#8">8. 代理设置</a><a href="#9">9. 常驻网关与缓存</a><a href="#10">10. 自身升级</a><a href="#11">11. 输出与故障排查</a><a href="#12">12. 插件发布架构与安全边界</a><a href="#13-skill-cli">13. skill-cli 内部设计</a><a href="#14">14. 支持范围</a><a href="#_20">远端网关：临时身份、审批与调用确认</a></nav></details></section><section id="section-1"><h2 id="1">1. 安装与版本</h2>
 <p>可以从 <a href="https://github.com/wolvever/skill-cli/releases">GitHub Releases</a> 下载匹配系统和架构的程序与 checksums.txt，核对 SHA-256 后安装。完整下载、校验与用户目录安装命令见<a href="https://github.com/wolvever/skill-cli/blob/main/docs/install.zh-CN.md">二进制安装与升级</a>，包含 Bash 和 PowerShell；独立发行包不需要 Go。</p>
 <p>以下是源码构建方式，需要 Git 和 Go 1.25+。生成的程序不需要 Go 运行时；stdio 提供方可能需要自己的 Node/Python 环境。</p>
 <h3 id="bash">Bash</h3>
@@ -423,6 +423,65 @@ skill-cli result delete result_0123456789abcdef0123456789abcdef
 <p>默认目录为 <code>&lt;UserCacheDir&gt;/skill-cli/results/&lt;profile-hash&gt;/</code>；设置 <code>SKILL_CLI_HOME</code> 时为其 <code>results/&lt;profile-hash&gt;/</code>。目录是 0700/当前用户私有 ACL，存储不加密，当前 OS 用户和管理员仍可能读取。元数据只有随机 ref、大小、时间和完整性摘要，不保存提供方地址、参数或凭据标签；但结果载荷可能包含上游返回的敏感内容，显式保存前应了解其内容。</p>
 <p><code>--max-bytes</code> 仍限制输入、上游响应和筛选前的缓冲 envelope。<code>--max-output-bytes</code> 限制筛选后整个 stdout JSON（含格式化和结尾换行），0 表示沿用 max-bytes；有效输出预算至少 256 字节。若 max-bytes 小于 256，须显式设置至少 256 的输出预算。预算过小时只返回有界错误回执，不把大载荷重新塞回 stdout。当前实现仍在内存中缓冲 JSON；筛选节省的是发送给模型的内容，不是上游带宽或峰值内存，不宣称支持 100 MB 流式结果落盘。</p>
 <p>已知的路径、私有文件暂存能力、损坏元数据及最低配额问题会在业务调用前检查。未知结果大小、磁盘故障或其他写入者造成的竞争仍可能在调用后发生。此时返回 ok:false，保留可用的原始失败状态，并标出 invocation_attempted/outcome；invocation_attempted 只表示曾尝试 call/request 命令，不证明请求一定到达上游。不要为重新取得输出而重复执行修改操作，应先查询实际业务状态。</p>
+<h3 id="_9">显式后台任务</h3>
+<p>长调用可以交给可信本机网关的内存队列。必须显式启用 <code>serve --tasks</code>；普通调用不会自动排队。这是通用 call/request 包装，不是原生 MCP Tasks，不要求上游实现任务 API，不自动重试业务操作。</p>
+<p>按网关章节设置随机的 SKILL_CLI_GATEWAY_TOKEN，启动演示服务后，在可信宿主运行以下命令；Bash 与 PowerShell 相同：</p>
+<pre><code class="language-bash">skill-cli --config examples/demo.json serve --tasks --listen 127.0.0.1:7331
+</code></pre>
+<p>另一个终端提供同一网关令牌，显式提交任务：</p>
+<pre><code class="language-bash">skill-cli --gateway http://127.0.0.1:7331 task start demo.add a=2 b=3
+skill-cli --gateway http://127.0.0.1:7331 task start demo.number_string --string value=1234
+skill-cli --gateway http://127.0.0.1:7331 task start-request rest GET /pets/42
+</code></pre>
+<p>start 默认只返回 id/state/generation 的简短接收回执；status 取得完整元数据。复制实际返回的 data.id，替换下面示例 ID；ID 含网关本次启动的随机值和任务随机值，不是服务端路径。提交后筛选、保存或输出预算失败时，回执仍优先保留 task_id 与结果 ref，避免丢失查询入口：</p>
+<pre><code class="language-bash">skill-cli --gateway http://127.0.0.1:7331 task status task_0123456789abcdef0123456789abcdef_0123456789abcdef0123456789abcdef
+skill-cli --gateway http://127.0.0.1:7331 task wait task_0123456789abcdef0123456789abcdef_0123456789abcdef0123456789abcdef --wait-timeout 10s
+skill-cli --gateway http://127.0.0.1:7331 task cancel task_0123456789abcdef0123456789abcdef_0123456789abcdef0123456789abcdef
+</code></pre>
+<p>status 只返回有界元数据，不返回参数、提供方地址或完整结果。wait 显式返回 data.task 与 data.result；MCP 求和可用 <code>--select /result/structuredContent/sum</code>，也可配合 output-file/store-result。wait 保留原始工具错误、错误数据与非零退出。TASK_PENDING 表示本轮等待尚未结束，再次 wait 同一个 ID；wait-timeout 范围 1ms–30s，不取消任务，客户端总 timeout 也可能先到期。管理请求的 ok:true 只表示接收/查询成功，不证明业务成功。</p>
+<table>
+<thead>
+<tr>
+<th>状态</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>queued</td>
+<td>已接收，尚未尝试执行</td>
+</tr>
+<tr>
+<td>running</td>
+<td>worker 已尝试执行，不证明请求已到上游</td>
+</tr>
+<tr>
+<td>cancelling</td>
+<td>已发停止信号，仍在等真实返回</td>
+</tr>
+<tr>
+<td>succeeded</td>
+<td>执行返回成功，还需检查 result_available</td>
+</tr>
+<tr>
+<td>failed</td>
+<td>执行返回错误，不代表业务已回滚</td>
+</tr>
+<tr>
+<td>cancelled</td>
+<td>在执行前停止，没有尝试调用</td>
+</tr>
+<tr>
+<td>unknown</td>
+<td>开始后取消、超时或连接中断，业务结果不确定</td>
+</tr>
+</tbody>
+</table>
+<p>queued 取消会移除任务并释放租约；running 取消仅传递 context 信号，不证明上游撤销。上游忽略取消时继续占用原 worker，不创建替代 worker。停止后仍返回真实成功时保留成功状态，不谎称已回滚。</p>
+<p>默认 2 worker、16 等待项、128 记录，排队参数 JSON 共 8 MiB、保留结果 JSON 共 32 MiB。serve 支持 task-workers（1–16）、task-queue（1–256）、task-records（至少 workers+queue，最多 4,096）、task-queue-bytes、task-result-bytes。每条结果受 max-bytes 限制，并为任务 envelope 预留 2 KiB；启用任务的 max-bytes 至少 4,096。预算不是进程 RSS 上限。</p>
+<p>task-timeout 默认 30 分钟（1 秒至 24 小时），从接收开始，包含排队。task-ttl 默认 1 小时（1 秒至 24 小时），终态后按本机时钟惰性清理；未过期记录继续占用容量。结果因预算未保留时 result_available=false，wait 返回 TASK_RESULT_UNAVAILABLE，不能为找回输出重放修改操作。</p>
+<p>任务接收时即持有 Runtime 配置代次租约，排队期间 reload 不会把它转到新配置；旧 Runtime 等租约归零关闭。租约不冻结命名凭据轮换、动态 schema 或上游状态；start 可使用 call 的 expect-contract。停机先发取消和关闭信号，关闭等待有界，无法合作关闭的外部服务仍可能有副作用。</p>
+<p>任务只在本次 serve 内存中，不持久化、不恢复、不重发。重启、崩溃、到期和其他实例 ID 统一 TASK_UNKNOWN，业务可能已经执行，应查上游状态。相同网关令牌代表同一个可信身份，不提供 agent 间或多租户隔离。task 仅支持 gateway，不支持 catalog。后台 context 只复制经过校验的 32hex 诊断 request_id，不继承 HTTP 断连取消、令牌或其他 context 数据。</p>
 </section><section id="section-6-oauth"><h2 id="6-oauth">6. 凭据与 OAuth</h2>
 <h3 id="headers-env">选择 headers 或 env</h3>
 <table>
@@ -762,7 +821,7 @@ skill-cli --config oauth.json auth logout linear
 </table>
 <p>账号需具备服务要求的权限。支持 PKCE S256、本机回调、state/issuer 检查和预请求刷新；普通调用不会自动弹出登录页或重放被拒绝的操作。OAuth 可搭配非 Authorization 的业务 headers，不可混用其他认证绑定。</p>
 <p>会话绑定配置来源、提供方、服务地址和 OAuth 选项，改变这些信息后需重新登录。OAuth 发现、令牌交换和刷新保持直连。飞书等配置示例见 examples/oauth.json，实际可用操作取决于服务与组织授权。</p>
-<h3 id="_9">预注册客户端、设备码与远端撤销</h3>
+<h3 id="_10">预注册客户端、设备码与远端撤销</h3>
 <p>若服务要求客户端密钥，在可信本地配置的 oauth 对象中增加以下字段。<code>client_secret_credential</code> 是系统凭据库条目的名字，不是密钥正文；先由可信环境提供变量，再保存。Bash 与 PowerShell 使用同一条 skill-cli 命令：</p>
 <pre><code class="language-bash">skill-cli auth set service-client --from-env SERVICE_CLIENT_SECRET
 </code></pre>
@@ -831,9 +890,9 @@ skill-cli --gateway http://127.0.0.1:7331 list demo --refresh
 </code></pre>
 <p>网关保留 MCP 会话；匿名工具目录的内存缓存默认关闭，TTL 非零才启用。配置了 headers、凭据、OAuth、env 的提供方，以及 stdio 提供方，不进入该缓存。TTL、列表变更通知和 refresh 触发失效；刷新失败不静默使用旧目录。这里的“目录”指工具元数据集合，不是文件夹；没有跨 CLI 进程共享的磁盘工具缓存。实现与实际存储位置见“skill-cli 内部设计”。</p>
 <p>一个网关对应一个配置与身份；配置/账号变化或连接损坏时重启，没有自动恢复、多租户连接池或完整审批引擎。auth/config/proxy/upgrade 都是在本机管理，不能远程管理可信网关宿主。</p>
-<h3 id="_10">连接恢复</h3>
+<h3 id="_11">连接恢复</h3>
 <p>常驻 Runtime 中，已经连接的 MCP 会话若在读取工具目录时明确失效，会在原有超时时间内重建连接并再读取一次。认证失败、限流、工具错误和取消不会触发这个恢复。业务 call 从不自动重放；断连返回 CONNECTION_LOST，结果可能未知，应先查询服务端状态再决定是否再次调用。若会话在 describe/plan 期间切换，可能返回 CONTRACT_CHANGED；重新检查即可。</p>
-<h3 id="_11">在不中断旧请求的情况下重载配置</h3>
+<h3 id="_12">在不中断旧请求的情况下重载配置</h3>
 <p>由可信宿主提供两个不同的随机令牌，分别用于业务调用和管理。设置了管理令牌才开放重载接口；不要把管理令牌交给 agent。下面假设这两个环境变量已经通过秘密管理器设置，值均至少 24 字符：</p>
 <pre><code class="language-bash"># Bash：在可信宿主启动
 skill-cli --config providers.json serve --listen 127.0.0.1:7331
@@ -963,7 +1022,7 @@ skill-cli upgrade --version v0.2.0
 </tr>
 </tbody>
 </table>
-<h3 id="_12">环境检查与连接诊断</h3>
+<h3 id="_13">环境检查与连接诊断</h3>
 <pre><code class="language-text">skill-cli doctor
 skill-cli doctor pets --connect
 skill-cli --gateway http://127.0.0.1:8787 doctor --connect
@@ -1051,7 +1110,7 @@ skill-cli stats --gateway http://127.0.0.1:8787
 <text x="762" y="1122" class="detail">协调跨进程刷新与退出</text>
 <text x="762" y="1147" class="detail">只存锁，不存 token</text>
 <text x="32" y="1208" class="note">一次性 CLI 退出即释放内存；serve 模式复用 Runtime。客户端校验不能替代服务端权限控制。</text></svg></figure>
-<h3 id="_13">核心概念</h3>
+<h3 id="_14">核心概念</h3>
 <table>
 <thead>
 <tr>
@@ -1104,7 +1163,7 @@ skill-cli stats --gateway http://127.0.0.1:8787
 </tbody>
 </table>
 <p>操作白名单限制本 Runtime 可以调用什么；计划摘要用于检测契约变化。两者不代表用户授权，也不能替代上游账号权限检查。</p>
-<h3 id="_14">模块与实际依赖</h3>
+<h3 id="_15">模块与实际依赖</h3>
 <table>
 <thead>
 <tr>
@@ -1224,7 +1283,7 @@ skill-cli stats --gateway http://127.0.0.1:8787
 </table>
 <p>schema 文本提取受大小、深度和属性数限制：序列化上限 1 MiB、递归深度最多 4、最多访问 128 个属性、单条描述最多取 256 个字符。这里不会把所有 schema 都塞入模型上下文，但上游 MCP 的 tools/list 本身仍可能返回完整 schema，不能把输出变短等同于上游只加载一个 schema。</p>
 <p>分词会切分驼峰、符号和空白，转为小写，过滤内置英文停用词，并做保守的英文复数归一化。中文连续文本使用有界汉字二元片段补充召回，不使用词典分词；近似匹配也不是语义检索。跨语言同义词不会自动对齐，需要时在 description/keywords 中补充准确关键词，或在可信本地配置中提供 search_aliases。每次 search 都重建 SearchIndex，当前不跨请求持久复用检索索引。</p>
-<h3 id="_15">“公共目录缓存”到底是什么</h3>
+<h3 id="_16">“公共目录缓存”到底是什么</h3>
 <p>准确说法是<strong>匿名工具元数据的进程内缓存</strong>。“公共”表示没有配置认证上下文的提供方，不表示跨用户共享；“目录”是 catalog，不是磁盘文件夹。每个 Runtime 单独保存，不存在公共 SQLite 数据库或公共工具缓存路径。</p>
 <table>
 <thead>
@@ -1277,7 +1336,7 @@ skill-cli stats --gateway http://127.0.0.1:8787
 </tbody>
 </table>
 <p>缓存命中减少元数据拉取；不能绕过调用时的权限、schema 和契约检查。schema 已保存在缓存时，search 输出仍省略 schema；describe 才向 agent 展示完整定义。</p>
-<h3 id="_16">本地究竟有哪些文件</h3>
+<h3 id="_17">本地究竟有哪些文件</h3>
 <table>
 <thead>
 <tr>
@@ -1321,7 +1380,7 @@ skill-cli stats --gateway http://127.0.0.1:8787
 </table>
 <p>Windows 设置通常位于 <code>%APPDATA%\skill-cli\settings.json</code>，OAuth 锁通常位于 <code>%LOCALAPPDATA%\skill-cli\oauth-locks\</code>。macOS 分别使用 <code>~/Library/Application Support/skill-cli/</code> 与 <code>~/Library/Caches/skill-cli/</code>；Linux 分别遵循 XDG_CONFIG_HOME（默认 ~/.config）与 XDG_CACHE_HOME（默认 ~/.cache）。SKILL_CLI_HOME 只切换 settings.json 的目录，不改变 OS 凭据库或 OAuth 锁的位置。</p>
 <p>普通配置文件采用原子写入；新建目录/文件的目标权限为 0700/0600。Windows 的有效访问控制取决于 OS ACL，不能把 POSIX 模式位当作独立的 Windows 安全隔离。认证信息不自动写入规范快照；规范本身若含敏感示例，仍应由发布方清理。</p>
-<h3 id="_17">凭据怎样保护、何时会成为明文</h3>
+<h3 id="_18">凭据怎样保护、何时会成为明文</h3>
 <figure class="architecture implementation"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 865" role="img" aria-labelledby="skill-cli-credentials-title skill-cli-credentials-desc">
 <title id="skill-cli-credentials-title">凭据在哪里解密、使用与保护</title><desc id="skill-cli-credentials-desc">凭据引用保存在配置，密钥存放于系统凭据库或可信宿主。Runtime 解析引用后在内存使用明文，通过 HTTPS Header 或可信 stdio 子进程环境传递。网关客户端只持有网关令牌。</desc>
 <defs><marker id="skill-cli-credentials-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10" fill="#537184"/></marker></defs>
@@ -1375,7 +1434,7 @@ skill-cli stats --gateway http://127.0.0.1:8787
 <p>密钥在使用期间会以明文存在进程内存。当前没有保证内存擦除、阻止调试器或隔离同 OS 用户进程的机制。删除本地凭据不等于撤销上游授权；不应把 Keyring 理解为“agent 无论如何都读不到密钥”。</p>
 <p>使用 --gateway 时，agent 端只需要网关令牌，提供方凭据留在可信宿主。网关验证回环监听、Host、Origin、请求体限制与访问令牌，令牌比较使用常量时间比较；服务仍是单身份，不是多租户权限系统。若 agent 能直接读取宿主同一用户的环境或凭据库，应先由 OS/容器边界隔离，不能只依靠 CLI。</p>
 <p>源码入口：<a href="https://github.com/wolvever/skill-cli/blob/main/internal/credentials/credentials.go">凭据存储与错误处理</a>、<a href="https://github.com/wolvever/skill-cli/blob/main/internal/capability/bindings.go">模板解析</a>、<a href="https://github.com/wolvever/skill-cli/blob/main/internal/oauthclient/store.go">OAuth 分块与锁</a>、<a href="https://github.com/wolvever/skill-cli/blob/main/internal/cli/cli.go">网关限制</a>。</p>
-<h3 id="_18">调用诊断与运行统计</h3>
+<h3 id="_19">调用诊断与运行统计</h3>
 <pre><code class="language-bash">skill-cli --trace call demo.add a=2 b=3
 skill-cli --gateway http://127.0.0.1:8765 stats
 </code></pre>
@@ -1384,9 +1443,9 @@ skill-cli --gateway http://127.0.0.1:8765 stats
 <p>stdio 子进程 stderr 对 CLI 显式注入环境的值做跨写入边界脱敏；不覆盖继承的全部环境、stdout 工具结果或未知业务密钥。</p>
 </section><section id="section-14"><h2 id="14">14. 支持范围</h2>
 <p>支持 MCP stdio/HTTP/旧版 SSE 的工具调用、OpenAPI 3.0.x/3.1.x 与 Swagger 2.0 JSON/YAML、内部引用、JSON body，以及直接 HTTP。OpenAPI 支持 query form 数组/平面对象、query deepObject 平面对象、query spaceDelimited/pipeDelimited 标量数组、path/header simple 数组/平面对象和有大小限制的 multipart 内联文本字段。Swagger formData、tsv/未知 collectionFormat、OpenAPI 3.2+、外部引用、cookie 参数、二进制文件上传和复杂 URL 序列化暂不支持，详细限制见 OpenAPI 与 HTTP 章节。</p>
-<p>GraphQL、gRPC、通用 JSON-RPC、SDK 生成及 MCP 资源/提示词/任务/订阅命令未暴露。OAuth 支持显式设备授权、预注册客户端密钥和令牌撤销；企业扩展、代理/私网授权服务器仍不支持。搜索、schema 校验和契约摘要都不能证明业务意图或权限。</p>
+<p>GraphQL、gRPC、通用 JSON-RPC、SDK 生成及 MCP 资源/提示词/原生 Tasks/订阅命令未暴露。OAuth 支持显式设备授权、预注册客户端密钥和令牌撤销；企业扩展、代理/私网授权服务器仍不支持。搜索、schema 校验和契约摘要都不能证明业务意图或权限。</p>
 <p>更多：<a href="expert-guide.html">HTML 手册</a>、<a href="architecture.html">技术设计与交互图 HTML</a>、<a href="https://github.com/wolvever/skill-cli/blob/main/docs/technical-design.zh-CN.md">技术设计 Markdown</a>、<a href="https://github.com/wolvever/skill-cli/blob/main/docs/oauth.md">OAuth</a>、<a href="https://github.com/wolvever/skill-cli/blob/main/docs/credentials.md">凭据</a>、<a href="https://github.com/wolvever/skill-cli/blob/main/docs/public-mcp-walkthrough.md">公共服务</a>、<a href="https://github.com/wolvever/skill-cli/blob/main/docs/../benchmarks/DISCOVERY-RESULTS.md">历史实验</a>。</p>
-</section><section id="section-_19"><h2 id="_19">远端网关：临时身份、审批与调用确认</h2>
+</section><section id="section-_20"><h2 id="_20">远端网关：临时身份、审批与调用确认</h2>
 <p>网关仍只有搜索、获取单个 skill、调用操作三个接口，均使用 <code>/api/v1/skills</code> 前缀。上游密钥、租户权限、审批、审计与去重由独立网关负责。</p>
 <p>可信凭据代理把临时令牌写入环境变量后，Bash 和 PowerShell 均可运行以下命令。命令只保存变量名；CLI 每次启动读取当前值，不自动获取或续签网关令牌。令牌轮换会生成新的目录缓存身份。</p>
 <pre><code class="language-text">skill-cli catalog use https://gateway.example/api/v1/skills --token-env PLUGIN_GATEWAY_TOKEN

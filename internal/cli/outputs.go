@@ -13,6 +13,7 @@ import (
 	"github.com/wolvever/skill-cli/internal/capability"
 	"github.com/wolvever/skill-cli/internal/outputs"
 	"github.com/wolvever/skill-cli/internal/resultstore"
+	"github.com/wolvever/skill-cli/internal/taskqueue"
 )
 
 func addOutputFlags(root *cobra.Command, o *options) {
@@ -128,6 +129,9 @@ func printOutput(c *cobra.Command, o *options, raw []byte, original error) error
 	fail := func(message string) {
 		original = outputFault(original, message)
 		receipt = map[string]any{"invocation_attempted": o.invocationAttempted, "outcome": map[string]any{"ok": originalOK, "code": originalCode}}
+		if taskqueue.ValidID(o.taskRecoveryID) {
+			receipt["task_id"] = o.taskRecoveryID
+		}
 		raw = encode(receipt, original)
 	}
 	selected, e := outputs.Select(raw, o.selectPaths, o.maxBytes)
@@ -143,6 +147,9 @@ func printOutput(c *cobra.Command, o *options, raw []byte, original error) error
 				fail(e.Error())
 			} else {
 				receipt = map[string]any{"saved": true, "bytes": len(fileBytes) + 1}
+				if taskqueue.ValidID(o.taskRecoveryID) {
+					receipt["task_id"] = o.taskRecoveryID
+				}
 				raw = encode(receipt, original)
 			}
 		} else if o.storeResult {
@@ -155,6 +162,9 @@ func printOutput(c *cobra.Command, o *options, raw []byte, original error) error
 					fail(e.Error())
 				} else {
 					receipt = map[string]any{"ref": meta.Ref, "bytes": meta.Bytes, "created_at": meta.Created, "expires_at": meta.Expires}
+					if taskqueue.ValidID(o.taskRecoveryID) {
+						receipt["task_id"] = o.taskRecoveryID
+					}
 					raw = encode(receipt, original)
 				}
 			}
@@ -172,6 +182,9 @@ func printOutput(c *cobra.Command, o *options, raw []byte, original error) error
 			code = "UPSTREAM_ERROR"
 		}
 		compact := map[string]any{"invocation_attempted": o.invocationAttempted, "outcome_ok": originalOK}
+		if taskqueue.ValidID(o.taskRecoveryID) {
+			compact["task_id"] = o.taskRecoveryID
+		}
 		if gateway, ok := sourceEnvelope.Meta["gateway"].(map[string]any); ok {
 			if id, ok := gateway["invocation_id"].(string); ok && len(id) == 36 {
 				compact["invocation_id"] = id
@@ -187,6 +200,12 @@ func printOutput(c *cobra.Command, o *options, raw []byte, original error) error
 		}
 		if int64(len(b))+1 > limit {
 			// IDs are fixed-size, but caller-supplied fault codes may be long.
+			b, _ = json.Marshal(map[string]any{"ok": false, "code": "RESULT_OUTPUT_FAILED", "data": compact})
+		}
+		if int64(len(b))+1 > limit && taskqueue.ValidID(o.taskRecoveryID) && compact["ref"] != nil {
+			// A future composite response can contain three IDs. Prioritize the
+			// newly created task and local result handles over prior invocation ID.
+			delete(compact, "invocation_id")
 			b, _ = json.Marshal(map[string]any{"ok": false, "code": "RESULT_OUTPUT_FAILED", "data": compact})
 		}
 		if int64(len(b))+1 > limit {

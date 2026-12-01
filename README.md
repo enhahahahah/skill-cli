@@ -111,7 +111,8 @@ The last two commands return the same issue-search data through MCP and OpenAPI.
 | `call <provider.operation> --args @file --expect-contract HASH` | Require a matching fresh contract/config digest and valid arguments, then invoke once |
 | `request <provider> <method> </path>` | HTTP request with optional `--query`, `--header`, `--body` |
 | `result list / get <ref> / delete <ref>` | Manage explicitly saved, expiring profile-scoped local results |
-| `serve` | Persistent gateway for one trusted configuration and principal |
+| `serve` | Persistent gateway for one trusted configuration and principal; --tasks explicitly enables memory-only jobs |
+| `task start / start-request / status / wait / cancel` | Background gateway calls with bounded workers/queue, generation leases and no automatic replay; not native MCP Tasks |
 | `auth set <name> --stdin\|--from-env NAME [--replace]` | Store/rotate one named OS keyring item; never print its value |
 | `auth status [name] [--check]` | Check source readiness; command sources run only with `--check` |
 | `auth delete <name>` | Delete one local OS item; does not revoke the upstream token |
@@ -246,7 +247,7 @@ Swagger 2.0 uses the same `import NAME -type=openapi` command. See [examples/swa
 
 Unsupported forms fail before the HTTP call: Swagger formData and unsupported collectionFormat (including tsv), OpenAPI 3.2+, external references, cookie parameters, `allowReserved`, parameter `content`, matrix/label styles, nested URL/header arrays or objects, multipart binary files and multipart encoding overrides. Path/operation server overrides are also unsupported. `securitySchemes` do not automatically authenticate; use explicit credential bindings. Distinct exploded query parameters cannot collide on a key. Header component commas/equals are rejected because there is no standard header percent-decoding step. `describe` bundles transitively referenced schemas and includes multipart input.
 
-GraphQL, gRPC, general JSON-RPC, semantic search, SDK/CLI generation, async tasks, prompts/resources/subscriptions, cross-principal session pools, audit logging, rate limits, and approval policies remain roadmap items. Initial OAuth login/refresh supports remote MCP with published metadata and public-client registration options; explicit device grants, operator-supplied confidential clients and token revocation are supported; enterprise extensions remain unsupported. See [OAuth scope and validation](docs/oauth.md); this is not full MCP authorization conformance. Protocol-specific interfaces should own those lifecycle features rather than overloading synchronous invocation.
+GraphQL, gRPC, general JSON-RPC, semantic search, SDK/CLI generation, native MCP Tasks, prompts/resources/subscriptions, cross-principal session pools, audit logging, rate limits, and approval policies remain roadmap items. Initial OAuth login/refresh supports remote MCP with published metadata and public-client registration options; explicit device grants, operator-supplied confidential clients and token revocation are supported; enterprise extensions remain unsupported. See [OAuth scope and validation](docs/oauth.md); this is not full MCP authorization conformance. Protocol-specific interfaces should own those lifecycle features rather than overloading synchronous invocation.
 
 ## Development and provenance
 
