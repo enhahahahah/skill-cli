@@ -32,6 +32,16 @@ skill-cli version
 
 已有仓库直接构建，不必重复克隆。PATH 设置仅影响当前终端。`version` 返回 JSON 版本、平台、架构与 installation_method；官方独立包和普通源码构建为 standalone，版本化 go install 为 go。`--version` 返回纯文本。
 
+### 按需查询命令接口
+
+```bash
+skill-cli capabilities
+skill-cli capabilities call
+skill-cli capabilities auth login
+```
+
+该接口返回当前可执行文件的 interface schema 版本、命令和所选命令的参数定义。它不读取配置/凭据，不连接提供方，配置损坏时仍可使用；返回声明的参数默认值，不返回本次命令行输入或保存的秘密。它描述 CLI 语法，不证明某个插件的权限或功能。较早发行版若没有该命令，可使用 version 与 --help 查询。
+
 ## 2. 快速开始
 
 终端 A 启动本地服务，Bash 与 PowerShell 命令相同：
