@@ -350,7 +350,11 @@ func (r *Runtime) Execute(ctx context.Context, req Request) (any, error) {
 				}
 				out = matches
 			} else {
-				out = NewSearchIndex(out, r.config.Providers).Search(req.Query)
+				index, err := NewSearchIndexWithAliases(out, r.config.Providers, r.config.SearchAliases)
+				if err != nil {
+					return nil, err
+				}
+				out = index.Search(req.Query)
 			}
 		}
 		if req.Limit > 0 && len(out) > req.Limit {

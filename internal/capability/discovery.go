@@ -235,7 +235,11 @@ func (r *Runtime) searchProviders(req Request) (any, error) {
 		}
 		caps = matches
 	} else {
-		caps = NewSearchIndex(caps, nil).Search(req.Query)
+		index, err := NewSearchIndexWithAliases(caps, nil, r.config.SearchAliases)
+		if err != nil {
+			return nil, err
+		}
+		caps = index.Search(req.Query)
 	}
 	if req.Limit > 0 && len(caps) > req.Limit {
 		caps = caps[:req.Limit]

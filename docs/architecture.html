@@ -911,7 +911,7 @@ Content-Type: application/json
 <tbody>
 <tr>
 <td>本地 BM25</td>
-<td>search.go 自写 Go 标准库实现，k1=1.2、b=0.75；没有第三方检索库或向量模型</td>
+<td>search.go + search_language.go，自写 Go 标准库实现，k1=1.2、b=0.75；汉字二元片段与有界别名扩展，没有第三方检索库或向量模型</td>
 </tr>
 <tr>
 <td>BM25 索引</td>
@@ -943,6 +943,12 @@ Content-Type: application/json
 </tr>
 </tbody>
 </table>
+<h3 id="_1">中文检索与术语别名</h3>
+<p>主索引保留英文、camelCase、标识符切分与完整 ID 优先规则，中英文交界额外切开。辅助索引把连续汉字切成重叠二元片段，不依赖词典、模型下载、SQLite 或后台服务。辅助统计独立于主 BM25，得分权重 0.35，避免改变纯英文检索的文档长度统计。不索引通用单汉字；查询含多个不同片段时，纯片段候选至少命中两个，防止“人工智能”仅凭“智能”匹配“智能手机”。这仍是词法检索，不能保证识别动作反义、否定或跨语言概念。</p>
+<p>每个字段最多读取 4,096 个 rune，每个工具最多保留 2,048 个不同汉字片段；查询最多读取前 128 个 rune，保留 64 个片段。这些限制只作用于辅助片段，原有主索引继续处理完整文本。相同字段中重复片段只记一次，降低重复元数据造成的膨胀。</p>
+<p>可信本地配置可以设置顶层 <code>search_aliases</code>，例如 <code>{"工单":["issue"],"加法":["add"]}</code>。匹配原始查询后，目标词以 0.6 查询权重加入；不递归展开、不修改参数或授权。中文来源按字面短语匹配；英文来源检查字母/数字边界，issue 不匹配 reissue。最多 128 个来源，每个 1–4 个目标，每项 64 rune，总 UTF-8 字节数 16 KiB，每次查询最多新增 64 个索引特征。大小写归一后的重复来源/目标、空值与控制字符被拒绝。索引持有配置副本，外部修改映射不改变已有索引。</p>
+<p>远程配置不得提供 <code>search_aliases</code>；全局远端目录查询原样交给网关。单 skill 本地检索使用汉字片段但不加载原生配置别名，避免目录模式隐式读取无关配置。别名是检索元数据，不是命令、环境变量模板或权限策略。调用仍需 describe/schema 检查和服务端鉴权。</p>
+<p>回归测试固定 30 个中文动作/对象查询和 15 个字面干扰/单字/无关负例，检查 Top1、Recall@5 与误召回，同时保留英文排序、拼写回退、完整 ID 优先测试；这些是受控词法测试，不代表实际模型任务成功率。</p>
 <figure class="diagram" id="figure-skill-cli-credentials"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 865" role="img" aria-labelledby="skill-cli-credentials-title skill-cli-credentials-desc">
 <title id="skill-cli-credentials-title">凭据在哪里解密、使用与保护</title><desc id="skill-cli-credentials-desc">凭据引用保存在配置，密钥存放于系统凭据库或可信宿主。Runtime 解析引用后在内存使用明文，通过 HTTPS Header 或可信 stdio 子进程环境传递。网关客户端只持有网关令牌。</desc>
 <defs><marker id="skill-cli-credentials-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10" fill="#537184"/></marker></defs>
