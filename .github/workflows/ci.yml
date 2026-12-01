@@ -31,5 +31,7 @@ jobs:
       - run: python scripts/credential_smoke.py
       - if: runner.os == 'Windows'
         run: python scripts/credential_smoke.py --keyring
+      - if: runner.os == 'Windows'
+        run: python scripts/catalog_smoke.py
       - if: runner.os == 'Linux'
         run: go test -race ./...

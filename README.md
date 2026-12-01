@@ -15,7 +15,7 @@ Explicit [MCP OAuth login](docs/oauth.md) now supports discovery, PKCE, a loopba
 
 中文完整操作手册（Bash / PowerShell 双版本）：[usage.zh-CN.md](docs/usage.zh-CN.md)。
 
-按需插件目录与版本管理技术方案：[Markdown](docs/technical-design.zh-CN.md) · [离线 HTML 架构与交互图](docs/architecture.html)。远端 `/api/v1/skills` 目录接口为设计契约，尚未实现。
+按需插件目录与版本管理技术方案：[Markdown](docs/technical-design.zh-CN.md) · [离线 HTML 架构与交互图](docs/architecture.html)。客户端已支持远端 `/api/v1/skills` 三接口；网关服务需按契约另行部署。使用 `catalog use URL --credential NAME` 保存默认目录，或显式传 `--catalog URL --catalog-credential NAME`。
 
 ## Configuration distribution and maintenance
 
@@ -32,7 +32,9 @@ skill-cli upgrade --check
 
 Example domains are deployment templates. Configuration selection is explicit `--config`, then saved `config_source`, then the current `skill-cli.json`. Remote configuration accepts HTTPS without query/credentials, resolves relative spec URLs, and rejects local executable/skill-file references. `config sync` publishes a normalized local snapshot atomically; optional `--sha256` checks that normalized snapshot. Remote specs can be reimported with `--replace`. Configuration and provider authentication are separate; private configuration downloads are not yet authenticated.
 
-The updater pins `wolvever/skill-cli` stable GitHub Releases, verifies platform binary checksums and prevents downgrades. The tag workflow produces six platform binaries and `checksums.txt`. No official Release exists yet: actual online upgrades remain unverified and report `UPDATE_UNAVAILABLE` until one is published. SHA-256 checksums are not publisher signatures. Explicit proxy settings cover ordinary network clients and updates; OAuth retains its direct, DNS-checked path. See the Chinese manual for deployment and server-side authorization boundaries.
+Use `skill-cli upgrade`, `skill-cli upgrade 0.2.0`, or the `update` alias. The updater pins `wolvever/skill-cli` stable GitHub Releases, verifies checksums and OS/architecture, probes the candidate's version, and retains a backup with post-install rollback. Versioned Go installs and detected package-manager paths return their original upgrade instructions instead of being overwritten. `--check` reports availability without replacing the executable. See the [upgrade usage guide](docs/usage.zh-CN.md).
+
+The tag workflow produces six platform binaries and `checksums.txt`. No official Release exists yet: actual online upgrades remain unverified and report `UPDATE_UNAVAILABLE` until one is published. SHA-256 checksums are not publisher signatures. Explicit proxy settings cover ordinary network clients and updates; OAuth retains its direct, DNS-checked path. See the Chinese manual for deployment and server-side authorization boundaries.
 
 ## Try it locally
 

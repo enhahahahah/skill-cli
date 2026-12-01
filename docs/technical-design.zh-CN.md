@@ -2,7 +2,7 @@
 
 本方案面向数千个插件：服务端搜索摘要，CLI 按需获取一个 skill 的 JSON 配置及其中操作定义，再调用目标操作。再次使用时通过条件请求检查版本，不同步整个目录。所有插件网关接口统一使用 **`/api/v1/skills`** 前缀，搜索写作 `GET /api/v1/skills?q=...`。
 
-本文区分现有实现与拟新增协议。CLI 的本地配置、MCP/OpenAPI/HTTP 调用、BM25、Keyring、OAuth 和本机单身份网关已经实现；远端目录搜索、单 skill 下载、版本缓存及统一调用适配属于本设计，尚未接入 CLI。文中的远端接口是待实现契约，不表示当前服务已经上线。
+本文区分现有实现与拟新增协议。CLI 的本地配置、MCP/OpenAPI/HTTP 调用、BM25、Keyring、OAuth 和本机单身份网关已经实现；远端目录搜索、单 skill 下载、版本缓存及统一调用适配已在 CLI 实现；远端插件网关服务需要另行按契约部署，本文不表示生产网关已经上线。
 
 ## 1. 目标与边界
 
@@ -43,7 +43,7 @@
 | 发现与检索 | Go 自写 BM25 与 trigram 回退；匿名元数据内存缓存 | 远端跨插件搜索；本地仅检索已取得的工具和 skill |
 | 协议适配 | 官方 MCP Go SDK、kin-openapi、Go net/http | 使用固定 invoke 路径；请求体携带 revision，供应商适配由网关完成 |
 | 凭据与 OAuth | go-keyring、环境变量、秘密管理器命令、PKCE/刷新 | 将网关身份与目录缓存身份绑定；不从配置中接受新认证来源 |
-| 本地目录缓存 | 尚未实现跨进程的 skill 配置缓存 | 按身份、skill、revision 保存少量 JSON；原子更新指针 |
+| 本地目录缓存 | 已实现跨进程的 skill 配置缓存 | 按网关/令牌摘要分区，原子保存完整配置、身份视图、revision 与 ETag |
 
 核心概念：
 
@@ -399,18 +399,19 @@ CLI 重新 GET 该 skill 并检查新定义，但不自动重放有副作用操�
 
 ![单 skill 缓存状态机](assets/gateway-cache-state.svg)
 
-客户端只缓存访问过的 skill；第一阶段用 JSON 文件与内存索引，不引入 SQLite。建议缓存键为网关地址、账号、visibility_id、skill ID 和 revision。目录组件使用摘要/固定编码，不把远端 ID 原样拼接成文件路径。
+客户端只缓存访问过的 skill，用 JSON 文件与内存索引，不引入 SQLite。实际分区使用网关 URL 摘要与 URL+令牌摘要；每个 skill 的 current.json 原子保存身份摘要、visibility_id、revision、ETag 与完整 operations。目录组件使用摘要，不把远端 ID 原样拼接成文件路径。
 
 ```text
 <UserCacheDir>/skill-cli/registries/
-  <gateway-hash>/<account-hash>/<visibility-hash>/
-    active.json
-    skills/<skill-id-hash>/<revision-hash>/skill.json
+  <gateway-hash>/<gateway-token-hash>/
+    skills/<skill-id-hash>/
+      current.json
+      current.lock
 ```
 
-skill.json 包含该 skill 的 operations。写临时文件并完整校验后，再原子发布文件和当前指针；并发写入加本地锁。没有完整缓存文件时不能接受 304，应重新获取响应体。切换账号或可见范围时切换分区，不携带另一分区的 ETag。
+current.json 包含该 skill 的 operations 和校验元数据。完整校验后原子替换这个单文件，并发访问使用文件锁；不单独发布会与配置不一致的指针。没有完整缓存时不接受 304。令牌变化切换分区；304 必须带与缓存一致的 visibility header，否则明确失败，不回退旧配置。
 
-令牌轮换不必然等于账号变化；visibility_id 是服务端视图标识，不是授权令牌。默认在线调用需要实时确认当前权限；本地缓存和旧 revision 不构成离线执行许可。
+当前实现保守地按令牌摘要隔离，轮换令牌也重新建立缓存，不尝试推断两个令牌是否属于同一账号。visibility_id 是服务端视图标识，不是授权令牌。默认在线调用需要实时确认当前权限；本地缓存和旧 revision 不构成离线执行许可。
 
 ![撤权后缓存不能绕过授权](assets/gateway-auth-sequence.svg)
 
@@ -422,7 +423,7 @@ skill.json 包含该 skill 的 operations。写临时文件并完整校验后，
 | BM25 索引 | 每次搜索在内存构建，不落盘；远端跨插件搜索由网关维护 |
 | 匿名工具目录缓存 | 已实现；Runtime 内存中的 Capability JSON + TTL + generation，默认 TTL=0 |
 | Provider/MCP 会话 | 已实现；Runtime 内复用，结束时关闭 |
-| 单 skill 配置磁盘缓存 | 本方案拟新增；按身份和版本保存少量 JSON，区别于现有内存目录缓存 |
+| 单 skill 配置磁盘缓存 | 已实现；按网关/令牌摘要隔离，原子保存最新配置与版本，不保留历史配置文件 |
 | OpenAPI 导入快照 | 已实现；配置旁 .skill-cli-specs/，与远端三接口设计独立 |
 | OAuth 锁文件 | 已实现；UserCacheDir/skill-cli/oauth-locks/，不保存 token |
 | 业务结果 | 不默认作为元数据缓存保存 |
@@ -437,15 +438,20 @@ skill.json 包含该 skill 的 operations。写临时文件并完整校验后，
 
 ## 11. CLI 体验与错误处理
 
-agent 仍使用 search → describe → call。目录连接配置完成后，由 CLI 内部调用三个远端接口，agent 不手工执行下载、版本同步或规范导入。远端目录接入尚未实现，以下是目标体验：
+agent 仍使用 search → describe → call。目录连接配置完成后，由 CLI 内部调用三个远端接口，agent 不手工执行下载、版本同步或规范导入。远端目录客户端已实现，网关部署后可执行：
 
 ```bash
+# 由可信环境提供网关 Token，然后存入系统凭据库
+skill-cli auth set work-catalog --from-env SKILL_GATEWAY_TOKEN
+skill-cli catalog use https://gateway.example.com/api/v1/skills --credential work-catalog
 skill-cli search "读取 GitHub 用户信息" --limit 5
 skill-cli describe github.get_me
 skill-cli call github.get_me
 ```
 
-search 调用搜索接口；describe 按需获取/复用 github 的配置，再在本地取 get_me 的 schema；call 在本地验证后调用 github/invoke，附带所使用的 revision。配置里的其他操作定义不会全部输出给模型。
+search 调用搜索接口；describe 按需获取/复用 github 的配置，再在本地取 get_me 的 schema；call 在本地验证后调用 github/invoke，附带所使用的 revision。配置里的其他操作定义不会全部输出给模型。search 默认返回网关 skill 摘要并保留 next_cursor，后续页使用 --cursor；search --provider github 则只拉取该 skill 并在本地对其操作做 BM25 排序。list --tools 不在远端目录模式提供。
+
+plan、call --dry-run 只校验不调用；--expect-contract 比较包含网关 URL、身份摘要、visibility、revision 和操作 schema 的契约。REVISION_CHANGED 时重新读取配置并报告当前 revision，但不会第二次 invoke。catalog status 查看保存的入口，catalog clear 退出远端目录默认模式；config use 也会切回本地模式。显式 --config 或 --gateway 不会误用保存的目录，--catalog 与显式 --config/--gateway 同时出现会报错。
 
 | HTTP / code | 客户端处理 |
 |---|---|
@@ -471,5 +477,19 @@ search 调用搜索接口；describe 按需获取/复用 github 的配置，再�
 | token 与性能测量 | 区分网络下载、内存 schema 与模型输出，报告真实请求数 |
 
 一个 skill 的 schema 特别大时，应先限制响应大小、压缩传输并合理拆分 skill。第一阶段按 skill 加载，单工具 schema 懒加载、历史版本 API、批量 delta 和 MCP 兼容入口都不在必要接口范围，后续根据测量再增加。
+
+## 13. CLI 可执行文件升级
+
+CLI 升级与 skill revision 更新是独立流程。upgrade/update 只管理本机可执行文件；不会触发插件调用、改变提供方凭据或自动更新运行中的 serve 进程。此功能已经实现，不属于远端三个目录接口的待实现范围。
+
+流程为：识别安装来源 → 获取稳定 Release 元数据 → 验证平台资产和 SHA-256 → 校验 ELF/Mach-O/PE 与架构 → 同目录暂存并运行 version → 保留旧文件、替换、再次验证 → 成功或回滚。--check 在资产元数据检查后返回，不替换可执行文件。
+
+安装来源判断参考 Codex/OpenCode 的安装上下文设计：独立二进制可自替换；go install 的版本化构建与识别出的包管理器路径交还原安装方式。升级使用固定官方仓库，不执行下载的 shell 安装脚本，没有后台自动更新，也不自动提权。
+
+Windows 保留旧路径备份，使用改名与恢复步骤；Unix 备份旧内容后同目录原子替换。目标摘要与更新锁用于发现并发修改。候选 version 检查有期限和输出上限，安装后校验失败尝试恢复旧文件；恢复失败明确返回备份路径。
+
+关键实现：internal/cli/upgrade.go、upgrade_installation.go、upgrade_verify.go。集成测试编译真实候选程序，并启动一个测试程序副本执行运行中自替换，避免只测试静态文件写入。线上项目尚无正式 Release 时返回 UPDATE_UNAVAILABLE，不把本地 fixture 验证当作生产下载验证。
+
+升级命令、备份和失败恢复说明见[使用手册](usage.zh-CN.md)。
 
 相关文档：[使用手册](usage.zh-CN.md)、[HTML 使用手册](expert-guide.html)、[HTML 技术设计与交互图](architecture.html)。

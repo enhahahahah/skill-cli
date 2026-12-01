@@ -35,7 +35,7 @@ func TestUpgradeCheckChecksumAndInstallation(t *testing.T) {
 	defer srv.Close()
 	target := filepath.Join(t.TempDir(), "owned-fixture")
 	os.WriteFile(target, []byte("original"), 0700)
-	u := &updater{srv.Client(), srv.URL, func(string) error { return nil }, target, "linux", "amd64", "0.1.0-dev"}
+	u := &updater{client: srv.Client(), api: srv.URL, validateURL: func(string) error { return nil }, target: target, goos: "linux", arch: "amd64", current: "0.1.0-dev"}
 	info, e := u.run(context.Background(), "", true)
 	if e != nil || info["available"] != true || info["installed"] != false {
 		t.Fatal(info, e)

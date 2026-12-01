@@ -15,6 +15,9 @@ import (
 
 func oauthCommands(o *options) []*cobra.Command {
 	manager := func(name string) (*oauthclient.Manager, error) {
+		if o.catalogURL != "" {
+			return nil, capability.InvalidArgument("MCP OAuth commands require a native provider config; use explicit --config or catalog clear")
+		}
 		if o.gateway != "" {
 			return nil, capability.InvalidArgument("auth commands run on the trusted host; omit --gateway")
 		}

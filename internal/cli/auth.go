@@ -71,22 +71,33 @@ func authCommand(o *options) *cobra.Command {
 		if err := local(); err != nil {
 			return err
 		}
-		cfg, err := capability.LoadConfig(o.config)
-		// A named OS item can be checked before the user creates a config. An
-		// explicitly supplied missing/invalid config is never silently ignored.
-		if err != nil {
-			if len(args) != 1 || c.Root().PersistentFlags().Changed("config") {
-				return err
-			}
-			if _, statErr := os.Stat(o.config); !errors.Is(statErr, os.ErrNotExist) {
-				return err
-			}
-			cfg = capability.Config{}
+		if o.catalogURL != "" && oauth {
+			return capability.InvalidArgument("MCP OAuth commands require a native provider config; use explicit --config or catalog clear")
 		}
+		cfg := capability.Config{}
+		var err error
+		if o.catalogURL == "" {
+			cfg, err = capability.LoadConfig(o.config)
+			// A named OS item can be checked before the user creates a config. An
+			// explicitly supplied missing/invalid config is never silently ignored.
+			if err != nil {
+				if len(args) != 1 || c.Root().PersistentFlags().Changed("config") {
+					return err
+				}
+				if _, statErr := os.Stat(o.config); !errors.Is(statErr, os.ErrNotExist) {
+					return err
+				}
+				cfg = capability.Config{}
+			}
+		}
+
 		if oauth {
 			return oauthStatus(c, o, args, cfg)
 		}
 		names := []string{}
+		if o.catalogURL != "" && len(args) == 0 && o.catalogCredential != "" {
+			names = append(names, o.catalogCredential)
+		}
 		if len(args) == 1 {
 			if !credentials.ValidName(args[0]) {
 				return capability.InvalidArgument("invalid credential alias")

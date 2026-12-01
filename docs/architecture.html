@@ -1,8 +1,8 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="skill-cli 技术设计：按需插件目录、三个 /api/v1/skills 接口、条件版本检查、内部模块与凭据边界。"><title>skill-cli 技术设计 · 架构与交互图</title><style>
 :root{--ink:#233e50;--muted:#5b7180;--line:#dce5eb;--blue:#165ea8}*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:24px}body{margin:0;color:var(--ink);background:#fff;font:16px/1.85 system-ui,"Microsoft YaHei",sans-serif}a{color:var(--blue);text-underline-offset:3px}header{border-bottom:1px solid var(--line);background:#f5f8fb}.bar{max-width:1160px;margin:auto;padding:17px 30px;display:flex;gap:24px;align-items:center}.brand{font:700 21px Consolas,monospace;text-decoration:none;color:var(--ink)}.bar span{color:var(--muted);font-size:14px}.bar a:last-child{margin-left:auto;font-size:14px}.page{max-width:1160px;margin:auto;padding:28px 30px 70px}main{max-width:1040px}h1{font-size:34px;line-height:1.5;font-weight:650;margin:10px 0 20px}h2{font-size:26px;line-height:1.6;margin:0 0 18px;font-weight:650}h3{font-size:20px;margin:26px 0 12px}p{margin:12px 0 19px}section{padding:30px 0;border-bottom:1px solid var(--line)}section:first-child{padding-top:0}.intro{font-size:13px;color:var(--muted)}.tools{display:flex;gap:12px;margin:18px 0}.tools input{flex:1;min-width:0;padding:8px 12px;border:1px solid #aebec9;border-radius:5px;font:inherit}button{font:14px system-ui;cursor:pointer;background:white;border:1px solid #b6c7d4;border-radius:5px;padding:8px 12px;color:var(--ink)}details{border:1px solid var(--line);border-radius:6px;background:#f8fafc;padding:16px 20px;margin:22px 0}summary{cursor:pointer;font-weight:650}nav{display:grid;grid-template-columns:1fr 1fr;gap:6px 22px;margin-top:13px}nav a{font-size:14px;text-decoration:none}pre{position:relative;overflow:auto;padding:42px 18px 18px;margin:20px 0 26px;border:1px solid var(--line);border-radius:6px;background:#f5f7fa;font:14px/1.7 Consolas,monospace}code{background:#eff3f6;padding:2px 4px;font:0.9em Consolas,monospace;border-radius:3px}pre code{font:inherit;background:none;padding:0}.copy{position:absolute;right:9px;top:7px;font-size:12px;padding:3px 10px}.table-wrap{overflow:auto}table{border-collapse:collapse;width:100%;font-size:14px;margin:18px 0 25px}th,td{border:1px solid var(--line);text-align:left;vertical-align:top;padding:10px 12px}th{background:#f4f7fa}.diagram{margin:24px 0;border:1px solid var(--line);border-radius:8px;padding:12px;overflow:auto;background:white}.diagram svg{display:block;width:100%;height:auto;min-width:680px}.zoom{display:block;margin:10px 0 0 auto;font-size:12px}li{margin:7px 0}dialog{width:min(1500px,96vw);max-height:94vh;padding:18px;border:1px solid var(--line);border-radius:9px}dialog::backdrop{background:#1a304bb8}dialog img{display:block;width:100%;height:auto}dialog .close{position:sticky;top:0;display:block;margin-left:auto;background:white;z-index:1}#empty{padding:15px;background:#fff5db}footer{color:var(--muted);font-size:13px;padding-top:25px}button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #81b4ef;outline-offset:3px}#notice{position:fixed;right:20px;bottom:20px;background:#243d50;color:#fff;border-radius:5px;padding:8px 15px}#notice:empty{display:none}@media(max-width:650px){.page,.bar{padding-left:17px;padding-right:17px}.bar{flex-wrap:wrap;gap:12px}nav{grid-template-columns:1fr}h1{font-size:28px}h2{font-size:23px}.tools{flex-wrap:wrap}.tools input{flex-basis:100%}pre{font-size:12px}.diagram{padding:6px}}@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}@media print{header,.tools,details,.copy,.zoom,dialog,#notice{display:none}.page{padding:0}section[hidden]{display:block!important}.diagram svg{min-width:0}.diagram{break-inside:avoid;border:0;padding:0}h2,h3{break-after:avoid}pre{white-space:pre-wrap;padding:12px}a{color:inherit}section{padding:20px 0}}
-</style></head><body><header><div class="bar"><a class="brand" href="#design">skill-cli</a><span>技术设计 / 架构与交互图</span><a href="expert-guide.html">使用手册</a></div></header><div class="page"><p class="intro">技术设计文档 · 现有实现与拟新增协议分开说明 · 2026-12-01</p><div class="tools"><input id="filter" type="search" aria-label="搜索设计章节" placeholder="搜索：API、版本、缓存、撤权、BM25…"><button id="print" type="button">打印 / 保存 PDF</button></div><details open><summary>图示索引（9 张）</summary><nav><a href="#figure-gateway-lazy-architecture">按需目录：先发现，再获取，再调用</a><a href="#figure-skill-cli-module-design">skill-cli 模块设计</a><a href="#figure-gateway-search-sequence">交互一：搜索摘要 → 选择一个 skill</a><a href="#figure-gateway-invoke-sequence">交互二：describe 读配置，call 走统一 invoke</a><a href="#figure-gateway-revision-sequence">交互五：读取后发生升级，拒绝旧版本调用</a><a href="#figure-gateway-delta-sequence">交互三：使用时检查版本，不批量同步</a><a href="#figure-gateway-cache-state">单 skill 缓存状态机</a><a href="#figure-gateway-auth-sequence">交互四：撤权后，缓存和 ETag 不能放行</a><a href="#figure-skill-cli-credentials">凭据在哪里解密、使用与保护</a></nav></details><details><summary>文档目录</summary><nav><a href="#1">1. 目标与边界</a><a href="#2">2. 总体架构</a><a href="#3-skill-cli">3. skill-cli 内部模块</a><a href="#4">4. 第一阶段只提供三个接口</a><a href="#5">5. 搜索：只返回少量摘要</a><a href="#6-skill">6. 按需获取单个 skill</a><a href="#7">7. 调用插件：一个统一入口</a><a href="#8">8. 版本更新：按使用触发条件请求</a><a href="#9">9. 本地缓存与身份隔离</a><a href="#10">10. 现有模块、存储与密钥保护</a><a href="#11-cli">11. CLI 体验与错误处理</a><a href="#12">12. 验证标准与后续扩展</a></nav></details><p id="empty" hidden>没有找到匹配章节。</p><main id="design"><section><h1 id="skill-cli">skill-cli 技术设计：按需插件目录与版本管理</h1>
+</style></head><body><header><div class="bar"><a class="brand" href="#design">skill-cli</a><span>技术设计 / 架构与交互图</span><a href="expert-guide.html">使用手册</a></div></header><div class="page"><p class="intro">技术设计文档 · 现有实现与拟新增协议分开说明 · 2026-12-01</p><div class="tools"><input id="filter" type="search" aria-label="搜索设计章节" placeholder="搜索：API、版本、缓存、撤权、BM25…"><button id="print" type="button">打印 / 保存 PDF</button></div><details open><summary>图示索引（9 张）</summary><nav><a href="#figure-gateway-lazy-architecture">按需目录：先发现，再获取，再调用</a><a href="#figure-skill-cli-module-design">skill-cli 模块设计</a><a href="#figure-gateway-search-sequence">交互一：搜索摘要 → 选择一个 skill</a><a href="#figure-gateway-invoke-sequence">交互二：describe 读配置，call 走统一 invoke</a><a href="#figure-gateway-revision-sequence">交互五：读取后发生升级，拒绝旧版本调用</a><a href="#figure-gateway-delta-sequence">交互三：使用时检查版本，不批量同步</a><a href="#figure-gateway-cache-state">单 skill 缓存状态机</a><a href="#figure-gateway-auth-sequence">交互四：撤权后，缓存和 ETag 不能放行</a><a href="#figure-skill-cli-credentials">凭据在哪里解密、使用与保护</a></nav></details><details><summary>文档目录</summary><nav><a href="#1">1. 目标与边界</a><a href="#2">2. 总体架构</a><a href="#3-skill-cli">3. skill-cli 内部模块</a><a href="#4">4. 第一阶段只提供三个接口</a><a href="#5">5. 搜索：只返回少量摘要</a><a href="#6-skill">6. 按需获取单个 skill</a><a href="#7">7. 调用插件：一个统一入口</a><a href="#8">8. 版本更新：按使用触发条件请求</a><a href="#9">9. 本地缓存与身份隔离</a><a href="#10">10. 现有模块、存储与密钥保护</a><a href="#11-cli">11. CLI 体验与错误处理</a><a href="#12">12. 验证标准与后续扩展</a><a href="#13-cli">13. CLI 可执行文件升级</a></nav></details><p id="empty" hidden>没有找到匹配章节。</p><main id="design"><section><h1 id="skill-cli">skill-cli 技术设计：按需插件目录与版本管理</h1>
 <p>本方案面向数千个插件：服务端搜索摘要，CLI 按需获取一个 skill 的 JSON 配置及其中操作定义，再调用目标操作。再次使用时通过条件请求检查版本，不同步整个目录。所有插件网关接口统一使用 <strong><code>/api/v1/skills</code></strong> 前缀，搜索写作 <code>GET /api/v1/skills?q=...</code>。</p>
-<p>本文区分现有实现与拟新增协议。CLI 的本地配置、MCP/OpenAPI/HTTP 调用、BM25、Keyring、OAuth 和本机单身份网关已经实现；远端目录搜索、单 skill 下载、版本缓存及统一调用适配属于本设计，尚未接入 CLI。文中的远端接口是待实现契约，不表示当前服务已经上线。</p>
+<p>本文区分现有实现与拟新增协议。CLI 的本地配置、MCP/OpenAPI/HTTP 调用、BM25、Keyring、OAuth 和本机单身份网关已经实现；远端目录搜索、单 skill 下载、版本缓存及统一调用适配已在 CLI 实现；远端插件网关服务需要另行按契约部署，本文不表示生产网关已经上线。</p>
 </section><section><h2 id="1">1. 目标与边界</h2>
 <table>
 <thead>
@@ -56,7 +56,7 @@
 <rect x="30" y="202" width="1060" height="306" rx="10" fill="#f2f7fb" stroke-dasharray="7 5"/>
 <text x="50" y="236" class="heading">skill-cli / 可选的本机 serve · 单身份执行上下文</text>
 <rect x="52" y="264" width="320" height="124" rx="8" fill="white"/>
-<text x="69" y="295" class="heading">目录客户端【设计】</text>
+<text x="69" y="295" class="heading">目录客户端【已实现】</text>
 <text x="69" y="324" class="detail">服务端搜索 top-k 摘要</text>
 <text x="69" y="349" class="detail">按需 GET 一个 skill JSON</text>
 <text x="69" y="374" class="detail">配置内包含操作 schema</text>
@@ -67,7 +67,7 @@
 <text x="417" y="374" class="detail">MCP / OpenAPI / HTTP 适配</text>
 <rect x="748" y="264" width="320" height="124" rx="8" fill="white"/>
 <text x="765" y="295" class="heading">缓存与凭据</text>
-<text x="765" y="324" class="detail">磁盘 skill JSON【设计】</text>
+<text x="765" y="324" class="detail">磁盘 skill JSON【已实现】</text>
 <text x="765" y="349" class="detail">内存 BM25 / 会话【现有】</text>
 <text x="765" y="374" class="detail">网关令牌：OS/可信宿主</text>
 <text x="53" y="431" class="note">只获取访问过的内容；不拉取完整目录；本地不需要 SQLite / 向量数据库。</text>
@@ -102,7 +102,7 @@
 <text x="47" y="1070" class="detail">腾讯文档、GitHub、飞书等；分别执行供应商侧权限与资源范围检查</text>
 <text x="47" y="1095" class="detail">目录发布存储与服务端检索引擎由网关选择，不成为客户端部署依赖</text>
 <path d="M560 965V1002" class="line"/>
-<text x="30" y="1156" class="note">这是目标架构。当前 CLI 已实现的内部模块、内存缓存与 Keyring 见后续两张实现图。</text>
+<text x="30" y="1156" class="note">客户端模块已实现；远端网关需另行按三个接口契约部署。</text>
 </svg><button class="zoom" type="button">放大图示</button></figure>
 <p>系统有两个不同的“网关”：</p>
 <table>
@@ -129,7 +129,7 @@
 <title id="skill-cli-module-design-title">skill-cli 模块设计</title><desc id="skill-cli-module-design-desc">命令前端通过 Runtime 协调配置、发现、凭据、协议执行；新增 Catalog Client 和按身份版本隔离的元数据磁盘缓存。现有模块实线，拟新增模块虚线。</desc>
 <style>text{font-family:system-ui,'Microsoft YaHei','PingFang SC',sans-serif;fill:#213e50}</style>
 <text x="30" y="46" font-size="26" fill="#213e50" font-weight="650">skill-cli 模块设计</text>
-<text x="30" y="77" font-size="17" fill="#526e7e">实线：现有模块 / 扩展现有模块    虚线：拟新增模块</text>
+<text x="30" y="77" font-size="17" fill="#526e7e">客户端模块已实现；远端插件网关由服务端另行部署</text>
 <rect x="30" y="105" width="1060" height="88" rx="8" fill="#edf5fb" stroke="#9fb6c5" stroke-width="2"/>
 <text x="48" y="137" font-size="20" fill="#213e50" font-weight="650">CLI 命令前端 · internal/cli · Cobra</text>
 <text x="48" y="170" font-size="18" fill="#213e50">search / list / describe / call / request；解析参数，输出统一 JSON 信封</text>
@@ -145,11 +145,11 @@
 <text x="66" y="535" font-size="17" fill="#213e50">本地 / 远程 JSON 校验</text>
 <text x="66" y="562" font-size="17" fill="#213e50">MCP / OpenAPI 导入</text>
 <text x="66" y="589" font-size="17" fill="#213e50">代理、版本与升级设置</text>
-<text x="66" y="616" font-size="17" fill="#213e50">目录连接设置：待扩展</text>
+<text x="66" y="616" font-size="17" fill="#213e50">目录连接与凭据别名设置</text>
 <rect x="397" y="466" width="326" height="187" rx="8" fill="#fff" stroke="#9fb6c5" stroke-width="2"/>
 <text x="413" y="501" font-size="20" fill="#213e50" font-weight="650">发现与搜索【扩展】</text>
 <text x="413" y="535" font-size="17" fill="#213e50">本地 BM25：自写 Go</text>
-<text x="413" y="562" font-size="17" fill="#213e50">远端跨插件搜索：待接入</text>
+<text x="413" y="562" font-size="17" fill="#213e50">远端跨插件搜索：已接入</text>
 <text x="413" y="589" font-size="17" fill="#213e50">只向 agent 返回少量摘要</text>
 <text x="413" y="616" font-size="17" fill="#213e50">describe 展示目标操作 schema</text>
 <rect x="744" y="466" width="326" height="187" rx="8" fill="#fff" stroke="#9fb6c5" stroke-width="2"/>
@@ -158,8 +158,8 @@
 <text x="760" y="562" font-size="17" fill="#213e50">go-keyring / env / command</text>
 <text x="760" y="589" font-size="17" fill="#213e50">PKCE、回调、令牌刷新</text>
 <text x="760" y="616" font-size="17" fill="#213e50">秘密不写入目录配置</text>
-<rect x="50" y="699" width="326" height="187" rx="8" fill="#fff8e9" stroke="#c19c52" stroke-width="2" stroke-dasharray="8 7"/>
-<text x="66" y="734" font-size="20" fill="#213e50" font-weight="650">Catalog Client【新增】</text>
+<rect x="50" y="699" width="326" height="187" rx="8" fill="#fff" stroke="#9fb6c5" stroke-width="2"/>
+<text x="66" y="734" font-size="20" fill="#213e50" font-weight="650">Catalog Client【已实现】</text>
 <text x="66" y="768" font-size="17" fill="#213e50">GET /api/v1/skills?q=…</text>
 <text x="66" y="795" font-size="17" fill="#213e50">按需获取单个 skill JSON</text>
 <text x="66" y="822" font-size="17" fill="#213e50">配置包含该 skill 的操作</text>
@@ -167,7 +167,7 @@
 <rect x="397" y="699" width="326" height="187" rx="8" fill="#fff" stroke="#9fb6c5" stroke-width="2"/>
 <text x="413" y="734" font-size="20" fill="#213e50" font-weight="650">元数据缓存【扩展】</text>
 <text x="413" y="768" font-size="17" fill="#213e50">现有：匿名目录内存 TTL</text>
-<text x="413" y="795" font-size="17" fill="#213e50">新增：按身份 / 版本存 JSON</text>
+<text x="413" y="795" font-size="17" fill="#213e50">磁盘：身份 / 版本 / ETag</text>
 <text x="413" y="822" font-size="17" fill="#213e50">ETag / invoke revision 校验</text>
 <text x="413" y="849" font-size="17" fill="#213e50">不缓存业务调用结果</text>
 <rect x="744" y="699" width="326" height="187" rx="8" fill="#fff" stroke="#9fb6c5" stroke-width="2"/>
@@ -181,7 +181,7 @@
 <text x="48" y="1023" font-size="20" fill="#213e50" font-weight="650">外部执行边界</text>
 <text x="48" y="1055" font-size="18" fill="#213e50">插件网关：/api/v1/skills…，持有供应商凭据并实时授权</text>
 <text x="48" y="1084" font-size="18" fill="#213e50">本地配置模式：也可直接连接 MCP / OpenAPI / HTTP 服务</text>
-<text x="30" y="1159" font-size="17" fill="#213e50">存储：系统凭据库保存秘密；Runtime 保存内存状态；目录磁盘缓存属于新增设计。</text>
+<text x="30" y="1159" font-size="17" fill="#213e50">存储：系统凭据库保存秘密；Runtime 保存内存状态；目录磁盘缓存已实现。</text>
 <text x="30" y="1194" font-size="17" fill="#213e50">检索：无第三方 BM25 库，无 SQLite，无本地向量数据库。</text>
 <text x="30" y="1229" font-size="17" fill="#213e50">客户端校验不替代服务端授权；同 OS 用户进程不能只靠 Keyring 相互隔离。</text>
 </svg><button class="zoom" type="button">放大图示</button></figure>
@@ -226,8 +226,8 @@
 </tr>
 <tr>
 <td>本地目录缓存</td>
-<td>尚未实现跨进程的 skill 配置缓存</td>
-<td>按身份、skill、revision 保存少量 JSON；原子更新指针</td>
+<td>已实现跨进程的 skill 配置缓存</td>
+<td>按网关/令牌摘要分区，原子保存完整配置、身份视图、revision 与 ETag</td>
 </tr>
 </tbody>
 </table>
@@ -857,14 +857,15 @@ Content-Type: application/json
 <path d="M940 492V601" class="line"/>
 <text x="30" y="755" class="note">同身份条件 GET 返回 304 时保持 ready；账号或 visibility 改变后使用另一缓存分区。</text>
 </svg><button class="zoom" type="button">放大图示</button></figure>
-<p>客户端只缓存访问过的 skill；第一阶段用 JSON 文件与内存索引，不引入 SQLite。建议缓存键为网关地址、账号、visibility_id、skill ID 和 revision。目录组件使用摘要/固定编码，不把远端 ID 原样拼接成文件路径。</p>
+<p>客户端只缓存访问过的 skill，用 JSON 文件与内存索引，不引入 SQLite。实际分区使用网关 URL 摘要与 URL+令牌摘要；每个 skill 的 current.json 原子保存身份摘要、visibility_id、revision、ETag 与完整 operations。目录组件使用摘要，不把远端 ID 原样拼接成文件路径。</p>
 <pre><code class="language-text">&lt;UserCacheDir&gt;/skill-cli/registries/
-  &lt;gateway-hash&gt;/&lt;account-hash&gt;/&lt;visibility-hash&gt;/
-    active.json
-    skills/&lt;skill-id-hash&gt;/&lt;revision-hash&gt;/skill.json
+  &lt;gateway-hash&gt;/&lt;gateway-token-hash&gt;/
+    skills/&lt;skill-id-hash&gt;/
+      current.json
+      current.lock
 </code></pre>
-<p>skill.json 包含该 skill 的 operations。写临时文件并完整校验后，再原子发布文件和当前指针；并发写入加本地锁。没有完整缓存文件时不能接受 304，应重新获取响应体。切换账号或可见范围时切换分区，不携带另一分区的 ETag。</p>
-<p>令牌轮换不必然等于账号变化；visibility_id 是服务端视图标识，不是授权令牌。默认在线调用需要实时确认当前权限；本地缓存和旧 revision 不构成离线执行许可。</p>
+<p>current.json 包含该 skill 的 operations 和校验元数据。完整校验后原子替换这个单文件，并发访问使用文件锁；不单独发布会与配置不一致的指针。没有完整缓存时不接受 304。令牌变化切换分区；304 必须带与缓存一致的 visibility header，否则明确失败，不回退旧配置。</p>
+<p>当前实现保守地按令牌摘要隔离，轮换令牌也重新建立缓存，不尝试推断两个令牌是否属于同一账号。visibility_id 是服务端视图标识，不是授权令牌。默认在线调用需要实时确认当前权限；本地缓存和旧 revision 不构成离线执行许可。</p>
 <figure class="diagram" id="figure-gateway-auth-sequence"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 723" role="img" aria-labelledby="gateway-auth-sequence-title gateway-auth-sequence-desc">
 <title id="gateway-auth-sequence-title">交互四：撤权后，缓存和 ETag 不能放行</title><desc id="gateway-auth-sequence-desc">从上到下表示时间；箭头为请求与响应，虚线为返回。</desc>
 <defs><marker id="gateway-auth-sequence-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10" fill="#527589"/></marker></defs>
@@ -926,7 +927,7 @@ Content-Type: application/json
 </tr>
 <tr>
 <td>单 skill 配置磁盘缓存</td>
-<td>本方案拟新增；按身份和版本保存少量 JSON，区别于现有内存目录缓存</td>
+<td>已实现；按网关/令牌摘要隔离，原子保存最新配置与版本，不保留历史配置文件</td>
 </tr>
 <tr>
 <td>OpenAPI 导入快照</td>
@@ -988,12 +989,16 @@ Content-Type: application/json
 <p>远端目录与 invoke 使用可信宿主提供的网关身份；供应商长期令牌放在远端网关。skill JSON 不能指定读取本机密钥或把令牌发送到其他来源。网关按 tenant、principal、skill、operation 和资源范围实时授权。</p>
 <p>现有 skill-cli serve 是回环地址上的单身份执行网关，负责复用 Runtime；它不等于本方案的远端插件网关。两个组件的身份与部署边界必须分别管理。</p>
 </section><section><h2 id="11-cli">11. CLI 体验与错误处理</h2>
-<p>agent 仍使用 search → describe → call。目录连接配置完成后，由 CLI 内部调用三个远端接口，agent 不手工执行下载、版本同步或规范导入。远端目录接入尚未实现，以下是目标体验：</p>
-<pre><code class="language-bash">skill-cli search &quot;读取 GitHub 用户信息&quot; --limit 5
+<p>agent 仍使用 search → describe → call。目录连接配置完成后，由 CLI 内部调用三个远端接口，agent 不手工执行下载、版本同步或规范导入。远端目录客户端已实现，网关部署后可执行：</p>
+<pre><code class="language-bash"># 由可信环境提供网关 Token，然后存入系统凭据库
+skill-cli auth set work-catalog --from-env SKILL_GATEWAY_TOKEN
+skill-cli catalog use https://gateway.example.com/api/v1/skills --credential work-catalog
+skill-cli search &quot;读取 GitHub 用户信息&quot; --limit 5
 skill-cli describe github.get_me
 skill-cli call github.get_me
 </code></pre>
-<p>search 调用搜索接口；describe 按需获取/复用 github 的配置，再在本地取 get_me 的 schema；call 在本地验证后调用 github/invoke，附带所使用的 revision。配置里的其他操作定义不会全部输出给模型。</p>
+<p>search 调用搜索接口；describe 按需获取/复用 github 的配置，再在本地取 get_me 的 schema；call 在本地验证后调用 github/invoke，附带所使用的 revision。配置里的其他操作定义不会全部输出给模型。search 默认返回网关 skill 摘要并保留 next_cursor，后续页使用 --cursor；search --provider github 则只拉取该 skill 并在本地对其操作做 BM25 排序。list --tools 不在远端目录模式提供。</p>
+<p>plan、call --dry-run 只校验不调用；--expect-contract 比较包含网关 URL、身份摘要、visibility、revision 和操作 schema 的契约。REVISION_CHANGED 时重新读取配置并报告当前 revision，但不会第二次 invoke。catalog status 查看保存的入口，catalog clear 退出远端目录默认模式；config use 也会切回本地模式。显式 --config 或 --gateway 不会误用保存的目录，--catalog 与显式 --config/--gateway 同时出现会报错。</p>
 <table>
 <thead>
 <tr>
@@ -1076,6 +1081,13 @@ skill-cli call github.get_me
 </tbody>
 </table>
 <p>一个 skill 的 schema 特别大时，应先限制响应大小、压缩传输并合理拆分 skill。第一阶段按 skill 加载，单工具 schema 懒加载、历史版本 API、批量 delta 和 MCP 兼容入口都不在必要接口范围，后续根据测量再增加。</p>
+</section><section><h2 id="13-cli">13. CLI 可执行文件升级</h2>
+<p>CLI 升级与 skill revision 更新是独立流程。upgrade/update 只管理本机可执行文件；不会触发插件调用、改变提供方凭据或自动更新运行中的 serve 进程。此功能已经实现，不属于远端三个目录接口的待实现范围。</p>
+<p>流程为：识别安装来源 → 获取稳定 Release 元数据 → 验证平台资产和 SHA-256 → 校验 ELF/Mach-O/PE 与架构 → 同目录暂存并运行 version → 保留旧文件、替换、再次验证 → 成功或回滚。--check 在资产元数据检查后返回，不替换可执行文件。</p>
+<p>安装来源判断参考 Codex/OpenCode 的安装上下文设计：独立二进制可自替换；go install 的版本化构建与识别出的包管理器路径交还原安装方式。升级使用固定官方仓库，不执行下载的 shell 安装脚本，没有后台自动更新，也不自动提权。</p>
+<p>Windows 保留旧路径备份，使用改名与恢复步骤；Unix 备份旧内容后同目录原子替换。目标摘要与更新锁用于发现并发修改。候选 version 检查有期限和输出上限，安装后校验失败尝试恢复旧文件；恢复失败明确返回备份路径。</p>
+<p>关键实现：internal/cli/upgrade.go、upgrade_installation.go、upgrade_verify.go。集成测试编译真实候选程序，并启动一个测试程序副本执行运行中自替换，避免只测试静态文件写入。线上项目尚无正式 Release 时返回 UPDATE_UNAVAILABLE，不把本地 fixture 验证当作生产下载验证。</p>
+<p>升级命令、备份和失败恢复说明见<a href="usage.zh-CN.md">使用手册</a>。</p>
 <p>相关文档：<a href="usage.zh-CN.md">使用手册</a>、<a href="expert-guide.html">HTML 使用手册</a>、<a href="architecture.html">HTML 技术设计与交互图</a>。</p></section></main><footer>接口前缀：/api/v1/skills · <a href="technical-design.zh-CN.md">Markdown 原文</a> · 图示已内嵌，无外部字体、图片或脚本依赖，可离线阅读。</footer></div><dialog id="zoom-dialog" aria-label="放大图示"><button class="close" type="button">关闭 · Esc</button><img alt=""></dialog><div id="notice" role="status" aria-live="polite"></div><script>
 const modal=document.getElementById('zoom-dialog'),img=modal.querySelector('img');document.querySelectorAll('.zoom').forEach(b=>b.addEventListener('click',()=>{const svg=b.parentElement.querySelector('svg');img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg.outerHTML);img.alt=svg.querySelector('title')?.textContent||'架构与交互图';modal.showModal()}));modal.querySelector('.close').addEventListener('click',()=>modal.close());modal.addEventListener('close',()=>img.removeAttribute('src'));
 document.querySelectorAll('table').forEach(t=>{const d=document.createElement('div');d.className='table-wrap';t.before(d);d.append(t)});let timer;document.querySelectorAll('pre').forEach(p=>{const b=document.createElement('button');b.className='copy';b.textContent='复制';b.addEventListener('click',async()=>{const c=p.querySelector('code');try{await navigator.clipboard.writeText(c.textContent);document.getElementById('notice').textContent='已复制';clearTimeout(timer);timer=setTimeout(()=>document.getElementById('notice').textContent='',1600)}catch{const r=document.createRange();r.selectNodeContents(c);const s=getSelection();s.removeAllRanges();s.addRange(r)}});p.append(b)});

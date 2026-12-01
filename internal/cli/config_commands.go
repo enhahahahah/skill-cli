@@ -55,6 +55,8 @@ func configCommand(o *options) *cobra.Command {
 					return e
 				}
 				s.ConfigSource = v
+				s.CatalogSource = ""
+				s.CatalogCredential = ""
 			case "proxy":
 				if e := hostutil.ValidateProxy(a[1]); e != nil {
 					return e
@@ -101,7 +103,12 @@ func configCommand(o *options) *cobra.Command {
 		if _, e = capability.LoadConfig(source); e != nil {
 			return printResult(c, o, nil, e)
 		}
-		e = editSettings(func(s *settings) error { s.ConfigSource = source; return nil })
+		e = editSettings(func(s *settings) error {
+			s.ConfigSource = source
+			s.CatalogSource = ""
+			s.CatalogCredential = ""
+			return nil
+		})
 		return printResult(c, o, map[string]string{"config_source": source}, e)
 	}})
 	var out, digest string
