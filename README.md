@@ -8,7 +8,7 @@ Read the standalone [visual expert guide](docs/expert-guide.html) for command ex
 
 Named credentials now support the OS keyring, environment variables and existing secret-manager commands. Agents can validate calls with `--dry-run` and request explicitly marked partial discovery with `search --best-effort`. See the [credential guide](docs/credentials.md) and [prioritized agent-calling research](docs/research/agent-calling-improvements.md).
 
-The next batch adds connection-free provider search, bounded parallel discovery, optional gateway catalog caching and validated plans with fresh contract guards. See [discovery and plans](docs/discovery-and-plans.md) and the [controlled measurements](benchmarks/DISCOVERY-RESULTS.md).
+Connection-free provider search, bounded parallel discovery, optional gateway catalog caching and validated plans with fresh contract guards are implemented. See [discovery and plans](docs/discovery-and-plans.md) and the [controlled measurements](benchmarks/DISCOVERY-RESULTS.md).
 
 Explicit [MCP OAuth login](docs/oauth.md) now supports discovery, PKCE, a loopback callback, OS keyring sessions, pre-request refresh, pre-registered confidential clients, explicit device consent and token revocation. Try the [public-service walkthrough](docs/public-mcp-walkthrough.md) or the [actionable demo error](docs/demo-errors.md). Use `--pretty` for readable JSON and `list --tools` to enumerate operations across providers.
 

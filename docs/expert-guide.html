@@ -21,6 +21,12 @@ $env:PATH = &quot;$(Join-Path $PWD 'bin');$env:PATH&quot;
 skill-cli version
 </code></pre>
 <p>已有仓库直接构建，不必重复克隆。PATH 设置仅影响当前终端。<code>version</code> 返回 JSON 版本、平台、架构与 installation_method；官方独立包和普通源码构建为 standalone，版本化 go install 为 go。<code>--version</code> 返回纯文本。</p>
+<h3 id="_1">按需查询命令接口</h3>
+<pre><code class="language-bash">skill-cli capabilities
+skill-cli capabilities call
+skill-cli capabilities auth login
+</code></pre>
+<p>该接口返回当前可执行文件的 interface schema 版本、命令和所选命令的参数定义。它不读取配置/凭据，不连接提供方，配置损坏时仍可使用；返回声明的参数默认值，不返回本次命令行输入或保存的秘密。它描述 CLI 语法，不证明某个插件的权限或功能。较早发行版若没有该命令，可使用 version 与 --help 查询。</p>
 </section><section id="section-2"><h2 id="2">2. 快速开始</h2>
 <p>终端 A 启动本地服务，Bash 与 PowerShell 命令相同：</p>
 <pre><code class="language-bash">go run ./examples/demo-server --listen 127.0.0.1:8080
@@ -36,7 +42,7 @@ skill-cli call legacy.add a=2 b=3
 <p>这些命令在两种 shell 中相同，不需要变量或 JSON 管道。预期 <code>ok:true</code>，<code>data.structuredContent.sum</code> 为 <code>5</code>。<code>demo</code> 走 Streamable HTTP，<code>legacy</code> 走旧版 SSE。</p>
 <p>服务终端按 Ctrl+C 停止；更新代码后需要重启。体验完成可执行 <code>skill-cli config unset config_source</code> 清除保存的默认来源。</p>
 </section><section id="section-3"><h2 id="3">3. 设置配置</h2>
-<h3 id="_1">本地文件与远程地址</h3>
+<h3 id="_2">本地文件与远程地址</h3>
 <pre><code class="language-bash">skill-cli config use examples/demo.json
 skill-cli config validate
 skill-cli config get config_source
@@ -51,7 +57,7 @@ skill-cli --config https://plugins.example.com/catalog/v1/config.json list
 </code></pre>
 <p>这是部署模板。新命令每次下载远程配置，失败时明确报错，不静默回退旧副本。常驻网关只在启动时加载配置，目录更新后需重启。配置下载上限 16 MiB，最长 20 秒；业务调用传入的更短期限同样生效。</p>
 <p>来源要求 HTTPS；本机回环 IP 的 HTTP 仅用于测试。来源不允许用户信息、查询参数或片段，不跟随重定向，不携带来源认证。暂不支持受保护配置下载或 BOS 预签名查询 URL；私有分发可先通过现有可信渠道下载到本地。配置内容不应包含秘密。</p>
-<h3 id="_2">按需插件网关目录</h3>
+<h3 id="_3">按需插件网关目录</h3>
 <p>已部署符合三接口契约的网关时，可以只搜索摘要、按需获取一个 skill，然后调用其中操作，不下载整个目录。以下 URL 为部署模板：</p>
 <pre><code class="language-bash">skill-cli auth set work-catalog --from-env SKILL_GATEWAY_TOKEN
 skill-cli catalog use https://gateway.example.com/api/v1/skills --credential work-catalog
@@ -66,14 +72,14 @@ skill-cli catalog clear
 <p>远端 search/list 无目标时返回 skill 摘要对象与 next_cursor，默认最多 5 项、上限 50；后续页用 --cursor。<code>search --provider github</code> 只读取该 skill 并本地搜索操作。<code>list --tools</code> 不在目录模式支持，避免连接所有插件。</p>
 <p>单 skill 配置含其 operations，describe 只输出目标 schema；call 在本地校验后发送 operation、revision、arguments。plan、--dry-run 不执行业务调用；--expect-contract 可防止身份或契约变化。上游返回 REVISION_CHANGED 时仅重新读取定义并报告差异，不重放操作。</p>
 <p>配置保存在 OS 用户缓存目录/skill-cli/registries/ 下，以网关和令牌摘要隔离，每个 skill 用 current.json 原子保存完整配置、visibility、revision 和 ETag。每次使用都向网关重新确认权限和版本；下载失败不静默使用旧副本。令牌轮换会产生新缓存分区，原始令牌不写入缓存。目录服务端需要自行部署，CLI 不内置生产插件网关。</p>
-<h3 id="_3">同步本地快照</h3>
+<h3 id="_4">同步本地快照</h3>
 <pre><code class="language-bash">skill-cli config sync https://plugins.example.com/catalog/v1/config.json --out plugins.json
 skill-cli config use plugins.json
 skill-cli config sync https://plugins.example.com/catalog/v1/config.json --out plugins.json --sha256 EXPECTED_HEX
 </code></pre>
 <p><code>EXPECTED_HEX</code> 是发布者提供的摘要占位符。摘要针对经过解析、路径规范化和缩进序列化后的配置 JSON，不是原始下载字节。校验/解析失败不覆盖目标；成功后通过同目录临时文件与原子重命名发布。</p>
 <p>同步配置不下载规范、不缓存结果。远程配置中的相对 spec 路径解析为来源地址下的绝对 URL。要取得规范快照，请使用导入命令。</p>
-<h3 id="_4">配置格式：可直接运行的完整示例</h3>
+<h3 id="_5">配置格式：可直接运行的完整示例</h3>
 <p>下面就是仓库的 <code>examples/manual.json</code>。请保存在该路径，不要保存成其他目录下同名文件，否则相对 spec/skill 路径需要相应调整。无需账号、API Key 或占位地址；从仓库根目录运行，需要 Go，并先启动快速开始中的 8080 演示服务。</p>
 <pre><code class="language-json">{
   &quot;schema_version&quot;: 1,
@@ -164,7 +170,7 @@ skill-cli request rest GET /pets/42
 </code></pre>
 <p>stdio 命令相对当前工作目录运行；spec 和 skill 文件相对配置文件解析。<code>local</code> 使用 <code>go run</code> 以便 Bash/PowerShell 共用配置。部署到不含 Go 的环境时，改为已经安装的服务器可执行文件及其真实路径。首次启动 stdio 较慢时可用 <code>--provider-timeout 0 --timeout 60s</code>。</p>
 <p>本配置包含 stdio 和本地 skill，因此只适合本地文件，不能作为远程目录直接加载。发布到 BOS/远程来源时，应移除 <code>local</code> 提供方，保留服务端 HTTP/SSE/API 入口；相对规范 URL 会基于配置来源地址解析。</p>
-<h3 id="_5">需要账号的配置：单独启用</h3>
+<h3 id="_6">需要账号的配置：单独启用</h3>
 <p>凭据/OAuth 不塞入上述免登录示例。以下都是仓库内已有的独立配置，按需启用，不要直接混合互斥认证方式：</p>
 <table>
 <thead>
@@ -705,7 +711,7 @@ skill-cli --config oauth.json auth logout linear
 </table>
 <p>账号需具备服务要求的权限。支持 PKCE S256、本机回调、state/issuer 检查和预请求刷新；普通调用不会自动弹出登录页或重放被拒绝的操作。OAuth 可搭配非 Authorization 的业务 headers，不可混用其他认证绑定。</p>
 <p>会话绑定配置来源、提供方、服务地址和 OAuth 选项，改变这些信息后需重新登录。OAuth 发现、令牌交换和刷新保持直连。飞书等配置示例见 examples/oauth.json，实际可用操作取决于服务与组织授权。</p>
-<h3 id="_6">预注册客户端、设备码与远端撤销</h3>
+<h3 id="_7">预注册客户端、设备码与远端撤销</h3>
 <p>若服务要求客户端密钥，在可信本地配置的 oauth 对象中增加以下字段。<code>client_secret_credential</code> 是系统凭据库条目的名字，不是密钥正文；先由可信环境提供变量，再保存。Bash 与 PowerShell 使用同一条 skill-cli 命令：</p>
 <pre><code class="language-bash">skill-cli auth set service-client --from-env SERVICE_CLIENT_SECRET
 </code></pre>
@@ -774,9 +780,9 @@ skill-cli --gateway http://127.0.0.1:7331 list demo --refresh
 </code></pre>
 <p>网关保留 MCP 会话；匿名工具目录的内存缓存默认关闭，TTL 非零才启用。配置了 headers、凭据、OAuth、env 的提供方，以及 stdio 提供方，不进入该缓存。TTL、列表变更通知和 refresh 触发失效；刷新失败不静默使用旧目录。这里的“目录”指工具元数据集合，不是文件夹；没有跨 CLI 进程共享的磁盘工具缓存。实现与实际存储位置见“skill-cli 内部设计”。</p>
 <p>一个网关对应一个配置与身份；配置/账号变化或连接损坏时重启，没有自动恢复、多租户连接池或完整审批引擎。auth/config/proxy/upgrade 都是在本机管理，不能远程管理可信网关宿主。</p>
-<h3 id="_7">连接恢复</h3>
+<h3 id="_8">连接恢复</h3>
 <p>常驻 Runtime 中，已经连接的 MCP 会话若在读取工具目录时明确失效，会在原有超时时间内重建连接并再读取一次。认证失败、限流、工具错误和取消不会触发这个恢复。业务 call 从不自动重放；断连返回 CONNECTION_LOST，结果可能未知，应先查询服务端状态再决定是否再次调用。若会话在 describe/plan 期间切换，可能返回 CONTRACT_CHANGED；重新检查即可。</p>
-<h3 id="_8">在不中断旧请求的情况下重载配置</h3>
+<h3 id="_9">在不中断旧请求的情况下重载配置</h3>
 <p>由可信宿主提供两个不同的随机令牌，分别用于业务调用和管理。设置了管理令牌才开放重载接口；不要把管理令牌交给 agent。下面假设这两个环境变量已经通过秘密管理器设置，值均至少 24 字符：</p>
 <pre><code class="language-bash"># Bash：在可信宿主启动
 skill-cli --config providers.json serve --listen 127.0.0.1:7331
@@ -984,7 +990,7 @@ skill-cli upgrade --version v0.2.0
 <text x="762" y="1122" class="detail">协调跨进程刷新与退出</text>
 <text x="762" y="1147" class="detail">只存锁，不存 token</text>
 <text x="32" y="1208" class="note">一次性 CLI 退出即释放内存；serve 模式复用 Runtime。客户端校验不能替代服务端权限控制。</text></svg></figure>
-<h3 id="_9">核心概念</h3>
+<h3 id="_10">核心概念</h3>
 <table>
 <thead>
 <tr>
@@ -1037,7 +1043,7 @@ skill-cli upgrade --version v0.2.0
 </tbody>
 </table>
 <p>操作白名单限制本 Runtime 可以调用什么；计划摘要用于检测契约变化。两者不代表用户授权，也不能替代上游账号权限检查。</p>
-<h3 id="_10">模块与实际依赖</h3>
+<h3 id="_11">模块与实际依赖</h3>
 <table>
 <thead>
 <tr>
@@ -1157,7 +1163,7 @@ skill-cli upgrade --version v0.2.0
 </table>
 <p>schema 文本提取受大小、深度和属性数限制：序列化上限 1 MiB、递归深度最多 4、最多访问 128 个属性、单条描述最多取 256 个字符。这里不会把所有 schema 都塞入模型上下文，但上游 MCP 的 tools/list 本身仍可能返回完整 schema，不能把输出变短等同于上游只加载一个 schema。</p>
 <p>分词会切分驼峰、符号和空白，转为小写，过滤内置英文停用词，并做保守的英文复数归一化。中文连续文本使用有界汉字二元片段补充召回，不使用词典分词；近似匹配也不是语义检索。跨语言同义词不会自动对齐，需要时在 description/keywords 中补充准确关键词，或在可信本地配置中提供 search_aliases。每次 search 都重建 SearchIndex，当前不跨请求持久复用检索索引。</p>
-<h3 id="_11">“公共目录缓存”到底是什么</h3>
+<h3 id="_12">“公共目录缓存”到底是什么</h3>
 <p>准确说法是<strong>匿名工具元数据的进程内缓存</strong>。“公共”表示没有配置认证上下文的提供方，不表示跨用户共享；“目录”是 catalog，不是磁盘文件夹。每个 Runtime 单独保存，不存在公共 SQLite 数据库或公共工具缓存路径。</p>
 <table>
 <thead>
@@ -1210,7 +1216,7 @@ skill-cli upgrade --version v0.2.0
 </tbody>
 </table>
 <p>缓存命中减少元数据拉取；不能绕过调用时的权限、schema 和契约检查。schema 已保存在缓存时，search 输出仍省略 schema；describe 才向 agent 展示完整定义。</p>
-<h3 id="_12">本地究竟有哪些文件</h3>
+<h3 id="_13">本地究竟有哪些文件</h3>
 <table>
 <thead>
 <tr>
@@ -1254,7 +1260,7 @@ skill-cli upgrade --version v0.2.0
 </table>
 <p>Windows 设置通常位于 <code>%APPDATA%\skill-cli\settings.json</code>，OAuth 锁通常位于 <code>%LOCALAPPDATA%\skill-cli\oauth-locks\</code>。macOS 分别使用 <code>~/Library/Application Support/skill-cli/</code> 与 <code>~/Library/Caches/skill-cli/</code>；Linux 分别遵循 XDG_CONFIG_HOME（默认 ~/.config）与 XDG_CACHE_HOME（默认 ~/.cache）。SKILL_CLI_HOME 只切换 settings.json 的目录，不改变 OS 凭据库或 OAuth 锁的位置。</p>
 <p>普通配置文件采用原子写入；新建目录/文件的目标权限为 0700/0600。Windows 的有效访问控制取决于 OS ACL，不能把 POSIX 模式位当作独立的 Windows 安全隔离。认证信息不自动写入规范快照；规范本身若含敏感示例，仍应由发布方清理。</p>
-<h3 id="_13">凭据怎样保护、何时会成为明文</h3>
+<h3 id="_14">凭据怎样保护、何时会成为明文</h3>
 <figure class="architecture implementation"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 865" role="img" aria-labelledby="skill-cli-credentials-title skill-cli-credentials-desc">
 <title id="skill-cli-credentials-title">凭据在哪里解密、使用与保护</title><desc id="skill-cli-credentials-desc">凭据引用保存在配置，密钥存放于系统凭据库或可信宿主。Runtime 解析引用后在内存使用明文，通过 HTTPS Header 或可信 stdio 子进程环境传递。网关客户端只持有网关令牌。</desc>
 <defs><marker id="skill-cli-credentials-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10" fill="#537184"/></marker></defs>
@@ -1308,7 +1314,7 @@ skill-cli upgrade --version v0.2.0
 <p>密钥在使用期间会以明文存在进程内存。当前没有保证内存擦除、阻止调试器或隔离同 OS 用户进程的机制。删除本地凭据不等于撤销上游授权；不应把 Keyring 理解为“agent 无论如何都读不到密钥”。</p>
 <p>使用 --gateway 时，agent 端只需要网关令牌，提供方凭据留在可信宿主。网关验证回环监听、Host、Origin、请求体限制与访问令牌，令牌比较使用常量时间比较；服务仍是单身份，不是多租户权限系统。若 agent 能直接读取宿主同一用户的环境或凭据库，应先由 OS/容器边界隔离，不能只依靠 CLI。</p>
 <p>源码入口：<a href="https://github.com/wolvever/skill-cli/blob/main/internal/credentials/credentials.go">凭据存储与错误处理</a>、<a href="https://github.com/wolvever/skill-cli/blob/main/internal/capability/bindings.go">模板解析</a>、<a href="https://github.com/wolvever/skill-cli/blob/main/internal/oauthclient/store.go">OAuth 分块与锁</a>、<a href="https://github.com/wolvever/skill-cli/blob/main/internal/cli/cli.go">网关限制</a>。</p>
-<h3 id="_14">调用诊断与运行统计</h3>
+<h3 id="_15">调用诊断与运行统计</h3>
 <pre><code class="language-bash">skill-cli --trace call demo.add a=2 b=3
 skill-cli --gateway http://127.0.0.1:8765 stats
 </code></pre>

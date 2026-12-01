@@ -538,3 +538,8 @@ OpenAPI 3.0/3.1 JSON/YAML 继续由 kin-openapi 解析。Swagger 2.0 先通过 o
 转换前将 Swagger query 数组省略的 collectionFormat 显式设为 csv，防止转换器默认 form/explode 改变原意；支持 csv/multi/ssv/pipes，拒绝 tsv/未知值，非 query 数组只支持 csv。Swagger formData 明确拒绝，可迁移到已有 OpenAPI multipart 内联文本接口。内部 definitions/parameters 引用保留并在转换器内解析，外部网络/文件引用不读取。
 
 query spaceDelimited/pipeDelimited 仅接受标量数组、explode=false。每个元素先独立 QueryEscape，再加入结构分隔符 %20 或 |；例如 pipe 元素 a|b 编码 a%7Cb，分隔符本身为 |，避免整串最后编码造成边界混淆。保持元素顺序和空数组 values=；嵌套值、对象/标量误用和跨参数 query 键冲突均在发送前失败。URL/header 其余序列化与认证头保护不变；dry-run 复用同一路径，零业务调用。该兼容范围不等于完整 Swagger/OpenAPI 符合性。
+
+
+## Agent 入口与渐进式 CLI 接口
+
+通用 skill 按配置、回环执行网关与远端 skill 目录区分入口，不枚举插件。capabilities 默认仅输出本机程序支持的协议与顶层命令索引；capabilities COMMAND SUBCOMMAND 通过 Cobra 已注册命令提取一个命令的语法及 flag 类型、描述与声明默认值。接口不解析用户配置或访问凭据，不能把当前 flag 值当作默认值回显。schema_version 用于机器接口兼容识别，具体插件仍走 search/describe/call。新命令注册后自动出现在索引；旧发行版可用 --help，agent 无需因每个插件上架而更新 skill。
