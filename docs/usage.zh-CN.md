@@ -921,7 +921,7 @@ skill-cli import api -type=openapi --spec https://specs.example.com/openapi.json
 skill-cli config source-auth delete https://specs.example.com
 ```
 
-绑定保存在当前选定的 profile；显式 --profile 优先于 active profile。不同 profile 的来源绑定互不覆盖，但显式引用同一个 OS keyring 名称仍会共享该凭据。settings.json 只保存 origin、Header 名称和 keyring/env 引用，不保存解析后的密钥。set 会替换该 origin 的绑定；删除绑定不删除凭据库条目。匹配包含协议、主机和端口，默认 443 规范化；不是域名后缀匹配，不接受 URL 中的用户信息、查询或片段。生产来源要求 HTTPS；HTTP 回环 IP 仅用于本地测试。每次 GET 重新读取凭据；不跟随重定向，不继承 provider 的 headers。绑定了私有来源的配置/spec 不进入匿名工具目录缓存；已解析的 spec 仍需 refresh 或重载才重新获取。配置/spec 下载沿用系统 TLS 信任与普通代理设置；下文 oauth.network 作用于该 OAuth MCP 提供方的认证与 HTTP/SSE 资源连接，不影响配置/spec 下载。若配置源本身使用私有 CA，需先按组织要求将它加入操作系统信任。
+绑定保存在当前选定的 profile；显式 --profile 优先于 active profile。不同 profile 的来源绑定互不覆盖，但显式引用同一个 OS keyring 名称仍会共享该凭据。settings.json 只保存 origin、Header 名称和 keyring/env 引用，不保存解析后的密钥。set 会替换该 origin 的绑定；删除绑定不删除凭据库条目。匹配包含协议、主机和端口，默认 443 规范化；不是域名后缀匹配，不接受 URL 中的用户信息、查询或片段。生产来源要求 HTTPS；HTTP 回环 IP 仅用于本地测试。常驻 serve 在启动时固定来源绑定表：修改 origin、Header 或 keyring/env 引用后需重启 serve；gateway reload 不会重新读取这张表。已绑定的同一 env/keyring 凭据值仍在每次 GET 时重新读取。普通新 CLI 命令会读取最新绑定。不跟随重定向，不继承 provider 的 headers。绑定了私有来源的配置/spec 不进入匿名工具目录缓存；已解析的 spec 仍需 refresh 或重载才重新获取。配置/spec 下载沿用系统 TLS 信任与普通代理设置；下文 oauth.network 作用于该 OAuth MCP 提供方的认证与 HTTP/SSE 资源连接，不影响配置/spec 下载。若配置源本身使用私有 CA，需先按组织要求将它加入操作系统信任。
 
 来自远端配置 A 的相对或同源 spec 可使用 A 的绑定。若 A 指向另一源 B，CLI 可以在既有目录网络限制下匿名获取 B，但不会读取或发送 B 的本地凭据，即便本机另有 B 的绑定。可信本地配置或用户显式 import 的 B URL 才可使用该绑定。config sync 保留 catalog_source，因此落盘不会把远端配置变成本地信任配置。私有来源的下载/解析错误不输出响应详情；源文件本身及成功返回的业务元数据仍由服务方负责内容安全。
 

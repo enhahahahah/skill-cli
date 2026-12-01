@@ -544,7 +544,7 @@ query spaceDelimited/pipeDelimited 仅接受标量数组、explode=false。每�
 
 ![私有来源和 OAuth 网络模块](assets/skill-cli-source-network.svg)
 
-SourceAccess 是单次 CLI/宿主上下文中的不可变 origin→Header/keyring/env 引用表；设置存在本地 settings.json，运行时 Store 指针和解析值不序列化。hostutil.Fetch/FetchSource 使用每请求凭据，不继承 Provider headers，不跟随重定向。加载器把访问上下文作为不导出的字段附在 Provider 配置中，供延迟 spec 下载使用；本机网关重载使用启动时捕获的同一上下文，不从远端请求选择本地身份。远端 A 配置只能把认证传递到 A 同源 spec，跨源 B 即使有本地绑定也匿名读取；catalog_source 保留这个边界。三接口目录本身继续使用独立 catalog 认证。私有解析错误采用无响应正文的错误信息。带私有来源绑定的配置/spec 不进入匿名目录缓存；已经解析的提供方规范仍通过显式 refresh 或重载更新。
+SourceAccess 是单次 CLI/宿主上下文中的不可变 origin→Header/keyring/env 引用表；设置存在本地 settings.json，运行时 Store 指针和解析值不序列化。hostutil.Fetch/FetchSource 使用每请求凭据，不继承 Provider headers，不跟随重定向。加载器把访问上下文作为不导出的字段附在 Provider 配置中，供延迟 spec 下载使用；本机网关重载使用启动时捕获的同一上下文，不从远端请求选择本地身份。 修改来源的 origin、Header 或 keyring/env 引用需要重启 serve，gateway reload 不重新读取绑定表；同一已绑定来源的凭据值仍在每次 GET 时重新解析，新 CLI 进程则读取最新绑定。远端 A 配置只能把认证传递到 A 同源 spec，跨源 B 即使有本地绑定也匿名读取；catalog_source 保留这个边界。三接口目录本身继续使用独立 catalog 认证。私有解析错误采用无响应正文的错误信息。带私有来源绑定的配置/spec 不进入匿名目录缓存；已经解析的提供方规范仍通过显式 refresh 或重载更新。
 
 OAuth NetworkPolicy 存在可信本地 provider 的 oauth.network；remote/catalog_source 在任何 CA 读取前拒绝。策略被复制后参与会话键，包括 exact allowed_origins、allowed_cidrs、ca_file、proxy/proxy_dns；不支持关闭 TLS。所有实际 OAuth 请求及公布的端点都验证 origin，直接解析得到的每个 IP 都必须满足地址策略，随后只连接已检查地址。CIDR 仅为私网/回环提供例外，不放行元数据、链路本地、保留/转换地址。CA 只读有界普通本地 PEM 并扩展系统根。
 
