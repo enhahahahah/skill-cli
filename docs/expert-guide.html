@@ -1189,6 +1189,13 @@ skill-cli upgrade --version v0.2.0
 <p>密钥在使用期间会以明文存在进程内存。当前没有保证内存擦除、阻止调试器或隔离同 OS 用户进程的机制。删除本地凭据不等于撤销上游授权；不应把 Keyring 理解为“agent 无论如何都读不到密钥”。</p>
 <p>使用 --gateway 时，agent 端只需要网关令牌，提供方凭据留在可信宿主。网关验证回环监听、Host、Origin、请求体限制与访问令牌，令牌比较使用常量时间比较；服务仍是单身份，不是多租户权限系统。若 agent 能直接读取宿主同一用户的环境或凭据库，应先由 OS/容器边界隔离，不能只依靠 CLI。</p>
 <p>源码入口：<a href="https://github.com/wolvever/skill-cli/blob/main/internal/credentials/credentials.go">凭据存储与错误处理</a>、<a href="https://github.com/wolvever/skill-cli/blob/main/internal/capability/bindings.go">模板解析</a>、<a href="https://github.com/wolvever/skill-cli/blob/main/internal/oauthclient/store.go">OAuth 分块与锁</a>、<a href="https://github.com/wolvever/skill-cli/blob/main/internal/cli/cli.go">网关限制</a>。</p>
+<h3 id="_11">调用诊断与运行统计</h3>
+<pre><code class="language-bash">skill-cli --trace call demo.add a=2 b=3
+skill-cli --gateway http://127.0.0.1:8765 stats
+</code></pre>
+<p><code>--trace</code> 用于统一调用命令：stdout 仍为结果 JSON，stderr 增加一条 JSON，包含 request_id、action、code、duration_ms，不包含目标、参数、响应正文或错误原文。HTTP 请求编号使用 <code>X-Skill-CLI-Request-ID</code>；已配置同名 Header 时保留原值。stdio 不增加 Header。参数解析等进入调用前的错误不生成调用事件。</p>
+<p><code>stats</code> 必须通过 <code>--gateway</code> 和已有网关令牌访问，返回当前 Runtime 按动作的计数、错误数、执行中数量和累计耗时。没有操作名等无限标签；Runtime 更换会清零，不发送外部遥测。统计请求本身也计数，快照可能显示该请求仍在执行。</p>
+<p>stdio 子进程 stderr 对 CLI 显式注入环境的值做跨写入边界脱敏；不覆盖继承的全部环境、stdout 工具结果或未知业务密钥。</p>
 </section><section id="section-14"><h2 id="14">14. 支持范围</h2>
 <p>支持 MCP stdio/HTTP/旧版 SSE 的工具调用，OpenAPI 3.0 JSON/YAML 的标量路径/查询/请求头参数、JSON body 和内部引用，以及直接 HTTP。不支持 Swagger 2、OpenAPI 3.1+、multipart、cookie 参数、外部引用和数组/对象形式的 URL/请求头参数。</p>
 <p>GraphQL、gRPC、通用 JSON-RPC、SDK 生成及 MCP 资源/提示词/任务/订阅命令未暴露。OAuth 不支持设备授权、企业扩展、操作者提供的客户端密钥、撤销、代理/私网授权服务器。搜索、schema 校验和契约摘要都不能证明业务意图或权限。</p>

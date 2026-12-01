@@ -77,6 +77,7 @@ func (t *authTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 		r.Header.Set(name, value)
 	}
+	hostutil.SetRequestID(r)
 	return t.next.RoundTrip(r)
 }
 func httpClient(c ProviderConfig, _ int64) (*http.Client, error) {

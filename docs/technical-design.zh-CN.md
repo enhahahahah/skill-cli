@@ -493,3 +493,8 @@ Windows 保留旧路径备份，使用改名与恢复步骤；Unix 备份旧内�
 升级命令、备份和失败恢复说明见[使用手册](usage.zh-CN.md)。
 
 相关文档：[使用手册](usage.zh-CN.md)、[HTML 使用手册](expert-guide.html)、[HTML 技术设计与交互图](architecture.html)。
+
+
+### 有界观测与诊断
+
+统一调用入口可用 `--trace` 向 stderr 输出请求编号、动作、结果码和耗时，参数、目标及错误正文不进入事件。HTTP 传输可携带本地随机生成的 `X-Skill-CLI-Request-ID`。Runtime 只保留固定动作集合的计数、错误、在途数量和累计耗时，通过已有鉴权网关的 stats 动作读取，不持久化或外传。stdio stderr 对显式注入的环境值保留缓冲尾部做跨块脱敏；继承环境与工具结果不在脱敏保证内。

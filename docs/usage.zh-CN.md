@@ -965,6 +965,19 @@ Windows 设置通常位于 `%APPDATA%\skill-cli\settings.json`，OAuth 锁通常
 
 源码入口：[凭据存储与错误处理](https://github.com/wolvever/skill-cli/blob/main/internal/credentials/credentials.go)、[模板解析](https://github.com/wolvever/skill-cli/blob/main/internal/capability/bindings.go)、[OAuth 分块与锁](https://github.com/wolvever/skill-cli/blob/main/internal/oauthclient/store.go)、[网关限制](https://github.com/wolvever/skill-cli/blob/main/internal/cli/cli.go)。
 
+### 调用诊断与运行统计
+
+```bash
+skill-cli --trace call demo.add a=2 b=3
+skill-cli --gateway http://127.0.0.1:8765 stats
+```
+
+`--trace` 用于统一调用命令：stdout 仍为结果 JSON，stderr 增加一条 JSON，包含 request_id、action、code、duration_ms，不包含目标、参数、响应正文或错误原文。HTTP 请求编号使用 `X-Skill-CLI-Request-ID`；已配置同名 Header 时保留原值。stdio 不增加 Header。参数解析等进入调用前的错误不生成调用事件。
+
+`stats` 必须通过 `--gateway` 和已有网关令牌访问，返回当前 Runtime 按动作的计数、错误数、执行中数量和累计耗时。没有操作名等无限标签；Runtime 更换会清零，不发送外部遥测。统计请求本身也计数，快照可能显示该请求仍在执行。
+
+stdio 子进程 stderr 对 CLI 显式注入环境的值做跨写入边界脱敏；不覆盖继承的全部环境、stdout 工具结果或未知业务密钥。
+
 ## 14. 支持范围
 
 支持 MCP stdio/HTTP/旧版 SSE 的工具调用，OpenAPI 3.0 JSON/YAML 的标量路径/查询/请求头参数、JSON body 和内部引用，以及直接 HTTP。不支持 Swagger 2、OpenAPI 3.1+、multipart、cookie 参数、外部引用和数组/对象形式的 URL/请求头参数。
