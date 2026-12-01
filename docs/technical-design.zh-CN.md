@@ -633,3 +633,27 @@ invoke JSON 请求体仍是 `operation`、`revision`、`arguments`。成功响�
 
 HTTP/OpenAPI 的 GET 只有显式指定 `--paginate` 且存在分页映射时才逐页执行。分页通过独立 HTTP/1 连接读取每页，关闭连接复用，防止 Go HTTP 客户端在复用连接丢失响应时透明重放 GET。普通请求和 MCP 元数据/会话仍可以复用连接，不受分页设置影响。OAuth MCP 的 HTTP/SSE 资源连接继续走校验 origin、CA、代理与地址策略的 ResourceTransport；OAuth 资源与分页的组合明确拒绝，不以普通 HTTP 传输覆盖认证网络策略。分页结果再经过统一 JSON Pointer 筛选、有界输出和 profile 分区结果存储。
 
+
+
+## 完整模块关系与执行路径
+
+![skill-cli 入口、执行与输出模块](assets/skill-cli-execution-modules.svg)
+
+Runtime 是本机协议执行的编排器，发现、凭据与协议适配为其提供服务；它不是命令前端、任务队列或结果存储的总称。CLI 根据选定来源选择三条路径：直接调用 Runtime，通过回环 RPC 调用同类常驻 Runtime，或通过 internal/catalog 调用独立生产网关。远端目录模式不把下载的 skill 当成本地 ProviderConfig 执行。
+
+| 模块 | 具体实现与职责 |
+|---|---|
+| 命令与配置档案 | internal/cli、Cobra；不可变 profile ID；本地 settings / 显式来源优先级 |
+| 工具发现 | internal/capability；MCP tools/list、OpenAPI 解析；自写 Go BM25，按需重建内存索引，无检索数据库 |
+| 凭据与网络 | internal/credentials、internal/oauthclient、internal/hostutil；OS 凭据库 / env / command；显式来源绑定与安全网络策略 |
+| 本机执行 | internal/capability.Runtime；契约、白名单、协议适配、提供方与 MCP 会话生命周期；MCP Go SDK / kin-openapi / net/http |
+| 回环常驻服务 | internal/cli.gatewayRuntime；单身份授权与 Runtime 换代；不是多租户生产网关 |
+| 可选后台任务 | internal/taskqueue.Manager；接受任务时租用当前代次；固定工作数、有界队列、内存状态、显式取消和观察；不重新执行未知结果 |
+| HTTP 分页 | internal/capability + internal/jsonpointer；显式规则、GET、总预算、同源同路径约束；独立 HTTP/1 连接避免隐式重发 |
+| 远端目录客户端 | internal/catalog.Client；三个 API、身份分区缓存、ETag 校验、调用确认和审批证明传递；不承担服务端授权 |
+| 统一输出 | internal/outputs；只筛选 data 的 RFC6901 路径、保留 envelope 错误与执行元数据；有界原子导出 |
+| 可选结果句柄 | internal/resultstore；按 profile ID 分区、私有文件、随机引用、TTL、配额与完整性检查；默认不保存业务结果 |
+| 诊断与统计 | doctor、trace、Runtime 指标；元数据探测需显式允许，有限动作标签与固定延迟桶；不替代持久审计 |
+
+磁盘上没有 SQLite 或 BM25 索引。匿名元数据缓存位于 Runtime 内存；远端目录的声明式配置位于 OS 用户缓存目录下的 skill-cli/registries，并按入口和令牌摘要隔离。显式保存的业务结果位于 skill-cli/results（设置 SKILL_CLI_HOME 时在其 results 子目录），按不可变 profile ID 分区，内容是受文件权限保护的明文 JSON，具有 TTL 与配额。系统凭据库独立保存令牌和 OAuth 会话；OAuth 锁目录只协调刷新，不保存令牌。文件权限和档案隔离不构成同一 OS 用户内的安全隔离边界。
+

@@ -36,3 +36,14 @@ Supported: MCP stdio, Streamable HTTP and legacy SSE; OpenAPI 3.0/3.1 and Swagge
 ## Diagnostics
 
 `--trace` on a tool invocation emits bounded request/action/code/timing JSON to stderr, leaving the normal stdout envelope intact. It omits arguments and error text. `--gateway URL stats` reads process-local action counts/errors/times through gateway authentication; it is not persistent auditing. Stdio stderr redaction covers explicitly injected environment values, not arbitrary business results.
+
+
+## Bounded results, explicit pages and existing jobs
+
+Discover installed flags with `capabilities call`, `capabilities result get`, or the relevant command path before using them. `--select /path` selects RFC6901 paths relative to business `data`. `--output-file` explicitly saves a JSON envelope; `--store-result` returns a local expiring handle. Retain recovery handles and original errors. Output failure is not permission to repeat a mutation. Stored results may contain sensitive business data and are plaintext protected by OS file permissions.
+
+Use `--paginate` only when the task explicitly needs multiple pages and the operator configured a mapping; set page/item budgets. A partial result remains incomplete even when useful items are present. MCP annotations do not authorize loops. No implicit pagination for MCP or remote catalog calls.
+
+For an already configured local gateway with tasks enabled, `task start` accepts one job and returns its ID; `task status` observes metadata, `task wait` retrieves its outcome, and `task cancel` requests cancellation. Discover the exact command syntax first. Preserve and observe the existing ID on timeout or output failure. `TASK_UNKNOWN` or cancellation does not prove the operation did not execute; do not submit another mutation automatically. Generic local jobs are distinct from native MCP Tasks. Do not start a background gateway or enable jobs without the user's task requiring it.
+
+`doctor` checks local setup without connecting; `doctor --connect` explicitly permits metadata probes and starting configured stdio processes, never business tool calls. Report `not_checked` as unverified, not as working credentials or business authorization.
