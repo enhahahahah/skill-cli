@@ -1053,6 +1053,23 @@ go install 的版本化构建以及检测到 Homebrew、Scoop、Chocolatey、npm
 | UPDATE_UNAVAILABLE | 检查正式平台 Release；源码安装可重新构建 |
 | TIMEOUT / 断连 | 先确认业务执行结果，不能盲目重试 |
 
+### 环境检查与连接诊断
+
+```text
+skill-cli doctor
+skill-cli doctor pets --connect
+skill-cli --gateway http://127.0.0.1:8787 doctor --connect
+skill-cli stats --gateway http://127.0.0.1:8787
+```
+
+`doctor` 默认检查当前档案、本地配置和 stdio 可执行程序是否可找到，不读取凭据、不启动 MCP、不下载远程配置或规范。`--connect` 明确允许下载配置、读取身份并获取 MCP/OpenAPI 元数据；stdio 会启动已配置的程序，但不会调用业务工具。远端目录模式下检查摘要或选定 skill；本机网关模式下执行 list。普通 HTTP API 没有标准元数据接口，因此显示 `not_checked`，不会为了测试连接而发送业务 GET。
+
+`data.checks` 逐项给出 ready / failed / not_checked；失败返回非零状态。`ready` 只表示已完成的检查通过，不证明业务权限；`not_checked` 仍需按实际用途验证。doctor 不自动登录、修复配置或重试调用。
+
+`--trace` 把诊断 JSON 写到 stderr，业务输出保留在 stdout。诊断 request ID 会穿过本机网关传递到上游；网关只接受 32 位十六进制 ID，其余输入替换为本地随机 ID。它用于定位请求，不能作为身份、审批或幂等凭据。
+
+`stats` 只读取常驻 Runtime 的内存快照：`actions` 包含次数、错误、进行中数量、总耗时、最大耗时和八个固定延迟桶；桶上界（毫秒）为 1、5、20、100、500、2000、10000、+Inf，每次完成请求仅计入一个桶。`catalog_cache` 给出内部缓存查找的命中、未命中、绕过、条目数和序列化字节数；一次操作可能因并发复查进行多次查找，不等于业务调用次数；不含提供方名称、参数或令牌。进程重启或更换 Runtime 后重新统计，它不替代生产网关的持久审计。
+
 ## 12. 插件发布架构与安全边界
 
 建议流程：离线流水线从 plugin hub 生成版本化配置，发布到 BOS/配置服务；客户端读取目录，通过插件网关访问 API/MCP。通用 skill 只说明稳定命令，不嵌入每个插件的地址、schema 和令牌。

@@ -963,6 +963,16 @@ skill-cli upgrade --version v0.2.0
 </tr>
 </tbody>
 </table>
+<h3 id="_12">环境检查与连接诊断</h3>
+<pre><code class="language-text">skill-cli doctor
+skill-cli doctor pets --connect
+skill-cli --gateway http://127.0.0.1:8787 doctor --connect
+skill-cli stats --gateway http://127.0.0.1:8787
+</code></pre>
+<p><code>doctor</code> 默认检查当前档案、本地配置和 stdio 可执行程序是否可找到，不读取凭据、不启动 MCP、不下载远程配置或规范。<code>--connect</code> 明确允许下载配置、读取身份并获取 MCP/OpenAPI 元数据；stdio 会启动已配置的程序，但不会调用业务工具。远端目录模式下检查摘要或选定 skill；本机网关模式下执行 list。普通 HTTP API 没有标准元数据接口，因此显示 <code>not_checked</code>，不会为了测试连接而发送业务 GET。</p>
+<p><code>data.checks</code> 逐项给出 ready / failed / not_checked；失败返回非零状态。<code>ready</code> 只表示已完成的检查通过，不证明业务权限；<code>not_checked</code> 仍需按实际用途验证。doctor 不自动登录、修复配置或重试调用。</p>
+<p><code>--trace</code> 把诊断 JSON 写到 stderr，业务输出保留在 stdout。诊断 request ID 会穿过本机网关传递到上游；网关只接受 32 位十六进制 ID，其余输入替换为本地随机 ID。它用于定位请求，不能作为身份、审批或幂等凭据。</p>
+<p><code>stats</code> 只读取常驻 Runtime 的内存快照：<code>actions</code> 包含次数、错误、进行中数量、总耗时、最大耗时和八个固定延迟桶；桶上界（毫秒）为 1、5、20、100、500、2000、10000、+Inf，每次完成请求仅计入一个桶。<code>catalog_cache</code> 给出内部缓存查找的命中、未命中、绕过、条目数和序列化字节数；一次操作可能因并发复查进行多次查找，不等于业务调用次数；不含提供方名称、参数或令牌。进程重启或更换 Runtime 后重新统计，它不替代生产网关的持久审计。</p>
 </section><section id="section-12"><h2 id="12">12. 插件发布架构与安全边界</h2><figure class="architecture"><svg viewBox="0 0 1000 390" role="img" aria-labelledby="arch-title arch-desc"><title id="arch-title">插件配置分发与业务调用架构</title><desc id="arch-desc">离线流水线生成配置，发布到 BOS。客户端同步配置并通过插件网关访问 API 或 MCP。插件 hub 同时管理网关。网关独立执行身份和权限检查。</desc><defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10" fill="#617787"/></marker></defs><g fill="#f4f7fa" stroke="#a4b5c3"><rect x="20" y="35" width="150" height="65" rx="5"/><rect x="245" y="35" width="145" height="65" rx="5"/><rect x="245" y="155" width="145" height="65" rx="5"/><rect x="245" y="275" width="145" height="65" rx="5"/><rect x="480" y="275" width="145" height="65" rx="5"/><rect x="710" y="150" width="140" height="75" rx="5"/><rect x="900" y="115" width="85" height="60" rx="5"/><rect x="900" y="210" width="85" height="60" rx="5"/></g><g fill="#183348" text-anchor="middle" font-size="18"><text x="95" y="64">离线流水线</text><text x="95" y="87" font-size="13">生成与发布目录</text><text x="317" y="73">Plugin Hub</text><text x="317" y="185">conf → BOS</text><text x="317" y="206" font-size="13">版本化配置</text><text x="317" y="304">本地 / 远程配置</text><text x="317" y="327" font-size="13">下载、验证与同步</text><text x="553" y="314">skill-cli</text><text x="780" y="180">插件网关</text><text x="780" y="205" font-size="13">身份与权限检查</text><text x="942" y="150" font-size="16">API 服务</text><text x="942" y="245" font-size="16">MCP 服务</text></g><g stroke="#617787" stroke-width="2" fill="none" marker-end="url(#arrow)"><path d="M171 67H238"/><path d="M95 101V187H238"/><path d="M317 221V268"/><path d="M391 307H473"/><path d="M626 307H780V232"/><path d="M391 67H780V143"/><path d="M851 179H875V145H893"/><path d="M875 180V240H893"/></g><text x="475" y="365" fill="#637786" font-size="14">客户端可被修改；网关不能依赖客户端声明的“已验证 / 已审批”。</text></svg><figcaption>建议部署结构。短期凭据由可信宿主与插件网关协作管理。</figcaption></figure>
 <p>建议流程：离线流水线从 plugin hub 生成版本化配置，发布到 BOS/配置服务；客户端读取目录，通过插件网关访问 API/MCP。通用 skill 只说明稳定命令，不嵌入每个插件的地址、schema 和令牌。</p>
 <p>agent 能修改 skill、配置、CLI，甚至另写 HTTP 请求时，本地校验可以被绕过。真正的安全边界在插件网关：独立验证身份、tenant/principal、插件/操作授权、audience/scope、过期时间、路由和限流，并记录审计。不能信任客户端声称“已审批/已验证”。</p>
@@ -1041,7 +1051,7 @@ skill-cli upgrade --version v0.2.0
 <text x="762" y="1122" class="detail">协调跨进程刷新与退出</text>
 <text x="762" y="1147" class="detail">只存锁，不存 token</text>
 <text x="32" y="1208" class="note">一次性 CLI 退出即释放内存；serve 模式复用 Runtime。客户端校验不能替代服务端权限控制。</text></svg></figure>
-<h3 id="_12">核心概念</h3>
+<h3 id="_13">核心概念</h3>
 <table>
 <thead>
 <tr>
@@ -1094,7 +1104,7 @@ skill-cli upgrade --version v0.2.0
 </tbody>
 </table>
 <p>操作白名单限制本 Runtime 可以调用什么；计划摘要用于检测契约变化。两者不代表用户授权，也不能替代上游账号权限检查。</p>
-<h3 id="_13">模块与实际依赖</h3>
+<h3 id="_14">模块与实际依赖</h3>
 <table>
 <thead>
 <tr>
@@ -1214,7 +1224,7 @@ skill-cli upgrade --version v0.2.0
 </table>
 <p>schema 文本提取受大小、深度和属性数限制：序列化上限 1 MiB、递归深度最多 4、最多访问 128 个属性、单条描述最多取 256 个字符。这里不会把所有 schema 都塞入模型上下文，但上游 MCP 的 tools/list 本身仍可能返回完整 schema，不能把输出变短等同于上游只加载一个 schema。</p>
 <p>分词会切分驼峰、符号和空白，转为小写，过滤内置英文停用词，并做保守的英文复数归一化。中文连续文本使用有界汉字二元片段补充召回，不使用词典分词；近似匹配也不是语义检索。跨语言同义词不会自动对齐，需要时在 description/keywords 中补充准确关键词，或在可信本地配置中提供 search_aliases。每次 search 都重建 SearchIndex，当前不跨请求持久复用检索索引。</p>
-<h3 id="_14">“公共目录缓存”到底是什么</h3>
+<h3 id="_15">“公共目录缓存”到底是什么</h3>
 <p>准确说法是<strong>匿名工具元数据的进程内缓存</strong>。“公共”表示没有配置认证上下文的提供方，不表示跨用户共享；“目录”是 catalog，不是磁盘文件夹。每个 Runtime 单独保存，不存在公共 SQLite 数据库或公共工具缓存路径。</p>
 <table>
 <thead>
@@ -1267,7 +1277,7 @@ skill-cli upgrade --version v0.2.0
 </tbody>
 </table>
 <p>缓存命中减少元数据拉取；不能绕过调用时的权限、schema 和契约检查。schema 已保存在缓存时，search 输出仍省略 schema；describe 才向 agent 展示完整定义。</p>
-<h3 id="_15">本地究竟有哪些文件</h3>
+<h3 id="_16">本地究竟有哪些文件</h3>
 <table>
 <thead>
 <tr>
@@ -1311,7 +1321,7 @@ skill-cli upgrade --version v0.2.0
 </table>
 <p>Windows 设置通常位于 <code>%APPDATA%\skill-cli\settings.json</code>，OAuth 锁通常位于 <code>%LOCALAPPDATA%\skill-cli\oauth-locks\</code>。macOS 分别使用 <code>~/Library/Application Support/skill-cli/</code> 与 <code>~/Library/Caches/skill-cli/</code>；Linux 分别遵循 XDG_CONFIG_HOME（默认 ~/.config）与 XDG_CACHE_HOME（默认 ~/.cache）。SKILL_CLI_HOME 只切换 settings.json 的目录，不改变 OS 凭据库或 OAuth 锁的位置。</p>
 <p>普通配置文件采用原子写入；新建目录/文件的目标权限为 0700/0600。Windows 的有效访问控制取决于 OS ACL，不能把 POSIX 模式位当作独立的 Windows 安全隔离。认证信息不自动写入规范快照；规范本身若含敏感示例，仍应由发布方清理。</p>
-<h3 id="_16">凭据怎样保护、何时会成为明文</h3>
+<h3 id="_17">凭据怎样保护、何时会成为明文</h3>
 <figure class="architecture implementation"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 865" role="img" aria-labelledby="skill-cli-credentials-title skill-cli-credentials-desc">
 <title id="skill-cli-credentials-title">凭据在哪里解密、使用与保护</title><desc id="skill-cli-credentials-desc">凭据引用保存在配置，密钥存放于系统凭据库或可信宿主。Runtime 解析引用后在内存使用明文，通过 HTTPS Header 或可信 stdio 子进程环境传递。网关客户端只持有网关令牌。</desc>
 <defs><marker id="skill-cli-credentials-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10" fill="#537184"/></marker></defs>
@@ -1365,7 +1375,7 @@ skill-cli upgrade --version v0.2.0
 <p>密钥在使用期间会以明文存在进程内存。当前没有保证内存擦除、阻止调试器或隔离同 OS 用户进程的机制。删除本地凭据不等于撤销上游授权；不应把 Keyring 理解为“agent 无论如何都读不到密钥”。</p>
 <p>使用 --gateway 时，agent 端只需要网关令牌，提供方凭据留在可信宿主。网关验证回环监听、Host、Origin、请求体限制与访问令牌，令牌比较使用常量时间比较；服务仍是单身份，不是多租户权限系统。若 agent 能直接读取宿主同一用户的环境或凭据库，应先由 OS/容器边界隔离，不能只依靠 CLI。</p>
 <p>源码入口：<a href="https://github.com/wolvever/skill-cli/blob/main/internal/credentials/credentials.go">凭据存储与错误处理</a>、<a href="https://github.com/wolvever/skill-cli/blob/main/internal/capability/bindings.go">模板解析</a>、<a href="https://github.com/wolvever/skill-cli/blob/main/internal/oauthclient/store.go">OAuth 分块与锁</a>、<a href="https://github.com/wolvever/skill-cli/blob/main/internal/cli/cli.go">网关限制</a>。</p>
-<h3 id="_17">调用诊断与运行统计</h3>
+<h3 id="_18">调用诊断与运行统计</h3>
 <pre><code class="language-bash">skill-cli --trace call demo.add a=2 b=3
 skill-cli --gateway http://127.0.0.1:8765 stats
 </code></pre>

@@ -281,7 +281,7 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 		}
 		return serveGateway(c.Context(), o, listen, c.ErrOrStderr())
 	}
-	root.AddCommand(capabilitiesCommand(o), gatewayCommand(o), catalogCommand(o), list, search, describe, call, plan, request, serve, authCommand(o), configCommand(o), proxyCommand(o), upgradeCommand(o), unifiedImportCommand(o))
+	root.AddCommand(doctorCommand(o), capabilitiesCommand(o), gatewayCommand(o), catalogCommand(o), list, search, describe, call, plan, request, serve, authCommand(o), configCommand(o), proxyCommand(o), upgradeCommand(o), unifiedImportCommand(o))
 	root.AddCommand(&cobra.Command{Use: "version", Short: "Print CLI version and platform as JSON", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error { return printResult(c, o, versionInfo(), nil) }})
 	root.AddCommand(resultCommand(o))
 	return root
@@ -540,7 +540,13 @@ func invocationHandler(execute func(context.Context, capability.Request) (any, e
 			send(400, nil, errors.New("expected one JSON request"))
 			return
 		}
-		callCtx, cancel := context.WithTimeout(r.Context(), o.timeout)
+		traceCtx := inboundRequestContext(r.Context(), r.Header.Get("X-Skill-CLI-Request-ID"))
+		traceReq := r.WithContext(traceCtx)
+		traceReq.Header = traceReq.Header.Clone()
+		traceReq.Header.Del("X-Skill-CLI-Request-ID")
+		hostutil.SetRequestID(traceReq)
+		w.Header().Set("X-Skill-CLI-Request-ID", traceReq.Header.Get("X-Skill-CLI-Request-ID"))
+		callCtx, cancel := context.WithTimeout(traceCtx, o.timeout)
 		defer cancel()
 		data, err := execute(callCtx, request)
 		status := 200
