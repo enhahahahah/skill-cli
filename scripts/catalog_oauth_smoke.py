@@ -8,6 +8,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import threading
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs
 
@@ -84,7 +85,7 @@ def main():
                 assert secret not in combined, "secret leaked in process output"
             return response
         cfg = Path(home)/"oauth.json"
-        cfg.write_text(json.dumps({"client_id": "synthetic-native", "redirect_url": "http://127.0.0.1:9876/callback", "issuer": base}), encoding="utf-8")
+        cfg.write_text(json.dumps({"client_id": "synthetic-native-"+uuid.uuid4().hex, "redirect_url": "http://127.0.0.1:9876/callback", "issuer": base}), encoding="utf-8")
         try:
             run("catalog", "use", resource, "--oauth-config", str(cfg))
             run("catalog", "auth", "discover")
