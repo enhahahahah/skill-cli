@@ -1405,7 +1405,7 @@ skill-cli update v0.2.0
 skill-cli upgrade --version v0.2.0
 ```
 
-v0.2.0 是格式示例，不代表已有该 Release。update 是 upgrade 的别名；位置版本与 --version 二选一，也可用 latest 选择最新稳定版。检查模式不修改可执行文件；只安装更新的稳定版本，不降级。没有后台自动升级；升级后需重启 CLI/网关进程。
+v0.2.0 已在 GitHub Releases 发布，提供 Windows、Linux、macOS 的 amd64/arm64 文件及 checksums.txt。update 是 upgrade 的别名；位置版本与 --version 二选一，也可用 latest 选择最新稳定版。检查模式不修改可执行文件；只安装更新的稳定版本，不降级。没有后台自动升级；升级后需重启 CLI/网关进程。
 
 来源固定为 GitHub wolvever/skill-cli 的正式 Releases。独立二进制和本地 go build 的程序可直接升级：下载平台文件和 checksums.txt，验证 SHA-256、可执行格式及 CPU 架构，在同目录暂存并运行 version 验证，然后备份旧文件并替换。安装后再次验证，失败则尝试恢复旧版本。Windows 采用旧文件改名加替换，Unix 采用同目录原子替换；成功时输出 backup 路径，确认新版本正常后可自行清理备份。
 
