@@ -8,6 +8,8 @@ This suite compares capability discovery and selection with the same tool catalo
 
 The current [ten-server results](RESULTS-10.md) cover **10 MCP servers, two OpenAPI sources, 46 operations and 80 tasks**, with local BM25 ranking, a metadata ablation, compact listings and an SDK/CLI parity control. The [three-server results](RESULTS.md) remain a historical baseline. A transport smoke test is not scored as model accuracy.
 
+[GLM-5.3 medium measurements](RESULTS-GLM53.md) separately report 20 paired model-selection tasks, six controlled end-to-end tasks and eight real read-only gateway checks. They include provider-reported usage, strict final-format failures and explicit billing-completeness limits.
+
 The [discovery runtime measurements](DISCOVERY-RESULTS.md) separately compare sequential, parallel and gateway-cached discovery on the same frozen 46-operation catalog with a controlled per-list delay. Reproduce with `python benchmarks/discovery_runtime.py`; it makes no upstream calls or model requests. These are local latency/RPC-count measurements, not public network performance, new selection accuracy or billing results.
 
 Run `python benchmarks/ranked.py` against the checked-in `artifacts/catalog-10.json`; add `--capture` to refresh public metadata. This is the current expanded benchmark. The original `run.py`, `tasks.py` and older artifacts retain the 40-task substring experiment. That script passes explicit legacy matching flags to the current CLI; its original measurements are pinned to the commit named in RESULTS.md.
@@ -118,7 +120,14 @@ Matched task/repeat pairs enter comparisons; repeats are averaged per task befor
 
 ## What this pilot cannot establish
 
-Capability selection is distinct from executing a workflow and giving a correct grounded answer. The live probe's nonempty text/domain checks are deliberately basic, not semantic answer graders. For an end-to-end extension, add frozen tool outputs, independent gold answer facts, typed argument checks, multi-call dependency tasks, and claim-level answer precision/recall. Report availability failures, stale schemas, unknown execution outcomes, and client bugs separately. Hold session policy and result filtering constant, then ablate eager versus progressive exposure and code filtering independently. This prevents attributing progressive loading or server-side processing gains to the CLI syntax alone.
+Capability selection is distinct from executing a workflow and giving a correct grounded answer. The live probe's nonempty text/domain checks are deliberately basic, not semantic answer graders. The controlled `e2e_runner.py` now measures typed arguments, order-fact dependencies, error-driven numeric-string correction, unsupported-operation abstention and strict final JSON against the same local MCP fixture. It does not establish public-service reliability or open-ended answer quality. Report availability failures, stale schemas, unknown execution outcomes, and client bugs separately. Hold session policy and result filtering constant, then ablate eager versus progressive exposure and code filtering independently. This prevents attributing progressive loading or server-side processing gains to the CLI syntax alone.
+
+```sh
+python benchmarks/e2e_runner.py --model YOUR_MODEL --reasoning-effort medium \
+  --max-requests 100 --request-spacing 2 --output local-only/model-e2e.json
+```
+
+The six tasks execute real MCP requests through the CLI/official-SDK peer with deterministic fixture outputs. The model must observe a failed format check or lookup response in a preceding model turn before submitting its correction/dependent calculation. Unknown execution attempts cannot pass by later abstaining. Final prose with an embedded correct JSON answer still fails the primary JSON-only output contract. Raw traces are restricted to ignored `local-only/`.
 
 ### Request controls
 
