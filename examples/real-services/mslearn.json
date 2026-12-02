@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "providers": {
+    "mslearn": {
+      "type": "mcp",
+      "transport": "http",
+      "url": "https://learn.microsoft.com/api/mcp",
+      "description": "Official Microsoft Learn and Azure documentation, articles and code samples.",
+      "allow": [
+        "microsoft_docs_search"
+      ]
+    }
+  }
+}

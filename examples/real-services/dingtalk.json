@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "providers": {
+    "dingtalk": {
+      "type": "mcp",
+      "transport": "stdio",
+      "description": "DingTalk application identity, read-only department metadata.",
+      "command": [
+        "node",
+        "examples/service-gateway/dingtalk-memory.mjs",
+        ".skill-cli-tools/node_modules/dingtalk-mcp/dist/DingTalkMCPServer.js"
+      ],
+      "env": {
+        "DINGTALK_Client_ID": "${keyring:dingtalk-app-key}",
+        "DINGTALK_Client_Secret": "${keyring:dingtalk-app-secret}",
+        "ACTIVE_PROFILES": "dingtalk-department"
+      },
+      "allow": [
+        "getDepartmentDetail",
+        "listSubDepartments"
+      ]
+    }
+  }
+}

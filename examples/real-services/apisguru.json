@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "providers": {
+    "apisguru": {
+      "type": "openapi",
+      "spec": "specs/apisguru.yaml",
+      "url": "https://api.apis.guru/v2",
+      "allow": [
+        "getMetrics"
+      ],
+      "description": "APIs.guru OpenAPI directory metrics, providers and services."
+    }
+  }
+}
