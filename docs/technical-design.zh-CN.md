@@ -643,6 +643,35 @@ HTTP/OpenAPI 的 GET 只有显式指定 `--paginate` 且存在分页映射时才
 
 Runtime 是本机协议执行的编排器，发现、凭据与协议适配为其提供服务；它不是命令前端、任务队列或结果存储的总称。CLI 根据选定来源选择三条路径：直接调用 Runtime，通过回环 RPC 调用同类常驻 Runtime，或通过 internal/catalog 调用独立生产网关。远端目录模式不把下载的 skill 当成本地 ProviderConfig 执行。
 
+### 可独立部署的真实服务参考网关
+
+[examples/service-gateway](../examples/service-gateway/README.md) 是独立 Go module，使用 chi 与标准库，不依赖本仓库的 internal 包，也不链接进 CLI 二进制。它把三个 `/api/v1/skills` 接口映射到可信主机 `skill-cli serve` 的 `/v1/invoke`。这是单身份集成参考；生产服务的多租户授权、审计、审批、凭据签发和持久幂等仍由独立项目实现。
+
+```text
+Agent CLI（仅前端令牌）
+  │ GET /api/v1/skills?q=github           摘要搜索，无上游连接
+  │ GET /api/v1/skills/github            只取该 skill 的工具 schema
+  │ POST /api/v1/skills/github/invoke    operation / revision / arguments
+  ▼
+chi reference gateway（本地不可变操作映射、独立后端令牌）
+  │ describe → 内容版本检查 → plan → 比较契约 → call(expectedContract)
+  ▼
+skill-cli serve（单配置、单身份、常驻 Runtime）
+  ├─ 发现 / schema 校验 / Provider 操作白名单
+  ├─ 系统凭据库 → 请求 Header 或 stdio 子进程环境
+  └─ MCP HTTP / stdio、OpenAPI / HTTP
+       ▼
+飞书 / 钉钉 / GitHub / 公共文档服务 / REST API
+```
+
+搜索只读取本地发布摘要，其 revision 是发布提示；选中 skill 的 GET 返回绑定 schema、操作映射和运行身份的内容版本。Invoke 必须提交 GET 的版本。服务端重新检查选中 skill，再用 Runtime plan 的 contractHash 约束单次 call，防止 schema 在检查与执行之间变化。所有调用都不会自动重放；该示例不返回持久去重确认。
+
+一个 skill 可以包含多个 Provider 的操作。例如 `team` skill 的 `find_repo → github.search_repositories`、`tenant_info → feishu_app.tenant_v2_tenant_query`，分别由 GitHub 与飞书 Provider 执行。当前 `gateway.json` 使用按服务分组的 skill，其中 GitHub、钉钉各有两个操作。
+
+业务错误通过 HTTP 200 的 `ok:false` envelope 保留结构化纠错信息；网络、鉴权、版本错误使用相应 HTTP 状态。游标绑定查询、注册表与身份，五分钟过期；先鉴权再处理条件请求。单个响应和聚合 schema 限制 16 MiB。独立模块的测试、Node 包装器测试由 CI 单独执行，因为根模块 `go test ./...` 不会跨越嵌套 Go module。
+
+钉钉官方 MCP 的磁盘 token 缓存和包含临时 token 的诊断输出由固定版本启动器覆盖：只使用进程内缓存，保留 MCP stdout，抑制 vendor stderr，失败时只打印固定提示。此机制不约束任意第三方进程；可信主机边界仍是必要前提。真实检查脚本不输出原始业务数据，也会检查服务 JSON 的业务错误码，不能把外层 MCP 成功等同于业务成功。
+
 | 模块 | 具体实现与职责 |
 |---|---|
 | 命令与配置档案 | internal/cli、Cobra；不可变 profile ID；本地 settings / 显式来源优先级 |

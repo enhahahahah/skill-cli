@@ -1604,7 +1604,36 @@ skill-cli --gateway http://127.0.0.1:8765 stats
 
 stdio 子进程 stderr 对 CLI 显式注入环境的值做跨写入边界脱敏；不覆盖继承的全部环境、stdout 工具结果或未知业务密钥。
 
-## 14. 支持范围
+## 14. 通过插件网关调用真实服务
+
+[完整部署与双终端说明](../examples/service-gateway/README.md)提供可直接使用的 Go + chi 参考网关、Runtime 配置和固定版本官方 MCP 启动方式。配置包括飞书、钉钉、GitHub、DeepWiki、Microsoft Learn、Cloudflare、APIs.guru。主机持有服务凭据；Agent 只获得插件网关令牌。
+
+钉钉的 AppKey / AppSecret 在开发者后台应用的“凭证与基础信息”获取，需企业开发者权限。示例查询部门需要 `qyapi_get_department_list` 并发布生效。飞书使用自建应用身份，需要 `tenant:tenant:readonly`，不需要个人 OAuth；GitHub 示例使用个人令牌与只读 MCP。完整配置均引用系统凭据库，不把服务密钥发给 Agent。
+
+网关与 Runtime 启动后，在 Agent 终端设置前端令牌，再逐个调用。以下命令适用于 Bash 和 PowerShell；环境变量设置方式见上述部署说明。
+
+```bash
+skill-cli catalog use http://127.0.0.1:8788/api/v1/skills --token-env PLUGIN_GATEWAY_TOKEN
+skill-cli search github
+skill-cli list github
+skill-cli describe github.search_repositories
+skill-cli call github.search_repositories query=repo:wolvever/skill-cli perPage=1
+skill-cli call github.get_me
+skill-cli call feishu_app.tenant_v2_tenant_query
+skill-cli describe dingtalk.getDepartmentDetail
+skill-cli call dingtalk.getDepartmentDetail dept_id=1
+skill-cli call deepwiki.read_wiki_structure repoName=facebook/react
+skill-cli call mslearn.microsoft_docs_search 'query=Azure Functions timeout limits'
+skill-cli call cloudflare.search_cloudflare_documentation 'query=Workers KV get text value'
+skill-cli call apisguru.getMetrics
+skill-cli catalog clear
+```
+
+这里 `github` 是一个 skill，含两个 Capability。它们映射到主机上 GitHub Provider 的两个工具；skill 也能聚合多个 Provider 的操作。`call` 仍使用 `skill.operation`，Agent 无需处理上游地址或令牌。
+
+服务可能把业务错误放在 `data.content[].text` 的 JSON 内，且未设置 MCP `isError`。例如钉钉缺少部门权限会返回 `errcode=88`、`sub_code=60011`。外层 `ok:true` 只表示 MCP 调用成功，必须同时检查服务业务状态。示例只读检查脚本会识别这种情况。钉钉启动器将官方实现的临时 token 缓存限制在进程内，并屏蔽可能含 token 的诊断日志。
+
+## 15. 支持范围
 
 支持 MCP stdio/HTTP/旧版 SSE 的工具调用、OpenAPI 3.0.x/3.1.x 与 Swagger 2.0 JSON/YAML、内部引用、JSON body，以及直接 HTTP。OpenAPI 支持 query form 数组/平面对象、query deepObject 平面对象、query spaceDelimited/pipeDelimited 标量数组、path/header simple 数组/平面对象和有大小限制的 multipart 内联文本字段。Swagger formData、tsv/未知 collectionFormat、OpenAPI 3.2+、外部引用、cookie 参数、schema 驱动的二进制文件绑定和复杂 URL 序列化暂不支持；本机原始 HTTP request 支持显式文件上传与流式下载，详细限制见 OpenAPI 与 HTTP 章节。
 
