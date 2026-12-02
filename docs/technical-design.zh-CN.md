@@ -533,6 +533,69 @@ Windows 保留旧路径备份，使用改名与恢复步骤；Unix 备份旧内�
 显式 auth logout --revoke 实施 RFC7009：重取元数据并验证存储会话的 issuer/resource，撤销 refresh 和 access token 后才删除 OS 会话。无撤销端点、认证方法不兼容、重定向、网络/上游错误均明确失败，保留本地数据；部分远端撤销不会回滚，也不会自动重放业务调用。普通 logout 不增加远端请求。撤销端点成功只表示接受请求，不证明其他授权全部失效。
 
 协议参考：[RFC8628](https://www.rfc-editor.org/rfc/rfc8628)、[RFC7009](https://www.rfc-editor.org/rfc/rfc7009)。
+## OpenAPI 导入、引用与独立业务地址
+
+![OpenAPI 配置生成与业务目标解析](assets/openapi-import-flow.svg)
+
+### 参数与状态转换
+
+| 输入 | 新 Provider | 已有 OpenAPI Provider |
+|---|---|---|
+| --spec SOURCE | 必填；读取并验证来源 | 提交就表示替换定义，必须 --replace |
+| --url URL | 可选；保存业务地址覆盖 | 独立更新覆盖，不需要 --replace |
+| 省略 --url | 无覆盖，按 servers 推导 | 保留旧覆盖；原本也无覆盖则按 servers 推导 |
+| --clear-url | 可与首次 spec 一起使用 | 删除覆盖，重新按 servers 推导；与 --url 互斥 |
+| --reference | spec 指向原始 URL / 绝对本地文件 | 改变定义保存方式也提交 spec 并确认 --replace |
+
+OpenAPI 的 --replace 只确认定义更新，不是“允许修改任意 Provider 属性”的总开关。MCP 的连接配置替换仍沿用其原有确认方式；OpenAPI 与 MCP 不能互相覆盖类型。引用模式不增加另一套 Provider 格式，也不额外登记全部工具 schema。
+
+### 两种定义保存方式
+
+默认快照把原始规范字节保存在配置旁 `.skill-cli-specs/<SHA-256>.json`，Provider.spec 指向该文件；原文件变动不影响已有快照。引用导入不写快照，Provider.spec 保存原始 URL 或绝对本地路径。两者导入时都验证实际读取的那份字节，不进行第二次下载来决定最终保存的定义。
+
+| Provider 字段 | 职责 |
+|---|---|
+| spec | 定义位置：不可变快照或动态来源引用 |
+| spec_base_url | 远程定义的原始 URL；快照需要它解析相对 servers，不是业务地址覆盖 |
+| url | 可选的业务地址覆盖；没有时由当前规范推导 |
+| headers / 凭据引用 | 业务认证，仅发送给本次解析的业务 origin |
+| source-auth 来源绑定 | 可信本地下载认证，按来源的协议/主机/端口匹配，不来自远端文档 |
+
+servers 按规范顺序选择首个可用 HTTP(S) 地址，使用 server 变量默认值。绝对 URL 直接使用；相对 URL 按原始远程 spec URL 解析，本地规范的相对地址需提供 --url。没有可用地址时返回 OPENAPI_URL_REQUIRED 并提示 --url。Swagger 2.0 先规范化，其 host/schemes/basePath 进入同一流程。
+
+引用的“动态”发生在下一次加载 Provider 时。常驻 Runtime 继续使用已有的加载、缓存、--refresh 与管理重载机制，不在每次调用中隐藏地重建连接。plan/guard 会读取新定义；契约摘要加入实际解析出的业务地址，避免仅 servers 变化时旧契约仍通过。需要固定目标或固定秘密接收方时，使用 url 覆盖。
+
+### 验证与原子发布
+
+1. 读取目标配置并检查 Provider 类型、参数组合及 --replace。
+2. 在内存候选 Provider 中应用 url / clear-url 和新 spec 来源。
+3. 读取有大小上限的规范，暂存同一份字节；验证配置、schema、servers 与操作映射，不执行业务操作。
+4. 快照模式写入内容寻址文件，再通过 AtomicWrite 一次发布完整 Provider 配置。引用模式直接发布来源引用。
+
+任一步验证失败均不改变已发布配置，因此不能出现“新 spec 无效但业务地址已经切换”。写入最终配置失败时，原配置仍有效，可能留下尚未被引用的快照；它不影响调用，不自动删除历史快照。不同来源的凭据绑定、已有业务 Header 和其他 Provider 配置保持不变。
+
+### HTTP 地址与来源边界
+
+显式选择的配置下载、spec 下载、--catalog 入口及业务地址均接受 HTTP/HTTPS、域名、IPv4/IPv6 和自定义端口。来源 URL 仍拒绝内嵌用户信息、查询参数、片段与重定向；catalog 入口仍固定 `/api/v1/skills`。HTTP 不提供传输加密，采用哪种协议由调用方明确选择。
+
+远程配置中的相对 spec 按配置 URL 解析。派生目标仍保留来源约束：所选 origin 可连接自身地址，包括私网 DNS/IP；跨 origin 的派生目标需通过公网 IP 检查，不能由下载内容暗中选择其他私网目标。已有回环测试来源可以访问回环测试服务。若需要另一个内网业务 origin，在可信本地配置中明确提供 URL。派生连接保留直接 DNS 检查，不把代理 DNS 当作已验证的目标。
+
+下载认证和业务认证分开解析。配置/spec 的 source-auth 只用于匹配的下载 origin；远端文档不能调用另一个 origin 的本机凭据绑定。Provider headers 的 env/keyring 值在业务请求阶段读取，不转交给 spec 下载。业务客户端拒绝跨 origin 凭据转发；OAuth 继续使用自己的授权和资源网络策略，HTTP 支持不自动放宽 OAuth issuer/私网规则。
+
+### 聚合网关也是协议目标
+
+| 网关对外协议 | CLI 接入方式 |
+|---|---|
+| 普通 OpenAPI 路径，例如 POST /images | 作为 OpenAPI Provider；import 或引用其规范即可 |
+| 单个统一 /invoke | 网关自己的 OpenAPI 描述 envelope、路径、请求和响应；普通 import 只能发现这个公开操作 |
+| 需要按 skill/operation 发现与强类型调用 | Skill 定义提供每个 operation 的 schema，通过 --catalog 的三接口下载与调用 |
+
+统一 /invoke 的普通 OpenAPI 不会自动展开隐藏的上千个操作，也不会猜测它们的参数。网关可将三接口的按操作请求适配到自己的 /invoke；服务端仍验证 Skill schema、权限和版本。第三方 API 可以直连，聚合网关也可作为普通 API 目标，不要求全部服务先包装成 MCP。
+
+MCP 通常只保存连接配置，工具定义实时发现。未来 GraphQL/gRPC 可按同一原则使用自省/反射或静态定义引用；这不是本轮新增的协议实现。
+
+实现入口：internal/cli/import_openapi.go、internal/capability/openapi.go、internal/hostutil/network.go 与 internal/catalog/client.go。可运行配置见 [examples/openapi-import](../examples/openapi-import/README.md)。
+
 ## OpenAPI 与 Swagger 输入兼容
 
 OpenAPI 3.0/3.1 JSON/YAML 继续由 kin-openapi 解析。Swagger 2.0 先通过 openapi2.UnmarshalFromData 与 openapi2conv.ToV3WithLoader 规范化到 3.0.3，再走相同的发现、describe 内部引用打包、schema 校验、请求构造、dry-run 和凭据检查；不新增依赖或另一条执行路径。版本头拒绝同时出现 swagger/openapi，所有 loader 禁用外部引用。来源下载不发送 provider 密钥。服务地址来自显式配置或规范 server/Swagger host+basePath，继续执行既有目标约束；规范 securityDefinitions 不自动认证。

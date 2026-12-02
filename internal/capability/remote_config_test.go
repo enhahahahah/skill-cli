@@ -24,7 +24,7 @@ func TestRemoteConfigReferencesAndRejectedExecution(t *testing.T) {
 		`{"providers":{"x":{"type":"mcp","transport":"http","url":"https://example.com","skill_files":["private.txt"]}}}`,
 		`{"credentials":{"x":{"source":"command","command":["bad"]}},"providers":{}}`,
 		`{"providers":{"x":{"type":"openapi","spec":"file:///secret","url":"https://example.com"}}}`,
-		`{"providers":{"x":{"type":"openapi","spec":"http://unsafe.example/spec","url":"https://example.com"}}}`,
+		`{"providers":{"x":{"type":"openapi","spec":"ftp://unsafe.example/spec","url":"https://example.com"}}}`,
 	} {
 		body = bad
 		if _, e := LoadConfig(srv.URL + "/config"); e == nil {

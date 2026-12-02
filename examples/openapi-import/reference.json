@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "providers": {
+    "pets": {"type": "openapi", "spec": "pets.json"}
+  }
+}

@@ -3,8 +3,6 @@ package capability
 import (
 	"context"
 	"errors"
-	"net"
-	"net/url"
 	"strings"
 
 	"github.com/wolvever/skill-cli/internal/credentials"
@@ -109,8 +107,8 @@ func validateAuthBindings(c ProviderConfig, defs map[string]credentials.Definiti
 			return bad("unknown credential reference")
 		}
 	}
-	// Managed HTTP credentials require a pinned destination. A spec cannot choose
-	// the recipient of a keyring or secret-manager token.
+	// OpenAPI may resolve the business origin from servers when loaded. Source
+	// credentials remain separate; business auth is bound to that resolved URL.
 	managed := c.BearerCredential != "" || len(c.HeaderCredentials) > 0
 	for _, value := range c.Headers {
 		if strings.Contains(value, "${keyring:") {
@@ -118,12 +116,11 @@ func validateAuthBindings(c ProviderConfig, defs map[string]credentials.Definiti
 		}
 	}
 	if managed || len(c.Headers) > 0 {
+		if c.Type == "openapi" && c.URL == "" && c.Spec != "" {
+			return nil
+		}
 		if err := validateURL(c.URL); err != nil {
 			return bad("HTTP headers require an explicit provider URL")
-		}
-		u, _ := url.Parse(c.URL)
-		if managed && u.Scheme != "https" && (u.Scheme != "http" || !net.ParseIP(u.Hostname()).IsLoopback()) {
-			return bad("managed HTTP credentials require HTTPS, except a loopback IP for local tests")
 		}
 	}
 	return nil

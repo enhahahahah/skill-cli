@@ -129,7 +129,7 @@ skill-cli --config https://plugins.example.com/catalog/v1/config.json list
 
 这是部署模板。新命令每次下载远程配置，失败时明确报错，不静默回退旧副本。常驻网关只在启动时加载配置，目录更新后需重启。配置下载上限 16 MiB，最长 20 秒；业务调用传入的更短期限同样生效。
 
-来源要求 HTTPS；本机回环 IP 的 HTTP 仅用于测试。来源不允许用户信息、查询参数或片段，不跟随重定向。受保护配置下载使用可信本地 `config source-auth` 来源绑定，不能从远端配置指定本机凭据；不支持 BOS 预签名查询 URL。配置内容不应包含秘密。
+显式配置的配置来源、spec 来源与 --catalog 地址均支持 HTTP/HTTPS、域名或 IP（包括 IPv6）及自定义端口。来源不允许用户信息、查询参数或片段，不跟随重定向。受保护配置下载使用可信本地 `config source-auth` 来源绑定，不能从远端配置指定本机凭据；不支持 BOS 预签名查询 URL。配置内容不应包含秘密。
 
 ### 按需插件网关目录
 
@@ -330,19 +330,61 @@ stdio 命令相对当前工作目录运行；spec 和 skill 文件相对配置�
 
 ### 从 MCP / OpenAPI 生成配置
 
+MCP 保存连接信息，工具目录由服务实时提供；OpenAPI 解析指定的规范。两者导入都不调用业务操作。
+
 ```bash
-skill-cli import wiki -type=mcp --url https://mcp.deepwiki.com/mcp --out plugins.json
-skill-cli --config plugins.json list wiki
-
-skill-cli import pets -type=openapi --spec examples/petstore.yaml --url http://127.0.0.1:8080 --out plugins.json
-skill-cli --config plugins.json call pets.getPet --string id=42
-
-skill-cli import pets -type=openapi --spec https://api.example.com/openapi.json --url https://api.example.com --out plugins.json --replace
+skill-cli import wiki --type=mcp --url https://mcp.deepwiki.com/mcp --out providers.json
 ```
 
-远程 spec 的地址是模板。MCP 导入初始化服务并读取目录，确认可用后写入配置，不调用业务操作；支持 HTTP/SSE，stdio 仍需手工配置。OpenAPI 导入下载/读取并验证规范，在配置旁 `.skill-cli-specs/` 保存按内容摘要命名的快照。无效规范不替换现有配置。
+OpenAPI 的参数各自生效：
 
-重复导入必须用 `--replace`，并保留现有提供方凭据绑定。本地 spec/skill_files 相对配置文件解析。远程配置禁止 stdio/command、凭据命令来源和本地技能文件，避免远程目录直接成为本机代码入口。本地配置仍是可信操作者输入。
+| 参数 | 行为 |
+|---|---|
+| --spec SOURCE | 本地文件或 HTTP(S) URL；首次必填，已有提供方可省略 |
+| --url URL | 始终可选；传入就保存业务地址覆盖，省略就保留旧值；没有覆盖时跟随 servers |
+| --replace | 确认替换已有 spec 引用或快照；只更新业务地址无需使用 |
+| --clear-url | 删除业务地址覆盖，恢复跟随 servers；与 --url 互斥 |
+| --reference | 保存原始文件/URL 引用，不创建快照；与 --spec 一起使用 |
+
+下列远程地址是部署模板，两种 shell 的命令相同：
+
+```bash
+# 首次接入：业务地址从 spec 的 servers 推导
+skill-cli import image --type=openapi --spec https://docs.example.com/openapi.json --out providers.json
+
+# 只切换业务地址：保持原规范，不需要 --replace
+skill-cli import image --type=openapi --url http://10.20.30.40:8080 --out providers.json
+
+# 只更新规范：保留业务地址覆盖
+skill-cli import image --type=openapi --spec https://docs.example.com/openapi.json --out providers.json --replace
+
+# 同时更新规范与地址：两者验证成功后一起保存
+skill-cli import image --type=openapi --spec https://docs.example.com/openapi.json --url https://api.example.com --out providers.json --replace
+
+# 清除覆盖；省略 --url 不会执行这个操作
+skill-cli import image --type=openapi --clear-url --out providers.json
+
+# 将已有定义切换到引用方式，也需要确认替换
+skill-cli import image --type=openapi --spec https://docs.example.com/openapi.json --reference --replace --out providers.json
+```
+
+默认快照导入在配置旁生成 `.skill-cli-specs/<SHA-256>.json`，保存原始规范字节，Provider 的 spec 指向该文件。只有重新导入并确认替换才会更新。引用导入的 spec 则直接指向原始 URL 或绝对本地文件，下一次加载提供方时读取当前定义，不增加另一套配置格式。常驻 Runtime 的现有缓存/会话生命周期仍适用；--refresh、plan/guard 或显式重载可触发重读。
+
+业务地址优先级：本次 --url → 保留的 Provider url → spec 的首个可用 servers 条目。支持 server 变量默认值。远程 spec 中相对 servers 按原始 spec URL 解析；快照自动保存 spec_base_url，避免保存到本地后丢失基准。缺少可用 servers 会返回 OPENAPI_URL_REQUIRED 并提示 --url；本地 spec 的相对 servers 也需要明确地址。--clear-url 遇到不可用 servers 会失败并保留旧配置。
+
+规范与地址在同一暂存配置中验证，全部通过才原子发布配置；任何一项失败都不切换地址或 spec。替换保留已有凭据绑定，旧快照不自动删除。使用 servers 作为目标时，凭据发给本次解析出的业务 origin；需要锁定凭据接收方时保留 --url。已解析业务地址也进入 plan 契约，servers 改变目标后旧 --expect-contract 会拒绝执行。
+
+可直接运行的本地例子与配置见 [examples/openapi-import](../examples/openapi-import/README.md)，无需外部账户。已有 Provider JSON 可直接通过 --config 或 config use 使用，不必再 import：
+
+```bash
+skill-cli --config examples/openapi-import/reference.json describe pets.getPet
+skill-cli config use examples/openapi-import/reference.json
+skill-cli call pets.getPet --string id=42
+```
+
+本地 spec/skill_files 相对配置文件解析；远程配置中的相对 spec 按配置 URL 解析。显式选中的源 origin 可以是内网 HTTP。下载文档派生的其他目标仍执行来源策略：同 origin 可访问，包括所选私网地址；其他目标必须通过公网地址检查，不允许远端配置隐式指定另一私网目标。需要其他内网业务地址时，用可信本地 Provider 配置明确设置。远程配置仍禁止 stdio/command、本机凭据绑定和本地技能文件。
+
+配置/spec 下载凭据由可信本地 config source-auth 按完整 origin（协议、主机、端口）绑定；业务凭据由 Provider headers 配置，目录调用用自己的 catalog 身份。不同 origin 不继承下载凭据，业务调用不继承 spec 下载令牌；重定向仍拒绝。HTTP 本身不加密，是否采用 HTTP 由调用方明确选择。OAuth 的授权与资源网络策略仍单独生效。
 
 ## 4. 搜索与检查
 
@@ -928,7 +970,7 @@ skill-cli auth set github --from-env NEW_GITHUB_TOKEN --replace
 skill-cli auth delete github
 ```
 
-第一条读取系统凭据并调用 API；第二条用可信环境提供的新令牌替换条目；第三条删除本地副本，不撤销上游令牌。也可在 stdio 的 env 值中使用 `${keyring:github}`。系统条目上限为 2,560 字节；keyring 请求头要求 HTTPS，回环 IP 的 HTTP 仅用于本机测试。
+第一条读取系统凭据并调用 API；第二条用可信环境提供的新令牌替换条目；第三条删除本地副本，不撤销上游令牌。也可在 stdio 的 env 值中使用 `${keyring:github}`。系统条目上限为 2,560 字节；keyring 请求头可用于明确选择的 HTTP(S) 业务目标；只向本次解析的业务 origin 发送，不交给 spec 下载端点或跨 origin 重定向。
 
 auth status 只报告本地来源就绪状态，不证明上游接受令牌。新 HTTP 请求重新读取凭据；已打开的流和 stdio 子进程需重启才能使用更新后的值。同一 OS 用户下的其他进程可能访问系统凭据，操作系统凭据存储不是 agent 的权限隔离边界。
 

@@ -56,6 +56,13 @@ func (r *Runtime) transferRequest(ctx context.Context, request Request, hasUploa
 	if len(cfg.Allow) > 0 {
 		return nil, cfg, NewFault("PERMISSION_DENIED", "raw transfers disabled for operation-allowlisted providers", "Use an allowed schema-aware operation; no file was sent.", nil)
 	}
+	if cfg.Type == "openapi" && cfg.URL == "" {
+		var err error
+		cfg, err = r.resolvedOpenAPIConfig(ctx, request.Target)
+		if err != nil {
+			return nil, cfg, err
+		}
+	}
 	if hasUpload {
 		if request.Args != nil || request.Body != nil {
 			return nil, cfg, InvalidArgument("upload files cannot combine with JSON body/args")

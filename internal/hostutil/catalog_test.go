@@ -8,7 +8,7 @@ import (
 )
 
 func TestCatalogDestinationAndDialGuard(t *testing.T) {
-	for _, raw := range []string{"http://example.com", "https://127.0.0.1", "https://[::1]", "https://169.254.169.254", "https://10.0.0.1", "https://localhost", "https://100.64.0.1", "https://user:secret@example.com"} {
+	for _, raw := range []string{"ftp://example.com", "https://127.0.0.1", "https://[::1]", "https://169.254.169.254", "https://10.0.0.1", "https://localhost", "https://100.64.0.1", "https://user:secret@example.com"} {
 		if CatalogDestination(raw, "https://catalog.example/config.json") == nil {
 			t.Fatal("accepted unsafe destination")
 		}

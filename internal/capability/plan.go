@@ -26,13 +26,24 @@ func validContractHash(value string) bool {
 	_, err := hex.DecodeString(value[7:])
 	return err == nil
 }
-func (r *Runtime) contractHash(name string, cap Capability) (string, error) {
+func (r *Runtime) contractHash(name string, cap Capability, providers ...Provider) (string, error) {
+	cfg := r.config.Providers[name]
+	if cfg.Type == "openapi" && cfg.URL == "" && len(providers) > 0 {
+		raw, release, err := providerLease(providers[0])
+		if err != nil {
+			return "", err
+		}
+		defer release()
+		if api, ok := raw.(*openAPIProvider); ok {
+			cfg.URL = api.cfg.URL
+		}
+	}
 	// Normalize nested structs/maps through JSON so field order on a cached
 	// representation cannot change a digest. No remote resource is loaded.
 	raw, err := json.Marshal(struct {
 		Provider ProviderConfig `json:"provider"`
 		Contract Capability     `json:"contract"`
-	}{r.config.Providers[name], cap})
+	}{cfg, cap})
 	if err != nil {
 		return "", NewFault("SCHEMA_UNSUPPORTED", "operation contract cannot be serialized", "Inspect the provider metadata.", nil)
 	}
@@ -111,8 +122,8 @@ func validateContract(ctx context.Context, p Provider, op string, cap Capability
 	}
 	return NewFault("SCHEMA_UNSUPPORTED", "provider has no argument validator", "Inspect describe; no operation was sent.", nil)
 }
-func (r *Runtime) plan(name string, cap Capability, args map[string]any) (any, error) {
-	digest, err := r.contractHash(name, cap)
+func (r *Runtime) plan(name string, cap Capability, args map[string]any, provider Provider) (any, error) {
+	digest, err := r.contractHash(name, cap, provider)
 	if err != nil {
 		return nil, err
 	}

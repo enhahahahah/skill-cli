@@ -1,0 +1,14 @@
+{
+  "openapi": "3.0.3",
+  "info": {"title": "Local demo pets", "version": "1"},
+  "servers": [{"url": "http://127.0.0.1:8080"}],
+  "paths": {
+    "/pets/{id}": {
+      "get": {
+        "operationId": "getPet",
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "responses": {"200": {"description": "Demo pet", "content": {"application/json": {"schema": {"type": "object"}}}}}
+      }
+    }
+  }
+}

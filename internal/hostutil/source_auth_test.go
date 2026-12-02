@@ -68,7 +68,7 @@ func TestSourceBindingValidation(t *testing.T) {
 			t.Fatal("invalid binding accepted", b)
 		}
 	}
-	for _, origin := range []string{"https://user:secret@example.com", "https://example.com/a", "https://example.com?token=x", "http://example.com"} {
+	for _, origin := range []string{"https://user:secret@example.com", "https://example.com/a", "https://example.com?token=x", "ftp://example.com"} {
 		if _, e := NewSourceAccess(map[string]SourceBinding{origin: {Header: "X-Api-Key", Env: "ENV"}}, nil); e == nil {
 			t.Fatal("invalid origin accepted", origin)
 		}

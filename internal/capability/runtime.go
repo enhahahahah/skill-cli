@@ -456,7 +456,7 @@ func (r *Runtime) Execute(ctx context.Context, req Request) (data any, err error
 		}
 		if req.Action == "call" {
 			if req.ExpectedContract != "" {
-				digest, err := r.contractHash(name, cap)
+				digest, err := r.contractHash(name, cap, p)
 				if err != nil {
 					return nil, err
 				}
@@ -476,7 +476,7 @@ func (r *Runtime) Execute(ctx context.Context, req Request) (data any, err error
 			if err := validateContract(metadataCtx, p, op, cap, req.Args); err != nil {
 				return nil, err
 			}
-			data, err := r.plan(name, cap, req.Args)
+			data, err := r.plan(name, cap, req.Args, p)
 			if req.Paginate && err == nil {
 				plan := data.(CallPlan)
 				plan.Pagination = &req.Pagination
@@ -504,7 +504,14 @@ func (r *Runtime) Execute(ctx context.Context, req Request) (data any, err error
 			return nil, NewFault("PERMISSION_DENIED", "raw requests disabled when provider has an operation allowlist", "Use call with an explicitly allowed operation.", nil)
 		}
 		if cfg.URL == "" {
-			return nil, errors.New("raw requests require an explicit provider url")
+			if cfg.Type != "openapi" {
+				return nil, errors.New("raw requests require a provider url")
+			}
+			var err error
+			cfg, err = r.resolvedOpenAPIConfig(ctx, req.Target)
+			if err != nil {
+				return nil, err
+			}
 		}
 		if req.Body != nil && req.Args != nil {
 			return nil, InvalidArgument("request body and args cannot be combined")
