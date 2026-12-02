@@ -1390,7 +1390,7 @@ skill-cli proxy clear
 
 显式 HTTP(S) 代理用于配置下载、可信本地配置指定的规范和 MCP/API/网关请求，以及升级下载；始终绕过 localhost/回环 IP。排除列表支持主机、域后缀、CIDR 和 *。代理 URL 不接受用户名、密码、查询或路径。
 
-无显式设置时沿用 Go 环境代理行为（HTTP_PROXY、HTTPS_PROXY、NO_PROXY）。清除设置不清除 shell 环境变量。保存的 no_proxy 配合显式代理使用。远程目录指定的服务与规范直接连接，并在实际连接时验证目标 IP，拒绝私网、回环和保留地址；仅回环 IP 来源的本地测试目录可连接回环服务。OAuth 保持直连；浏览器、stdio 子程序使用自身代理环境，不自动采用 CLI 保存的设置。
+无显式设置时沿用 Go 环境代理行为（HTTP_PROXY、HTTPS_PROXY、NO_PROXY）。清除设置不清除 shell 环境变量。保存的 no_proxy 配合显式代理使用。远程配置派生的服务与规范直接连接并校验目标地址；显式选择的源 origin 可访问自身，包括私网地址，回环测试来源也可访问回环服务，其他派生目标拒绝私网与保留地址。OAuth 保持直连；浏览器、stdio 子程序使用自身代理环境，不自动采用 CLI 保存的设置。
 
 ## 9. 常驻网关与缓存
 
@@ -1621,7 +1621,7 @@ Windows 设置通常位于 `%APPDATA%\skill-cli\settings.json`，OAuth 锁通常
 
 1. **保存时。** auth set 从 stdin 或指定环境变量接收密钥，使用 go-keyring 写入当前 OS 用户的系统凭据服务。Windows 使用 Credential Manager，macOS 使用 Keychain，Linux/BSD 使用 D-Bus Secret Service。CLI 没有自建加密数据库或自管主密钥，存储保护由 OS 机制提供；失败时不回退明文文件。
 2. **引用时。** 配置只写 `${keyring:name}` 或 `${VARIABLE}`。环境变量来源没有额外加密；command 来源调用已配置的秘密管理器，直接启动程序、不添加隐含 shell。远程目录不能指定读取本机环境变量、系统密钥或凭据命令，同步成文件后限制仍保留。
-3. **请求时。** Resolver 在进程内得到明文，填入指定目的地址的 Header；stdio 将明文放入可信子进程环境。远程 HTTPS 保护传输，客户端拒绝重定向和跨来源凭据转发；keyring HTTP 绑定必须固定 HTTPS 地址，回环 IP 的 HTTP 仅用于本地测试。
+3. **请求时。** Resolver 在进程内得到明文，填入指定目的地址的 Header；stdio 将明文放入可信子进程环境。HTTPS 保护传输；显式选择 HTTP 时不提供传输加密。客户端拒绝重定向和跨来源凭据转发；业务目标优先使用 url 覆盖，没有覆盖时按所选 spec 的 servers 解析。
 4. **OAuth 时。** 使用 PKCE S256、回调 state/issuer 校验，并在请求前按需刷新。会话身份由配置来源/提供方、服务地址和 OAuth 配置派生 SHA-256 名称；这只是索引/隔离键，不是 token 加密。access/refresh token 和会话内容保存在 OS 凭据库。较大会话先做 Base64 编码再分块写入，最后发布索引；Base64 不是加密。
 5. **输出时。** auth 管理命令不返回密钥，凭据后端失败不回传命令 stderr/失败 stdout；Header 值会检查控制字符。但服务端可能在工具结果中回显数据，stdio 子进程 stderr 也可能由其自身记录敏感内容，CLI 没有对所有业务响应与日志做通用秘密清洗。
 
