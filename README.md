@@ -6,6 +6,8 @@ Read the standalone [visual expert guide](docs/expert-guide.html) for command ex
 
 **Working alpha.** Supports MCP over stdio, Streamable HTTP and legacy SSE; OpenAPI 3.0.x/3.1.x and normalized Swagger 2.0 JSON/YAML; and direct HTTP requests with query parameters, headers, and JSON bodies. An optional authenticated loopback gateway retains MCP connections and resolves provider credentials outside the calling CLI. Discovery stays small; operation schemas are requested separately. [Skillhub comparison and merge decisions](docs/skillhub-merge.md).
 
+Native `request` also supports explicit raw/multipart file uploads and bounded streaming downloads with SHA-256 receipts. Files publish privately and atomically, without overwriting by default. Example: `skill-cli --config examples/demo.json request rest GET /files/download --download ./download.bin`. Local file paths are never sent to gateway/catalog execution; schema-aware `call` file binding remains outside this interface. See the [file transfer examples](docs/usage.zh-CN.md).
+
 Named credentials now support the OS keyring, environment variables and existing secret-manager commands. Agents can validate calls with `--dry-run` and request explicitly marked partial discovery with `search --best-effort`. See the [credential guide](docs/credentials.md) and [prioritized agent-calling research](docs/research/agent-calling-improvements.md).
 
 Connection-free provider search, bounded parallel discovery, optional gateway catalog caching and validated plans with fresh contract guards are implemented. See [discovery and plans](docs/discovery-and-plans.md) and the [controlled measurements](benchmarks/DISCOVERY-RESULTS.md).

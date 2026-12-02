@@ -526,6 +526,58 @@ skill-cli --config swagger-config.json call swagger.getPet --string id=42
 
 不支持的格式会在调用前明确报错：Swagger formData、tsv/未知 collectionFormat、OpenAPI 3.2+、外部 `$ref`、自定义文档 schema dialect、cookie 参数、`allowReserved`、参数 `content`、matrix/label 样式、嵌套 URL/header 数组或对象、multipart 二进制文件和 `encoding` 覆盖。Cookie 等认证信息继续由配置中的 headers 和可信凭据绑定管理，不能通过工具参数覆盖。规范中的 `securitySchemes` 不会自动创建凭据。
 
+### 显式上传与流式下载文件
+
+文件传输使用本机配置的 `request`；HTTP 和具有明确 `url` 的 OpenAPI 提供方都可以使用。`call` 仍按 schema 调用，不解释本地文件路径；本功能不自动填充 OpenAPI binary 字段。`--gateway`、远端 `--catalog`、分页及后台任务不接收文件路径。
+
+先按快速开始启动 demo-server，并使用 `examples/demo.json`。原始上传要求明确的 Content-Type；multipart 自动生成 Content-Type 和 boundary。`--form` 是字面文本，不读取文件；只有明确的 `--upload-file` 和 `--file field=@path` 打开本地文件。
+
+**Bash：**
+
+```bash
+# 创建一个明确要上传的本地文件
+printf 'hello skill-cli\n' > sample.txt
+skill-cli --config examples/demo.json request rest POST /files/raw \
+  --upload-file ./sample.txt --content-type text/plain
+skill-cli --config examples/demo.json request rest POST /files/multipart \
+  --file attachment=@./sample.txt --form title=demo
+skill-cli --config examples/demo.json request rest GET /files/download \
+  --download ./download.bin
+# 只有确实需要替换已有普通文件时才加 --overwrite
+skill-cli --config examples/demo.json request rest GET /files/download \
+  --download ./download.bin --overwrite --transfer-max-bytes 1048576
+```
+
+**PowerShell：**
+
+```powershell
+Set-Content -Path ./sample.txt -Value 'hello skill-cli' -Encoding utf8
+skill-cli --config examples/demo.json request rest POST /files/raw `
+  --upload-file ./sample.txt --content-type text/plain
+skill-cli --config examples/demo.json request rest POST /files/multipart `
+  --file 'attachment=@./sample.txt' --form title=demo
+skill-cli --config examples/demo.json request rest GET /files/download `
+  --download ./download.bin
+skill-cli --config examples/demo.json request rest GET /files/download `
+  --download ./download.bin --overwrite --transfer-max-bytes 1048576
+```
+
+成功下载返回一条 JSON 信封，`data` 示例：
+
+```json
+{"status":200,"content_type":"application/octet-stream","invocation_attempted":true,"download":{"bytes":24,"sha256":"实际下载内容的 SHA-256"},"saved":true}
+```
+
+stdout 不输出原始二进制；回执不包含本地路径。上传回执的 `upload` 给出交给 HTTP 传输的请求 body 字节数与 SHA-256，不是服务端持久化确认；multipart 的摘要包含 boundary 和各部分头，不等于单个文件摘要。只有 2xx 响应且流完整、预算允许、原子发布成功才返回成功。`invocation_attempted` 表示已开始请求调用，不证明服务端一定收到或执行。
+
+`--transfer-max-bytes` 默认 64 MiB，可设置为 1 到 1 GiB；上传计入整个 body，multipart 包括额外头和 boundary，超额在发送前拒绝。下载边读边计数和计算摘要，不把整个文件放入内存；文件内容不按 JSON 解释。JSON 请求/上传返回体仍受 `--max-bytes` 限制，JSON 回执另受 `--max-output-bytes` 限制。最多 32 个文件、64 个字面字段，字段名称不能重复；字面字段及 MIME 头总计不超过 1 MiB。
+
+上传仅支持 POST/PUT/PATCH，不能同时指定 JSON `--args` / `--body`。上传源必须为明确的普通文件，拒绝符号链接；不要在上传期间修改源文件。打开文件后保留描述符，检查长度与修改时间，但这不是不可变快照，同尺寸、同修改时间的并发改写不保证被检测。下载忽略服务端文件名，只使用 `--download` 指定位置；目的父目录必须已存在，拒绝符号链接及非普通文件，不默认覆盖。
+
+下载先写入同目录的私有临时文件，完成后原子发布；Unix 使用 0600，Windows 设置当前用户的受保护 ACL。失败清理本次临时文件，不发布半个结果；进程崩溃可能留下 `.skill-cli-transfer-*` 临时文件，需要操作者清理。父目录及本机同用户进程仍必须可信。`--output-file` 保存 JSON 信封，`--download` 保存原始响应，两者不能同时使用；`--store-result` 只保存回执，不保存二进制或延长其本地文件生命周期。
+
+每次请求使用新的 HTTP/1 连接，拒绝重定向，不自动重试。鉴权使用同一提供方的 headers / 环境变量 / keyring 规则。非 2xx 只返回状态与通用错误，不展示上游错误正文；传输中断、源文件变化或本地发布失败时，请求可能已经执行，先检查上游状态，不能因为没有下载文件就直接重放写操作。下载已完成但回执字段选择或输出失败，也不应重放原请求。
+
 ### 选择字段、写文件与结果句柄
 
 默认只向 stdout 输出一个 JSON envelope，不把业务结果保存到磁盘。native、本机 `--gateway` 和远端 `--catalog` 都可以在执行结束后使用同一组输出选项；这些选项不改变上游调用次数或权限。
@@ -1554,7 +1606,7 @@ stdio 子进程 stderr 对 CLI 显式注入环境的值做跨写入边界脱敏�
 
 ## 14. 支持范围
 
-支持 MCP stdio/HTTP/旧版 SSE 的工具调用、OpenAPI 3.0.x/3.1.x 与 Swagger 2.0 JSON/YAML、内部引用、JSON body，以及直接 HTTP。OpenAPI 支持 query form 数组/平面对象、query deepObject 平面对象、query spaceDelimited/pipeDelimited 标量数组、path/header simple 数组/平面对象和有大小限制的 multipart 内联文本字段。Swagger formData、tsv/未知 collectionFormat、OpenAPI 3.2+、外部引用、cookie 参数、二进制文件上传和复杂 URL 序列化暂不支持，详细限制见 OpenAPI 与 HTTP 章节。
+支持 MCP stdio/HTTP/旧版 SSE 的工具调用、OpenAPI 3.0.x/3.1.x 与 Swagger 2.0 JSON/YAML、内部引用、JSON body，以及直接 HTTP。OpenAPI 支持 query form 数组/平面对象、query deepObject 平面对象、query spaceDelimited/pipeDelimited 标量数组、path/header simple 数组/平面对象和有大小限制的 multipart 内联文本字段。Swagger formData、tsv/未知 collectionFormat、OpenAPI 3.2+、外部引用、cookie 参数、schema 驱动的二进制文件绑定和复杂 URL 序列化暂不支持；本机原始 HTTP request 支持显式文件上传与流式下载，详细限制见 OpenAPI 与 HTTP 章节。
 
 GraphQL、gRPC、通用 JSON-RPC、SDK 生成及 MCP 资源/提示词/原生 Tasks/订阅命令未暴露。OAuth 支持显式设备授权、预注册客户端密钥和令牌撤销；代理/私网服务器可通过可信本地 network 策略显式配置；代理认证、mTLS 与供应商私有授权扩展未实现。搜索、schema 校验和契约摘要都不能证明业务意图或权限。
 
