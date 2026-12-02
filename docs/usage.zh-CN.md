@@ -641,7 +641,7 @@ $env:SKILL_CLI_GATEWAY_TOKEN = 'local-async-demo-token-0123456789'
 $job = .\bin\skill-cli.exe --gateway http://127.0.0.1:7331 task start demo.slow_add a=2 b=3 seconds=10 | ConvertFrom-Json
 $taskId = $job.data.id
 .\bin\skill-cli.exe --gateway http://127.0.0.1:7331 task status $taskId --pretty
-.\bin\skill-cli.exe --gateway http://127.0.0.1:7331 task wait $taskId --wait-timeout 20s --select /result/structuredContent --pretty
+.\bin\skill-cli.exe --gateway http://127.0.0.1:7331 task wait $taskId --follow --timeout 1m --wait-timeout 5s --select /result/structuredContent --pretty
 ```
 
 **Bash**
@@ -672,7 +672,7 @@ export SKILL_CLI_GATEWAY_TOKEN=local-async-demo-token-0123456789
 export SKILL_CLI_GATEWAY_TOKEN=local-async-demo-token-0123456789
 task_id=$(./bin/skill-cli --gateway http://127.0.0.1:7331 task start demo.slow_add a=2 b=3 seconds=10 | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["id"])')
 ./bin/skill-cli --gateway http://127.0.0.1:7331 task status "$task_id" --pretty
-./bin/skill-cli --gateway http://127.0.0.1:7331 task wait "$task_id" --wait-timeout 20s --select /result/structuredContent --pretty
+./bin/skill-cli --gateway http://127.0.0.1:7331 task wait "$task_id" --follow --timeout 1m --wait-timeout 5s --select /result/structuredContent --pretty
 ```
 
 也可以不使用管道，手动复制 start 返回的 `data.id`。最终筛选结果为：
@@ -699,7 +699,7 @@ start 返回 id/state/generation 的简短接收回执；status 返回完整元�
 
 筛选、保存或输出预算失败时，接收回执仍优先保留 task_id 与结果 ref，避免丢失查询入口。
 
-status 只返回有界元数据，不返回参数、提供方地址或完整结果。wait 显式返回 data.task 与 data.result；MCP 求和可用 `--select /result/structuredContent/sum`，也可配合 output-file/store-result。wait 保留原始工具错误、错误数据与非零退出。TASK_PENDING 表示本轮等待尚未结束，再次 wait 同一个 ID；wait-timeout 范围 1ms–30s，不取消任务，客户端总 timeout 也可能先到期。管理请求的 ok:true 只表示接收/查询成功，不证明业务成功。
+status 只返回有界元数据，不返回参数、提供方地址或完整结果。wait 显式返回 data.task 与 data.result；MCP 求和可用 `--select /result/structuredContent/sum`，也可配合 output-file/store-result。wait 保留原始工具错误、错误数据与非零退出。不加 `--follow` 时只等待一轮；TASK_PENDING 表示本轮等待尚未结束，可再次 wait 同一个 ID。加 `--follow` 后，只对同一个 ID 持续 wait，直到取得终态或达到总 `--timeout`；每轮 `--wait-timeout` 范围 1ms–30s，并受剩余总时间限制。收到 TASK_PENDING 后至少等待 250ms 再查询，最终只输出一个 JSON 信封。观察中断或超时不会取消任务；错误返回 `data.task_id`，可用该 ID 继续 wait。鉴权失败、未知 ID、网络或响应错误会停止观察，不自动重试或重新 start。原始工具失败仍保留原始错误和非零退出码。管理请求的 ok:true 只表示接收/查询成功，不证明业务成功。
 
 | 状态 | 含义 |
 |---|---|

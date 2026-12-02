@@ -66,7 +66,7 @@ def main():
             schema = run('describe_slow_add', 'describe', 'demo.slow_add')['data']['inputSchema']
             assert schema['properties']['seconds']['maximum'] == 60
             task = run('start', 'task', 'start', 'demo.slow_add', 'a=2', 'b=3', 'seconds=1')['data']['id']
-            result = run('wait_result', 'task', 'wait', task, '--wait-timeout', '20s', '--select', '/result/structuredContent')['data']
+            result = run('follow_result', 'task', 'wait', task, '--follow', '--timeout', '20s', '--wait-timeout', '1ms', '--select', '/result/structuredContent')['data']
             assert result == {'sum': 5, 'waited_seconds': 1}
             assert run('succeeded_status', 'task', 'status', task)['data']['state'] == 'succeeded'
 
@@ -79,6 +79,9 @@ def main():
                 raise AssertionError('Task did not enter running')
             pending = run('bounded_wait', 'task', 'wait', running, '--wait-timeout', '1ms', want=1)
             assert pending['code'] == 'TASK_PENDING'
+            observed = run('follow_timeout', 'task', 'wait', running, '--follow', '--timeout', '100ms', '--wait-timeout', '30s', want=1)
+            assert observed['code'] == 'TIMEOUT' and observed['data']['task_id'] == running
+            assert run('still_running_after_observation', 'task', 'status', running)['data']['state'] == 'running'
             queued = run('start_queued', 'task', 'start', 'demo.slow_add', 'a=10', 'b=20', 'seconds=60')['data']['id']
             cancelled = run('cancel_queued', 'task', 'cancel', queued)['data']
             assert cancelled['state'] == 'cancelled' and not cancelled['invocation_attempted']
@@ -87,8 +90,10 @@ def main():
             assert stopped['data']['task']['state'] == 'unknown'
 
             failed = run('start_tool_error', 'task', 'start', 'demo.fail')['data']['id']
-            failure = run('original_tool_error', 'task', 'wait', failed, '--wait-timeout', '20s', want=1)
+            failure = run('follow_original_tool_error', 'task', 'wait', failed, '--follow', '--wait-timeout', '1ms', want=1)
             assert failure['code'] == 'TOOL_ERROR' and failure['data']['task']['state'] == 'failed'
+            selected = run('follow_selection_recovery', 'task', 'wait', task, '--follow', '--select', '/missing', want=1)
+            assert selected['data']['task_id'] == task
         finally:
             for process in reversed(processes):
                 process.terminate()

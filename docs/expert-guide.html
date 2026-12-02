@@ -529,7 +529,7 @@ go build -o bin/demo-server.exe ./examples/demo-server
 $job = .\bin\skill-cli.exe --gateway http://127.0.0.1:7331 task start demo.slow_add a=2 b=3 seconds=10 | ConvertFrom-Json
 $taskId = $job.data.id
 .\bin\skill-cli.exe --gateway http://127.0.0.1:7331 task status $taskId --pretty
-.\bin\skill-cli.exe --gateway http://127.0.0.1:7331 task wait $taskId --wait-timeout 20s --select /result/structuredContent --pretty
+.\bin\skill-cli.exe --gateway http://127.0.0.1:7331 task wait $taskId --follow --timeout 1m --wait-timeout 5s --select /result/structuredContent --pretty
 </code></pre>
 <p><strong>Bash</strong></p>
 <p>先构建：</p>
@@ -547,7 +547,7 @@ go build -o bin/demo-server ./examples/demo-server
 <pre><code class="language-bash">export SKILL_CLI_GATEWAY_TOKEN=local-async-demo-token-0123456789
 task_id=$(./bin/skill-cli --gateway http://127.0.0.1:7331 task start demo.slow_add a=2 b=3 seconds=10 | python3 -c 'import json,sys; print(json.load(sys.stdin)[&quot;data&quot;][&quot;id&quot;])')
 ./bin/skill-cli --gateway http://127.0.0.1:7331 task status &quot;$task_id&quot; --pretty
-./bin/skill-cli --gateway http://127.0.0.1:7331 task wait &quot;$task_id&quot; --wait-timeout 20s --select /result/structuredContent --pretty
+./bin/skill-cli --gateway http://127.0.0.1:7331 task wait &quot;$task_id&quot; --follow --timeout 1m --wait-timeout 5s --select /result/structuredContent --pretty
 </code></pre>
 <p>也可以不使用管道，手动复制 start 返回的 <code>data.id</code>。最终筛选结果为：</p>
 <pre><code class="language-json">{&quot;ok&quot;:true,&quot;data&quot;:{&quot;sum&quot;:5,&quot;waited_seconds&quot;:10}}
@@ -561,7 +561,7 @@ task_id=$(./bin/skill-cli --gateway http://127.0.0.1:7331 task start demo.slow_a
 <p>要观察排队取消，在单 worker 网关上连续提交两个 <code>seconds=30</code> 的任务，然后取消第二个仍处于 queued 的任务；运行中取消请求停止，但不证明上游业务撤销。若操作已经完成，取消保留其真实终态。工具失败可用 <code>task start demo.fail</code> 演示，随后 wait 返回 <code>TOOL_ERROR</code> 和非零退出码。</p>
 <p>已构建程序后，运行 <code>python scripts/async_task_smoke.py</code> 可自动验证成功、等待超时、排队取消、运行中取消和工具失败。脚本使用临时配置、随机端口与随机 Token，并清理它启动的服务。更多逐步示例见 <a href="https://github.com/wolvever/skill-cli/blob/main/docs/../examples/async-tasks/README.md">异步任务演示</a>。手动演示完成后用 Ctrl+C 停止两个服务。</p>
 <p>筛选、保存或输出预算失败时，接收回执仍优先保留 task_id 与结果 ref，避免丢失查询入口。</p>
-<p>status 只返回有界元数据，不返回参数、提供方地址或完整结果。wait 显式返回 data.task 与 data.result；MCP 求和可用 <code>--select /result/structuredContent/sum</code>，也可配合 output-file/store-result。wait 保留原始工具错误、错误数据与非零退出。TASK_PENDING 表示本轮等待尚未结束，再次 wait 同一个 ID；wait-timeout 范围 1ms–30s，不取消任务，客户端总 timeout 也可能先到期。管理请求的 ok:true 只表示接收/查询成功，不证明业务成功。</p>
+<p>status 只返回有界元数据，不返回参数、提供方地址或完整结果。wait 显式返回 data.task 与 data.result；MCP 求和可用 <code>--select /result/structuredContent/sum</code>，也可配合 output-file/store-result。wait 保留原始工具错误、错误数据与非零退出。不加 <code>--follow</code> 时只等待一轮；TASK_PENDING 表示本轮等待尚未结束，可再次 wait 同一个 ID。加 <code>--follow</code> 后，只对同一个 ID 持续 wait，直到取得终态或达到总 <code>--timeout</code>；每轮 <code>--wait-timeout</code> 范围 1ms–30s，并受剩余总时间限制。收到 TASK_PENDING 后至少等待 250ms 再查询，最终只输出一个 JSON 信封。观察中断或超时不会取消任务；错误返回 <code>data.task_id</code>，可用该 ID 继续 wait。鉴权失败、未知 ID、网络或响应错误会停止观察，不自动重试或重新 start。原始工具失败仍保留原始错误和非零退出码。管理请求的 ok:true 只表示接收/查询成功，不证明业务成功。</p>
 <table>
 <thead>
 <tr>
