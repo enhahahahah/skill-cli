@@ -9,7 +9,20 @@ ROOT=Path(__file__).resolve().parent.parent
 source=ROOT/'docs/usage.zh-CN.md'
 text=source.read_text(encoding='utf8')
 body=markdown.markdown(text,extensions=['fenced_code','tables','toc'])
-body=re.sub(r'href="([^"#:]+)\.md"',r'href="https://github.com/wolvever/skill-cli/blob/main/docs/\1.md"',body)
+def repository_link(match):
+    href=match.group(1)
+    if ':' in href or href.startswith(('#','/')):
+        return match.group(0)
+    path,separator,fragment=href.partition('#')
+    if Path(path).suffix.lower() not in {'.md','.json','.yaml','.yml'}:
+        return match.group(0)
+    try:
+        relative=(source.parent/path).resolve().relative_to(ROOT).as_posix()
+    except ValueError:
+        return match.group(0)
+    return 'href="https://github.com/wolvever/skill-cli/blob/main/'+relative+(separator+fragment if separator else '')+'"'
+
+body=re.sub(r'href="([^"]+)"',repository_link,body)
 # Keep diagrams inline so the HTML remains one offline, printable document.
 # Prefix SVG identifiers to avoid marker/title collisions between figures.
 def inline_diagram(match):

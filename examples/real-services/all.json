@@ -1,0 +1,96 @@
+{
+  "schema_version": 1,
+  "providers": {
+    "github": {
+      "type": "mcp",
+      "transport": "http",
+      "url": "https://api.githubcopilot.com/mcp/readonly",
+      "description": "GitHub read-only demo: inspect the current user and search repositories.",
+      "headers": {
+        "Authorization": "Bearer ${keyring:github}"
+      },
+      "allow": [
+        "get_me",
+        "search_repositories"
+      ]
+    },
+    "feishu_app": {
+      "type": "mcp",
+      "transport": "stdio",
+      "description": "Official Feishu OpenAPI MCP using an application identity; exposes one read-only tenant query.",
+      "command": [
+        "node",
+        ".skill-cli-tools/node_modules/@larksuiteoapi/lark-mcp/dist/cli.js",
+        "mcp",
+        "--token-mode",
+        "tenant_access_token",
+        "--tools",
+        "tenant.v2.tenant.query",
+        "--language",
+        "zh"
+      ],
+      "env": {
+        "APP_ID": "${keyring:feishu-demo-app-id}",
+        "APP_SECRET": "${keyring:feishu-demo-app-secret}"
+      },
+      "allow": [
+        "tenant_v2_tenant_query"
+      ]
+    },
+    "dingtalk": {
+      "type": "mcp",
+      "transport": "stdio",
+      "description": "DingTalk application identity, read-only department metadata.",
+      "command": [
+        "node",
+        "examples/service-gateway/dingtalk-memory.mjs",
+        ".skill-cli-tools/node_modules/dingtalk-mcp/dist/DingTalkMCPServer.js"
+      ],
+      "env": {
+        "DINGTALK_Client_ID": "${keyring:dingtalk-app-key}",
+        "DINGTALK_Client_Secret": "${keyring:dingtalk-app-secret}",
+        "ACTIVE_PROFILES": "dingtalk-department"
+      },
+      "allow": [
+        "getDepartmentDetail",
+        "listSubDepartments"
+      ]
+    },
+    "deepwiki": {
+      "type": "mcp",
+      "transport": "http",
+      "url": "https://mcp.deepwiki.com/mcp",
+      "description": "Repository wiki structure, full documentation and codebase questions for public GitHub projects.",
+      "allow": [
+        "read_wiki_structure"
+      ]
+    },
+    "mslearn": {
+      "type": "mcp",
+      "transport": "http",
+      "url": "https://learn.microsoft.com/api/mcp",
+      "description": "Official Microsoft Learn and Azure documentation, articles and code samples.",
+      "allow": [
+        "microsoft_docs_search"
+      ]
+    },
+    "cloudflare": {
+      "type": "mcp",
+      "transport": "http",
+      "url": "https://docs.mcp.cloudflare.com/mcp",
+      "description": "Official Cloudflare product documentation and Pages to Workers migration guidance.",
+      "allow": [
+        "search_cloudflare_documentation"
+      ]
+    },
+    "apisguru": {
+      "type": "openapi",
+      "spec": "specs/apisguru.yaml",
+      "url": "https://api.apis.guru/v2",
+      "allow": [
+        "getMetrics"
+      ],
+      "description": "APIs.guru OpenAPI directory metrics, providers and services."
+    }
+  }
+}

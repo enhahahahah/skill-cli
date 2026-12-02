@@ -19,6 +19,8 @@ Explicit [MCP OAuth login](docs/oauth.md) now supports discovery, PKCE, a loopba
 
 中文完整操作手册（Bash / PowerShell 双版本）：[usage.zh-CN.md](docs/usage.zh-CN.md)。
 
+[示例索引与配置文件](examples/README.md)：七个真实服务各有独立 JSON，另含汇总配置、文件传输、异步任务、目录 OAuth 和三接口网关示例。
+
 可直接运行的 [chi 插件网关最小示例](examples/plugin-gateway/README.md)：三个目录接口、Bearer 认证、ETag、版本与参数校验，以及 Bash / PowerShell 调用步骤。
 
 [真实服务参考网关](examples/service-gateway/README.md)把相同的三个接口连接到常驻 Runtime，提供飞书、钉钉、GitHub、DeepWiki、Microsoft Learn、Cloudflare 和 APIs.guru 的只读配置。该示例是独立 Go + chi 模块；生产多租户授权与令牌签发仍由独立网关实现。

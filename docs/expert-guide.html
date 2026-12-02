@@ -3,7 +3,7 @@
 </style></head><body><a class="skip" href="#manual">跳到正文</a><header><div class="bar"><a class="brand" href="#manual">skill-cli</a><span>开发者文档 / 中文说明手册</span><a href="https://github.com/wolvever/skill-cli">GitHub</a></div></header><div class="tabs"><div><a href="#manual">使用指南</a><a href="usage.zh-CN.md">Markdown 原文</a><a href="https://github.com/wolvever/skill-cli/blob/main/README.md">项目说明</a></div></div><div class="page"><p class="breadcrumb">文档 / skill-cli / 安装、配置与调用</p><div class="tools"><span class="badge">ALPHA</span><span class="badge">Bash + PowerShell</span><input id="filter" type="search" aria-label="搜索本页章节" placeholder="搜索本页：config、代理、OAuth、升级…"></div><p id="empty" hidden>未找到匹配章节，请尝试其他关键词。</p><main id="manual"><section><h1 id="skill-cli">skill-cli 使用手册</h1>
 <p>skill-cli 为智能体与脚本提供统一工具入口：通过配置加载 MCP、OpenAPI 和 HTTP 服务，按需搜索、检查、调用。插件目录独立发布，通用 skill 保持稳定，CLI 通过配置同步和自身升级取得更新。</p>
 <p>本文按安装、配置、搜索、调用、认证、升级组织，包含 Bash 与 PowerShell 示例。快速开始使用本地演示服务；<code>example.com</code> 地址表示需要替换的部署模板。</p>
-<details class="toc" open><summary>本页目录</summary><nav aria-label="本页目录"><a href="#1">1. 安装与版本</a><a href="#2">2. 快速开始</a><a href="#3">3. 设置配置</a><a href="#4">4. 搜索与检查</a><a href="#5">5. 调用方式</a><a href="#6-oauth">6. 凭据与 OAuth</a><a href="#7">7. 参数验证与契约检查</a><a href="#8">8. 代理设置</a><a href="#9">9. 常驻网关与缓存</a><a href="#10">10. 自身升级</a><a href="#11">11. 输出与故障排查</a><a href="#12">12. 插件发布架构与安全边界</a><a href="#13-skill-cli">13. skill-cli 内部设计</a><a href="#14">14. 通过插件网关调用真实服务</a><a href="#15">15. 支持范围</a></nav></details></section><section id="section-1"><h2 id="1">1. 安装与版本</h2>
+<details class="toc" open><summary>本页目录</summary><nav aria-label="本页目录"><a href="#1">1. 安装与版本</a><a href="#2">2. 快速开始</a><a href="#3">3. 设置配置</a><a href="#4">4. 搜索与检查</a><a href="#5">5. 调用方式</a><a href="#6-oauth">6. 凭据与 OAuth</a><a href="#7">7. 参数验证与契约检查</a><a href="#8">8. 代理设置</a><a href="#9">9. 常驻网关与缓存</a><a href="#10">10. 自身升级</a><a href="#11">11. 输出与故障排查</a><a href="#12">12. 插件发布架构与安全边界</a><a href="#13-skill-cli">13. skill-cli 内部设计</a><a href="#14">14. 真实服务与功能示例</a><a href="#15">15. 支持范围</a></nav></details></section><section id="section-1"><h2 id="1">1. 安装与版本</h2>
 <p>可以从 <a href="https://github.com/wolvever/skill-cli/releases">GitHub Releases</a> 下载匹配系统和架构的程序与 checksums.txt，核对 SHA-256 后安装。完整下载、校验与用户目录安装命令见<a href="https://github.com/wolvever/skill-cli/blob/main/docs/install.zh-CN.md">二进制安装与升级</a>，包含 Bash 和 PowerShell；独立发行包不需要 Go。</p>
 <p>以下是源码构建方式，需要 Git 和 Go 1.25+。生成的程序不需要 Go 运行时；stdio 提供方可能需要自己的 Node/Python 环境。</p>
 <h3 id="bash">Bash</h3>
@@ -86,7 +86,7 @@ skill-cli --config https://plugins.example.com/catalog/v1/config.json list
 <p>这是部署模板。新命令每次下载远程配置，失败时明确报错，不静默回退旧副本。常驻网关只在启动时加载配置，目录更新后需重启。配置下载上限 16 MiB，最长 20 秒；业务调用传入的更短期限同样生效。</p>
 <p>来源要求 HTTPS；本机回环 IP 的 HTTP 仅用于测试。来源不允许用户信息、查询参数或片段，不跟随重定向。受保护配置下载使用可信本地 <code>config source-auth</code> 来源绑定，不能从远端配置指定本机凭据；不支持 BOS 预签名查询 URL。配置内容不应包含秘密。</p>
 <h3 id="_4">按需插件网关目录</h3>
-<p>本地体验可以先运行 <a href="https://github.com/wolvever/skill-cli/blob/main/docs/../examples/plugin-gateway/README.md">chi 插件网关最小示例</a>，再用 <code>catalog use</code> 连接。示例包含 Bash / PowerShell 的服务启动、搜索、describe 和 call 全流程。</p>
+<p>本地体验可以先运行 <a href="https://github.com/wolvever/skill-cli/blob/main/examples/plugin-gateway/README.md">chi 插件网关最小示例</a>，再用 <code>catalog use</code> 连接。示例包含 Bash / PowerShell 的服务启动、搜索、describe 和 call 全流程。</p>
 <p>已部署符合三接口契约的网关时，可以只搜索摘要、按需获取一个 skill，然后调用其中操作，不下载整个目录。以下 URL 为部署模板：</p>
 <pre><code class="language-bash">skill-cli auth set work-catalog --from-env SKILL_GATEWAY_TOKEN
 skill-cli catalog use https://gateway.example.com/api/v1/skills --credential work-catalog
@@ -622,7 +622,7 @@ task_id=$(./bin/skill-cli --gateway http://127.0.0.1:7331 task start demo.slow_a
 <pre><code class="language-bash">./bin/skill-cli --gateway http://127.0.0.1:7331 task cancel &quot;$task_id&quot;
 </code></pre>
 <p>要观察排队取消，在单 worker 网关上连续提交两个 <code>seconds=30</code> 的任务，然后取消第二个仍处于 queued 的任务；运行中取消请求停止，但不证明上游业务撤销。若操作已经完成，取消保留其真实终态。工具失败可用 <code>task start demo.fail</code> 演示，随后 wait 返回 <code>TOOL_ERROR</code> 和非零退出码。</p>
-<p>已构建程序后，运行 <code>python scripts/async_task_smoke.py</code> 可自动验证成功、等待超时、排队取消、运行中取消和工具失败。脚本使用临时配置、随机端口与随机 Token，并清理它启动的服务。更多逐步示例见 <a href="https://github.com/wolvever/skill-cli/blob/main/docs/../examples/async-tasks/README.md">异步任务演示</a>。手动演示完成后用 Ctrl+C 停止两个服务。</p>
+<p>已构建程序后，运行 <code>python scripts/async_task_smoke.py</code> 可自动验证成功、等待超时、排队取消、运行中取消和工具失败。脚本使用临时配置、随机端口与随机 Token，并清理它启动的服务。更多逐步示例见 <a href="https://github.com/wolvever/skill-cli/blob/main/examples/async-tasks/README.md">异步任务演示</a>。手动演示完成后用 Ctrl+C 停止两个服务。</p>
 <p>筛选、保存或输出预算失败时，接收回执仍优先保留 task_id 与结果 ref，避免丢失查询入口。</p>
 <p>status 只返回有界元数据，不返回参数、提供方地址或完整结果。wait 显式返回 data.task 与 data.result；MCP 求和可用 <code>--select /result/structuredContent/sum</code>，也可配合 output-file/store-result。wait 保留原始工具错误、错误数据与非零退出。不加 <code>--follow</code> 时只等待一轮；TASK_PENDING 表示本轮等待尚未结束，可再次 wait 同一个 ID。加 <code>--follow</code> 后，只对同一个 ID 持续 wait，直到取得终态或达到总 <code>--timeout</code>；每轮 <code>--wait-timeout</code> 范围 1ms–30s，并受剩余总时间限制。收到 TASK_PENDING 后至少等待 250ms 再查询，最终只输出一个 JSON 信封。观察中断或超时不会取消任务；错误返回 <code>data.task_id</code>，可用该 ID 继续 wait。鉴权失败、未知 ID、网络或响应错误会停止观察，不自动重试或重新 start。原始工具失败仍保留原始错误和非零退出码。管理请求的 ok:true 只表示接收/查询成功，不证明业务成功。</p>
 <table>
@@ -1691,8 +1691,100 @@ skill-cli --gateway http://127.0.0.1:8765 stats
 <p><code>--trace</code> 用于统一调用命令：stdout 仍为结果 JSON，stderr 增加一条 JSON，包含 request_id、action、code、duration_ms，不包含目标、参数、响应正文或错误原文。HTTP 请求编号使用 <code>X-Skill-CLI-Request-ID</code>；已配置同名 Header 时保留原值。stdio 不增加 Header。参数解析等进入调用前的错误不生成调用事件。</p>
 <p><code>stats</code> 必须通过 <code>--gateway</code> 和已有网关令牌访问，返回当前 Runtime 按动作的计数、错误数、执行中数量和累计耗时。没有操作名等无限标签；Runtime 更换会清零，不发送外部遥测。统计请求本身也计数，快照可能显示该请求仍在执行。</p>
 <p>stdio 子进程 stderr 对 CLI 显式注入环境的值做跨写入边界脱敏；不覆盖继承的全部环境、stdout 工具结果或未知业务密钥。</p>
-</section><section id="section-14"><h2 id="14">14. 通过插件网关调用真实服务</h2>
-<p><a href="https://github.com/wolvever/skill-cli/blob/main/docs/../examples/service-gateway/README.md">完整部署与双终端说明</a>提供可直接使用的 Go + chi 参考网关、Runtime 配置和固定版本官方 MCP 启动方式。配置包括飞书、钉钉、GitHub、DeepWiki、Microsoft Learn、Cloudflare、APIs.guru。主机持有服务凭据；Agent 只获得插件网关令牌。</p>
+</section><section id="section-14"><h2 id="14">14. 真实服务与功能示例</h2>
+<p><a href="https://github.com/wolvever/skill-cli/blob/main/examples/README.md">examples 示例索引</a>收录完整配置与 Bash / PowerShell 步骤。以下命令默认从仓库根目录运行，使用已加入 PATH 的 skill-cli；仓库二进制在 Bash 中用 <code>./bin/skill-cli</code>，PowerShell 中用 <code>.\bin\skill-cli.exe</code> 替代。</p>
+<h3 id="_24">独立配置：无需插件网关</h3>
+<p>每个服务一份 JSON，也可使用 <a href="https://github.com/wolvever/skill-cli/blob/main/examples/real-services/all.json">all.json 汇总配置</a>。单服务调用不要求其他服务的凭据已就绪。APIs.guru 的 OpenAPI 文件附带在 examples 内，无需获取 benchmarks 目录。</p>
+<table>
+<thead>
+<tr>
+<th>服务</th>
+<th>可用配置文件</th>
+<th>凭据 / 前置条件</th>
+<th>操作</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GitHub</td>
+<td><a href="https://github.com/wolvever/skill-cli/blob/main/examples/real-services/github.json">github.json</a></td>
+<td>Keyring github，个人 PAT；只读远端 MCP</td>
+<td>get_me、search_repositories</td>
+</tr>
+<tr>
+<td>飞书</td>
+<td><a href="https://github.com/wolvever/skill-cli/blob/main/examples/real-services/feishu_app.json">feishu_app.json</a></td>
+<td>Keyring feishu-demo-app-id / feishu-demo-app-secret；tenant:tenant:readonly 发布生效</td>
+<td>tenant_v2_tenant_query</td>
+</tr>
+<tr>
+<td>钉钉</td>
+<td><a href="https://github.com/wolvever/skill-cli/blob/main/examples/real-services/dingtalk.json">dingtalk.json</a></td>
+<td>Keyring dingtalk-app-key / dingtalk-app-secret；qyapi_get_department_list 发布生效</td>
+<td>getDepartmentDetail、listSubDepartments</td>
+</tr>
+<tr>
+<td>DeepWiki</td>
+<td><a href="https://github.com/wolvever/skill-cli/blob/main/examples/real-services/deepwiki.json">deepwiki.json</a></td>
+<td>无凭据</td>
+<td>read_wiki_structure</td>
+</tr>
+<tr>
+<td>Microsoft Learn</td>
+<td><a href="https://github.com/wolvever/skill-cli/blob/main/examples/real-services/mslearn.json">mslearn.json</a></td>
+<td>无凭据</td>
+<td>microsoft_docs_search</td>
+</tr>
+<tr>
+<td>Cloudflare 文档</td>
+<td><a href="https://github.com/wolvever/skill-cli/blob/main/examples/real-services/cloudflare.json">cloudflare.json</a></td>
+<td>无凭据</td>
+<td>search_cloudflare_documentation</td>
+</tr>
+<tr>
+<td>APIs.guru</td>
+<td><a href="https://github.com/wolvever/skill-cli/blob/main/examples/real-services/apisguru.json">apisguru.json</a> + <a href="https://github.com/wolvever/skill-cli/blob/main/examples/real-services/specs/apisguru.yaml">OpenAPI spec</a></td>
+<td>无凭据</td>
+<td>getMetrics</td>
+</tr>
+</tbody>
+</table>
+<p>飞书和钉钉需要 Node 及固定版本的官方包。Bash / PowerShell 安装命令相同：</p>
+<pre><code class="language-bash">npm install --prefix .skill-cli-tools --ignore-scripts --save-exact @larksuiteoapi/lark-mcp@0.5.1 dingtalk-mcp@1.1.21
+</code></pre>
+<p>其余配置无需 Node。Node 脚本路径以仓库根目录为工作目录，spec 相对 JSON 文件解析。已有下列可信环境变量时，两个 shell 都可将其保存到系统凭据库：</p>
+<pre><code class="language-bash">skill-cli auth set github --from-env GITHUB_TOKEN
+skill-cli auth set feishu-demo-app-id --from-env FEISHU_APP_ID
+skill-cli auth set feishu-demo-app-secret --from-env FEISHU_APP_SECRET
+skill-cli auth set dingtalk-app-key --from-env DINGTALK_APP_KEY
+skill-cli auth set dingtalk-app-secret --from-env DINGTALK_APP_SECRET
+</code></pre>
+<p>只需要设置所使用服务的凭据。已保存的凭据可直接复用，不需要重复输入。安全输入环境变量的 Bash / PowerShell 写法见<a href="https://github.com/wolvever/skill-cli/blob/main/examples/real-services/README.md">真实服务示例说明</a>，凭据格式见第 9 章。</p>
+<p>以下是逐个直接调用的完整命令，两种 shell 相同：</p>
+<pre><code class="language-bash">skill-cli --config examples/real-services/github.json list github
+skill-cli --config examples/real-services/github.json describe github.search_repositories
+skill-cli --config examples/real-services/github.json call github.get_me
+skill-cli --config examples/real-services/github.json call github.search_repositories query=repo:wolvever/skill-cli perPage=1
+
+skill-cli --config examples/real-services/feishu_app.json --timeout 90s --provider-timeout 30s describe feishu_app.tenant_v2_tenant_query
+skill-cli --config examples/real-services/feishu_app.json --timeout 90s call feishu_app.tenant_v2_tenant_query
+
+skill-cli --config examples/real-services/dingtalk.json --timeout 90s call dingtalk.getDepartmentDetail dept_id=1
+skill-cli --config examples/real-services/dingtalk.json --timeout 90s call dingtalk.listSubDepartments dept_id=1
+
+skill-cli --config examples/real-services/deepwiki.json call deepwiki.read_wiki_structure repoName=facebook/react
+skill-cli --config examples/real-services/mslearn.json call mslearn.microsoft_docs_search 'query=Azure Functions timeout limits'
+skill-cli --config examples/real-services/cloudflare.json call cloudflare.search_cloudflare_documentation 'query=Workers KV get text value'
+skill-cli --config examples/real-services/apisguru.json describe apisguru.getMetrics
+skill-cli --config examples/real-services/apisguru.json call apisguru.getMetrics
+</code></pre>
+<p>只在 setup 时选择一次配置，可简化后续命令。以下会修改当前 profile 的默认配置来源：</p>
+<pre><code class="language-bash">skill-cli config use examples/real-services/dingtalk.json
+skill-cli call dingtalk.getDepartmentDetail dept_id=1
+</code></pre>
+<p>选择 all.json 可同时使用七个提供方。<code>list</code> / <code>search --providers</code> 先查看摘要，随后只检查和调用需要的工具；不必先加载所有工具 schema。</p>
+<h3 id="_25">经插件网关调用</h3>
+<p><a href="https://github.com/wolvever/skill-cli/blob/main/examples/service-gateway/README.md">完整部署与双终端说明</a>提供可直接使用的 Go + chi 参考网关、Runtime 配置和固定版本官方 MCP 启动方式。配置包括飞书、钉钉、GitHub、DeepWiki、Microsoft Learn、Cloudflare、APIs.guru。主机持有服务凭据；Agent 只获得插件网关令牌。</p>
 <p>钉钉的 AppKey / AppSecret 在开发者后台应用的“凭证与基础信息”获取，需企业开发者权限。示例查询部门需要 <code>qyapi_get_department_list</code> 并发布生效。飞书使用自建应用身份，需要 <code>tenant:tenant:readonly</code>，不需要个人 OAuth；GitHub 示例使用个人令牌与只读 MCP。完整配置均引用系统凭据库，不把服务密钥发给 Agent。</p>
 <p>网关与 Runtime 启动后，在 Agent 终端设置前端令牌，再逐个调用。以下命令适用于 Bash 和 PowerShell；环境变量设置方式见上述部署说明。</p>
 <pre><code class="language-bash">skill-cli catalog use http://127.0.0.1:8788/api/v1/skills --token-env PLUGIN_GATEWAY_TOKEN
@@ -1712,10 +1804,53 @@ skill-cli catalog clear
 </code></pre>
 <p>这里 <code>github</code> 是一个 skill，含两个 Capability。它们映射到主机上 GitHub Provider 的两个工具；skill 也能聚合多个 Provider 的操作。<code>call</code> 仍使用 <code>skill.operation</code>，Agent 无需处理上游地址或令牌。</p>
 <p>服务可能把业务错误放在 <code>data.content[].text</code> 的 JSON 内，且未设置 MCP <code>isError</code>。例如钉钉缺少部门权限会返回 <code>errcode=88</code>、<code>sub_code=60011</code>。外层 <code>ok:true</code> 只表示 MCP 调用成功，必须同时检查服务业务状态。示例只读检查脚本会识别这种情况。钉钉启动器将官方实现的临时 token 缓存限制在进程内，并屏蔽可能含 token 的诊断日志。</p>
+<h3 id="oauth_1">文件、异步任务与目录 OAuth</h3>
+<table>
+<thead>
+<tr>
+<th>功能</th>
+<th>配置</th>
+<th>可直接跟随的说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>原始文件 / multipart 上传，流式下载</td>
+<td><a href="https://github.com/wolvever/skill-cli/blob/main/examples/http-files/config.json">http-files/config.json</a></td>
+<td><a href="https://github.com/wolvever/skill-cli/blob/main/examples/http-files/README.md">Bash / PowerShell 完整示例</a>，配合本地 demo-server</td>
+</tr>
+<tr>
+<td>提交任务、wait --follow、超时恢复、取消</td>
+<td><a href="https://github.com/wolvever/skill-cli/blob/main/examples/async-tasks.json">async-tasks.json</a></td>
+<td><a href="https://github.com/wolvever/skill-cli/blob/main/examples/async-tasks/README.md">三个终端的完整步骤</a></td>
+</tr>
+<tr>
+<td>目录 OAuth、短期 token 刷新与撤销</td>
+<td><a href="https://github.com/wolvever/skill-cli/blob/main/examples/catalog-oauth.json">catalog-oauth.json</a></td>
+<td><a href="https://github.com/wolvever/skill-cli/blob/main/examples/catalog-oauth/README.md">配置模板与本地可运行演示</a>；真实网关需填写自己的 issuer/client_id</td>
+</tr>
+<tr>
+<td>MCP OAuth</td>
+<td><a href="https://github.com/wolvever/skill-cli/blob/main/examples/oauth.json">oauth.json</a></td>
+<td>第 9 章与 <a href="https://github.com/wolvever/skill-cli/blob/main/docs/oauth.md">OAuth 说明</a>；需相应个人/组织授权</td>
+</tr>
+<tr>
+<td>GLM / 兼容模型评测</td>
+<td>OPENAI_API_KEY / OPENAI_BASE_URL 环境变量</td>
+<td><a href="https://github.com/wolvever/skill-cli/blob/main/benchmarks/README.md">评测命令</a>，原始轨迹保存在忽略目录，配置不保存 API 密钥</td>
+</tr>
+</tbody>
+</table>
+<p>例如，另一个终端先运行 <code>go run ./examples/demo-server --listen 127.0.0.1:8080</code>，准备自己的 attachment.txt 后，Bash / PowerShell 可使用相同命令：</p>
+<pre><code class="language-bash">skill-cli --config examples/http-files/config.json request rest POST /files/raw --upload-file attachment.txt --content-type application/octet-stream
+skill-cli --config examples/http-files/config.json request rest POST /files/multipart --file attachment=@attachment.txt --form title=demo
+skill-cli --config examples/http-files/config.json request rest GET /files/download --download download.bin
+</code></pre>
+<p>文件下载默认不覆盖。OAuth 模板中的 example.com 是部署占位符，不是可用公共授权服务；无账号演示使用说明中的本地 fixture。完整参数、权限边界与错误处理分别见本手册的 HTTP、异步任务和鉴权章节。</p>
 </section><section id="section-15"><h2 id="15">15. 支持范围</h2>
 <p>支持 MCP stdio/HTTP/旧版 SSE 的工具调用、OpenAPI 3.0.x/3.1.x 与 Swagger 2.0 JSON/YAML、内部引用、JSON body，以及直接 HTTP。OpenAPI 支持 query form 数组/平面对象、query deepObject 平面对象、query spaceDelimited/pipeDelimited 标量数组、path/header simple 数组/平面对象和有大小限制的 multipart 内联文本字段。Swagger formData、tsv/未知 collectionFormat、OpenAPI 3.2+、外部引用、cookie 参数、schema 驱动的二进制文件绑定和复杂 URL 序列化暂不支持；本机原始 HTTP request 支持显式文件上传与流式下载，详细限制见 OpenAPI 与 HTTP 章节。</p>
 <p>GraphQL、gRPC、通用 JSON-RPC、SDK 生成及 MCP 资源/提示词/原生 Tasks/订阅命令未暴露。OAuth 支持显式设备授权、预注册客户端密钥和令牌撤销；代理/私网服务器可通过可信本地 network 策略显式配置；代理认证、mTLS 与供应商私有授权扩展未实现。搜索、schema 校验和契约摘要都不能证明业务意图或权限。</p>
-<p>更多：<a href="expert-guide.html">HTML 手册</a>、<a href="architecture.html">技术设计与交互图 HTML</a>、<a href="https://github.com/wolvever/skill-cli/blob/main/docs/technical-design.zh-CN.md">技术设计 Markdown</a>、<a href="https://github.com/wolvever/skill-cli/blob/main/docs/oauth.md">OAuth</a>、<a href="https://github.com/wolvever/skill-cli/blob/main/docs/credentials.md">凭据</a>、<a href="https://github.com/wolvever/skill-cli/blob/main/docs/public-mcp-walkthrough.md">公共服务</a>、<a href="https://github.com/wolvever/skill-cli/blob/main/docs/../benchmarks/DISCOVERY-RESULTS.md">历史实验</a>。</p></section></main><footer>skill-cli 中文使用手册 · 示例域名与程序路径按实际部署替换。页面无外部字体、图片或脚本，可离线阅读。</footer></div><div id="status" role="status" aria-live="polite"></div><script>
+<p>更多：<a href="expert-guide.html">HTML 手册</a>、<a href="architecture.html">技术设计与交互图 HTML</a>、<a href="https://github.com/wolvever/skill-cli/blob/main/docs/technical-design.zh-CN.md">技术设计 Markdown</a>、<a href="https://github.com/wolvever/skill-cli/blob/main/docs/oauth.md">OAuth</a>、<a href="https://github.com/wolvever/skill-cli/blob/main/docs/credentials.md">凭据</a>、<a href="https://github.com/wolvever/skill-cli/blob/main/docs/public-mcp-walkthrough.md">公共服务</a>、<a href="https://github.com/wolvever/skill-cli/blob/main/benchmarks/DISCOVERY-RESULTS.md">历史实验</a>。</p></section></main><footer>skill-cli 中文使用手册 · 示例域名与程序路径按实际部署替换。页面无外部字体、图片或脚本，可离线阅读。</footer></div><div id="status" role="status" aria-live="polite"></div><script>
 let timer;function tell(t){document.getElementById('status').textContent=t;clearTimeout(timer);timer=setTimeout(()=>document.getElementById('status').textContent='',2000)}
 document.querySelectorAll('pre').forEach(pre=>{const code=pre.querySelector('code');if(!code)return;const label=document.createElement('span');label.className='language-label';label.textContent=code.className.includes('powershell')?'PowerShell':code.className.includes('json')?'JSON':'Bash / 通用命令（见正文）';const b=document.createElement('button');b.className='copy';b.textContent='复制';b.type='button';b.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(code.textContent);tell('已复制')}catch{const r=document.createRange();r.selectNodeContents(code);const s=getSelection();s.removeAllRanges();s.addRange(r);tell('文本已选中，请按 Ctrl+C / Cmd+C')}});pre.append(label,b)});
 document.querySelectorAll('table').forEach(t=>{const wrap=document.createElement('div');wrap.className='table-scroll';t.before(wrap);wrap.append(t)});

@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "providers": {
+    "deepwiki": {
+      "type": "mcp",
+      "transport": "http",
+      "url": "https://mcp.deepwiki.com/mcp",
+      "description": "Repository wiki structure, full documentation and codebase questions for public GitHub projects.",
+      "allow": [
+        "read_wiki_structure"
+      ]
+    }
+  }
+}

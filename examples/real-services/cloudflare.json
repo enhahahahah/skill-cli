@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "providers": {
+    "cloudflare": {
+      "type": "mcp",
+      "transport": "http",
+      "url": "https://docs.mcp.cloudflare.com/mcp",
+      "description": "Official Cloudflare product documentation and Pages to Workers migration guidance.",
+      "allow": [
+        "search_cloudflare_documentation"
+      ]
+    }
+  }
+}

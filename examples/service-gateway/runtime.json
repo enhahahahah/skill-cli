@@ -85,7 +85,7 @@
     },
     "apisguru": {
       "type": "openapi",
-      "spec": "../../benchmarks/specs/apisguru.yaml",
+      "spec": "../real-services/specs/apisguru.yaml",
       "url": "https://api.apis.guru/v2",
       "allow": [
         "getMetrics"

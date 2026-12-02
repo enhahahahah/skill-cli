@@ -2,6 +2,8 @@
 
 此示例是一个可独立复制的 Go + chi 模块。它把三个插件目录接口连接到已运行的 `skill-cli serve`，复用后者的 MCP 会话、OpenAPI 解析和凭据管理。`../plugin-gateway` 是内置加法工具的最小示例；这里连接实际服务。
 
+如需先逐个直接调用服务，使用 [real-services 的独立 JSON 配置](../real-services/README.md)，不必启动本目录的网关。其他功能见[完整示例索引](../README.md)。本目录 runtime.json 的 OpenAPI 规范来自 examples/real-services/specs，不依赖 benchmark 文件。
+
 ```text
 Agent / skill-cli
        │ PLUGIN_GATEWAY_TOKEN

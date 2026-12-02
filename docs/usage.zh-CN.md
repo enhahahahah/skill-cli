@@ -1604,7 +1604,73 @@ skill-cli --gateway http://127.0.0.1:8765 stats
 
 stdio 子进程 stderr 对 CLI 显式注入环境的值做跨写入边界脱敏；不覆盖继承的全部环境、stdout 工具结果或未知业务密钥。
 
-## 14. 通过插件网关调用真实服务
+## 14. 真实服务与功能示例
+
+[examples 示例索引](../examples/README.md)收录完整配置与 Bash / PowerShell 步骤。以下命令默认从仓库根目录运行，使用已加入 PATH 的 skill-cli；仓库二进制在 Bash 中用 `./bin/skill-cli`，PowerShell 中用 `.\bin\skill-cli.exe` 替代。
+
+### 独立配置：无需插件网关
+
+每个服务一份 JSON，也可使用 [all.json 汇总配置](../examples/real-services/all.json)。单服务调用不要求其他服务的凭据已就绪。APIs.guru 的 OpenAPI 文件附带在 examples 内，无需获取 benchmarks 目录。
+
+| 服务 | 可用配置文件 | 凭据 / 前置条件 | 操作 |
+|---|---|---|---|
+| GitHub | [github.json](../examples/real-services/github.json) | Keyring github，个人 PAT；只读远端 MCP | get_me、search_repositories |
+| 飞书 | [feishu_app.json](../examples/real-services/feishu_app.json) | Keyring feishu-demo-app-id / feishu-demo-app-secret；tenant:tenant:readonly 发布生效 | tenant_v2_tenant_query |
+| 钉钉 | [dingtalk.json](../examples/real-services/dingtalk.json) | Keyring dingtalk-app-key / dingtalk-app-secret；qyapi_get_department_list 发布生效 | getDepartmentDetail、listSubDepartments |
+| DeepWiki | [deepwiki.json](../examples/real-services/deepwiki.json) | 无凭据 | read_wiki_structure |
+| Microsoft Learn | [mslearn.json](../examples/real-services/mslearn.json) | 无凭据 | microsoft_docs_search |
+| Cloudflare 文档 | [cloudflare.json](../examples/real-services/cloudflare.json) | 无凭据 | search_cloudflare_documentation |
+| APIs.guru | [apisguru.json](../examples/real-services/apisguru.json) + [OpenAPI spec](../examples/real-services/specs/apisguru.yaml) | 无凭据 | getMetrics |
+
+飞书和钉钉需要 Node 及固定版本的官方包。Bash / PowerShell 安装命令相同：
+
+```bash
+npm install --prefix .skill-cli-tools --ignore-scripts --save-exact @larksuiteoapi/lark-mcp@0.5.1 dingtalk-mcp@1.1.21
+```
+
+其余配置无需 Node。Node 脚本路径以仓库根目录为工作目录，spec 相对 JSON 文件解析。已有下列可信环境变量时，两个 shell 都可将其保存到系统凭据库：
+
+```bash
+skill-cli auth set github --from-env GITHUB_TOKEN
+skill-cli auth set feishu-demo-app-id --from-env FEISHU_APP_ID
+skill-cli auth set feishu-demo-app-secret --from-env FEISHU_APP_SECRET
+skill-cli auth set dingtalk-app-key --from-env DINGTALK_APP_KEY
+skill-cli auth set dingtalk-app-secret --from-env DINGTALK_APP_SECRET
+```
+
+只需要设置所使用服务的凭据。已保存的凭据可直接复用，不需要重复输入。安全输入环境变量的 Bash / PowerShell 写法见[真实服务示例说明](../examples/real-services/README.md)，凭据格式见第 9 章。
+
+以下是逐个直接调用的完整命令，两种 shell 相同：
+
+```bash
+skill-cli --config examples/real-services/github.json list github
+skill-cli --config examples/real-services/github.json describe github.search_repositories
+skill-cli --config examples/real-services/github.json call github.get_me
+skill-cli --config examples/real-services/github.json call github.search_repositories query=repo:wolvever/skill-cli perPage=1
+
+skill-cli --config examples/real-services/feishu_app.json --timeout 90s --provider-timeout 30s describe feishu_app.tenant_v2_tenant_query
+skill-cli --config examples/real-services/feishu_app.json --timeout 90s call feishu_app.tenant_v2_tenant_query
+
+skill-cli --config examples/real-services/dingtalk.json --timeout 90s call dingtalk.getDepartmentDetail dept_id=1
+skill-cli --config examples/real-services/dingtalk.json --timeout 90s call dingtalk.listSubDepartments dept_id=1
+
+skill-cli --config examples/real-services/deepwiki.json call deepwiki.read_wiki_structure repoName=facebook/react
+skill-cli --config examples/real-services/mslearn.json call mslearn.microsoft_docs_search 'query=Azure Functions timeout limits'
+skill-cli --config examples/real-services/cloudflare.json call cloudflare.search_cloudflare_documentation 'query=Workers KV get text value'
+skill-cli --config examples/real-services/apisguru.json describe apisguru.getMetrics
+skill-cli --config examples/real-services/apisguru.json call apisguru.getMetrics
+```
+
+只在 setup 时选择一次配置，可简化后续命令。以下会修改当前 profile 的默认配置来源：
+
+```bash
+skill-cli config use examples/real-services/dingtalk.json
+skill-cli call dingtalk.getDepartmentDetail dept_id=1
+```
+
+选择 all.json 可同时使用七个提供方。`list` / `search --providers` 先查看摘要，随后只检查和调用需要的工具；不必先加载所有工具 schema。
+
+### 经插件网关调用
 
 [完整部署与双终端说明](../examples/service-gateway/README.md)提供可直接使用的 Go + chi 参考网关、Runtime 配置和固定版本官方 MCP 启动方式。配置包括飞书、钉钉、GitHub、DeepWiki、Microsoft Learn、Cloudflare、APIs.guru。主机持有服务凭据；Agent 只获得插件网关令牌。
 
@@ -1632,6 +1698,26 @@ skill-cli catalog clear
 这里 `github` 是一个 skill，含两个 Capability。它们映射到主机上 GitHub Provider 的两个工具；skill 也能聚合多个 Provider 的操作。`call` 仍使用 `skill.operation`，Agent 无需处理上游地址或令牌。
 
 服务可能把业务错误放在 `data.content[].text` 的 JSON 内，且未设置 MCP `isError`。例如钉钉缺少部门权限会返回 `errcode=88`、`sub_code=60011`。外层 `ok:true` 只表示 MCP 调用成功，必须同时检查服务业务状态。示例只读检查脚本会识别这种情况。钉钉启动器将官方实现的临时 token 缓存限制在进程内，并屏蔽可能含 token 的诊断日志。
+
+### 文件、异步任务与目录 OAuth
+
+| 功能 | 配置 | 可直接跟随的说明 |
+|---|---|---|
+| 原始文件 / multipart 上传，流式下载 | [http-files/config.json](../examples/http-files/config.json) | [Bash / PowerShell 完整示例](../examples/http-files/README.md)，配合本地 demo-server |
+| 提交任务、wait --follow、超时恢复、取消 | [async-tasks.json](../examples/async-tasks.json) | [三个终端的完整步骤](../examples/async-tasks/README.md) |
+| 目录 OAuth、短期 token 刷新与撤销 | [catalog-oauth.json](../examples/catalog-oauth.json) | [配置模板与本地可运行演示](../examples/catalog-oauth/README.md)；真实网关需填写自己的 issuer/client_id |
+| MCP OAuth | [oauth.json](../examples/oauth.json) | 第 9 章与 [OAuth 说明](oauth.md)；需相应个人/组织授权 |
+| GLM / 兼容模型评测 | OPENAI_API_KEY / OPENAI_BASE_URL 环境变量 | [评测命令](../benchmarks/README.md)，原始轨迹保存在忽略目录，配置不保存 API 密钥 |
+
+例如，另一个终端先运行 `go run ./examples/demo-server --listen 127.0.0.1:8080`，准备自己的 attachment.txt 后，Bash / PowerShell 可使用相同命令：
+
+```bash
+skill-cli --config examples/http-files/config.json request rest POST /files/raw --upload-file attachment.txt --content-type application/octet-stream
+skill-cli --config examples/http-files/config.json request rest POST /files/multipart --file attachment=@attachment.txt --form title=demo
+skill-cli --config examples/http-files/config.json request rest GET /files/download --download download.bin
+```
+
+文件下载默认不覆盖。OAuth 模板中的 example.com 是部署占位符，不是可用公共授权服务；无账号演示使用说明中的本地 fixture。完整参数、权限边界与错误处理分别见本手册的 HTTP、异步任务和鉴权章节。
 
 ## 15. 支持范围
 
