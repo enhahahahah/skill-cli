@@ -30,7 +30,7 @@ class APITest(unittest.TestCase):
             def json(self):return dict(usage=dict(prompt_tokens=100,completion_tokens=20,prompt_tokens_details={'cached_tokens':40}),choices=[{'message':{'role':'assistant','content':'{}'}}])
         api=API('http://127.0.0.1/v1','test-key','fixture',100,rates=(2.,1.,4.),budget=1.)
         with patch('model_runner.requests.post',return_value=Response()) as post:
-            _,u=api.complete([],[],'native_eager');self.assertAlmostEqual(u['usd'],.00024);self.assertEqual(u['cached_input_tokens'],40);self.assertEqual(post.call_args.kwargs['json']['tool_choice'],'none')
+            _,u=api.complete([],[],'native_eager');self.assertAlmostEqual(u['usd'],.00024);self.assertEqual(u['cached_input_tokens'],40);self.assertEqual(post.call_args.kwargs['json']['tool_choice'],'auto')
             api.budget=api.spent
             with self.assertRaises(BudgetExceeded):api.complete([],[],'native_eager')
             self.assertEqual(post.call_count,1)

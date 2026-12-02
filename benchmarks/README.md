@@ -8,6 +8,8 @@ This suite compares capability discovery and selection with the same tool catalo
 
 The current [ten-server results](RESULTS-10.md) cover **10 MCP servers, two OpenAPI sources, 46 operations and 80 tasks**, with local BM25 ranking, a metadata ablation, compact listings and an SDK/CLI parity control. The [three-server results](RESULTS.md) remain a historical baseline. A transport smoke test is not scored as model accuracy.
 
+[GLM-5.3 medium measurements](RESULTS-GLM53.md) separately report 20 paired model-selection tasks, six controlled end-to-end tasks and eight real read-only gateway checks. They include provider-reported usage, strict final-format failures and explicit billing-completeness limits.
+
 The [discovery runtime measurements](DISCOVERY-RESULTS.md) separately compare sequential, parallel and gateway-cached discovery on the same frozen 46-operation catalog with a controlled per-list delay. Reproduce with `python benchmarks/discovery_runtime.py`; it makes no upstream calls or model requests. These are local latency/RPC-count measurements, not public network performance, new selection accuracy or billing results.
 
 Run `python benchmarks/ranked.py` against the checked-in `artifacts/catalog-10.json`; add `--capture` to refresh public metadata. This is the current expanded benchmark. The original `run.py`, `tasks.py` and older artifacts retain the 40-task substring experiment. That script passes explicit legacy matching flags to the current CLI; its original measurements are pinned to the commit named in RESULTS.md.
@@ -28,7 +30,7 @@ Run `python benchmarks/ranked.py` against the checked-in `artifacts/catalog-10.j
 | Cloudflare Blog | [Vendor repository](https://github.com/cloudflare/mcp-server-cloudflare), `https://blog.mcp.cloudflare.com/mcp` | 4 article/tag tools |
 | Swagger Petstore | [Publisher UI/spec](https://petstore3.swagger.io/) | 5 allowlisted read-only OpenAPI 3.0 operations |
 | APIs.guru | [Publisher spec](https://api.apis.guru/v2/openapi.yaml) | 4 allowlisted read-only OpenAPI 3.0 operations |
-| Open-Meteo | [Publisher elevation spec](https://github.com/open-meteo/open-meteo/blob/main/openapi/elevation.yml) | Compatibility-only exclusion: OpenAPI 3.1 is unsupported by this alpha |
+| Open-Meteo | [Publisher elevation spec](https://github.com/open-meteo/open-meteo/blob/main/openapi/elevation.yml) | Compatibility exclusion: publisher document uses path-level servers, which this mapper rejects; supported OpenAPI 3.1 alone does not imply full keyword coverage |
 
 `specs/` contains unmodified publisher documents. Petstore is Apache-2.0, APIs.guru's spec is CC0-1.0, and Open-Meteo's specification identifies CC-BY-4.0. Keep the source/attribution in those files. [sources.json](sources.json) and the catalog snapshot contain source URLs and SHA-256 hashes. Do not silently convert an unsupported specification and then report it as native compatibility.
 
@@ -95,13 +97,13 @@ python benchmarks/model_runner.py --model YOUR_LOCAL_MODEL --base-url http://127
 
 All three arms use the same model, prompts, frozen catalog, output limit, and turn limit. Every task/repeat starts fresh; arm order is randomized with a recorded seed. The model selects IDs; external tool actions are disabled:
 
-- **Native eager:** register all MCP schemas as ordinary model function tools; `tool_choice=none` allows only the final selection JSON. Schemas remain visible.
+- **Native eager:** register all MCP schemas as ordinary model function tools; `tool_choice=auto` retains the schemas across compatible gateways. Native function calls are graded as selected IDs without executing them; a final selection JSON is also accepted. Some compatible gateways drop schemas with `none`, which makes that setting unsuitable for this comparison.
 - **Native progressive:** register discovery/description functions that call the official-SDK peer.
 - **Skill CLI:** provide the full generated skill and one restricted argv-based shell tool that actually executes `skill-cli list/search/describe`. Config overrides, arbitrary shell commands, and operation invocation are blocked. This does not test arbitrary shell composition or code-mode filtering.
 
 The runner grades final `selected_tools` against gold IDs, reporting micro/macro precision/recall, exact set match, negative abstention, and valid-output rate. Invalid JSON and turn-limit failures count as failures, including on negative tasks. All attempted model turns and tool observations are retained. It records provider-reported input, cached input, output, and reasoning token usage; it does not substitute tokenizer estimates if usage is missing. Account-invoiced charges can still differ due to provider pricing/tiering. Failed API requests may have unknown billed usage and must not support a complete-cost claim.
 
-For the expanded corpus use `--snapshot benchmarks/artifacts/catalog-10.json --task-limit 80`; the runner selects the 80-task corpus for that snapshot. Current native progressive and CLI search both use local ranked retrieval with a limit of 10; native progressive retains full descriptions while the CLI defaults to compact output. This is an integration comparison, not an output-identical transport benchmark. The no-key ranked benchmark asserts ordered-ID parity and uses an identical compact projection for native token comparisons. It also reports metadata ablation and unsupported-action candidates. No expanded model-inference results are checked in.
+For the expanded corpus use `--snapshot benchmarks/artifacts/catalog-10.json --task-limit 80`; the runner selects the 80-task corpus for that snapshot. Current native progressive and CLI search both use local ranked retrieval with a limit of 10; native progressive retains full descriptions while the CLI defaults to compact output. This is an integration comparison, not an output-identical transport benchmark. The no-key ranked benchmark asserts ordered-ID parity and uses an identical compact projection for native token comparisons. It also reports metadata ablation and unsupported-action candidates. Provider-reported GLM-5.3 medium measurements are documented separately when available; raw endpoint traces remain local.
 
 For dollar accounting, supply verified rates for the selected model/tier:
 
@@ -118,4 +120,17 @@ Matched task/repeat pairs enter comparisons; repeats are averaged per task befor
 
 ## What this pilot cannot establish
 
-Capability selection is distinct from executing a workflow and giving a correct grounded answer. The live probe's nonempty text/domain checks are deliberately basic, not semantic answer graders. For an end-to-end extension, add frozen tool outputs, independent gold answer facts, typed argument checks, multi-call dependency tasks, and claim-level answer precision/recall. Report availability failures, stale schemas, unknown execution outcomes, and client bugs separately. Hold session policy and result filtering constant, then ablate eager versus progressive exposure and code filtering independently. This prevents attributing progressive loading or server-side processing gains to the CLI syntax alone.
+Capability selection is distinct from executing a workflow and giving a correct grounded answer. The live probe's nonempty text/domain checks are deliberately basic, not semantic answer graders. The controlled `e2e_runner.py` now measures typed arguments, order-fact dependencies, error-driven numeric-string correction, unsupported-operation abstention and strict final JSON against the same local MCP fixture. It does not establish public-service reliability or open-ended answer quality. Report availability failures, stale schemas, unknown execution outcomes, and client bugs separately. Hold session policy and result filtering constant, then ablate eager versus progressive exposure and code filtering independently. This prevents attributing progressive loading or server-side processing gains to the CLI syntax alone.
+
+```sh
+python benchmarks/e2e_runner.py --model YOUR_MODEL --reasoning-effort medium \
+  --max-requests 100 --request-spacing 2 --output local-only/model-e2e.json
+```
+
+The six tasks execute real MCP requests through the CLI/official-SDK peer with deterministic fixture outputs. The model must observe a failed format check or lookup response in a preceding model turn before submitting its correction/dependent calculation. Unknown execution attempts cannot pass by later abstaining. Final prose with an embedded correct JSON answer still fails the primary JSON-only output contract. Raw traces are restricted to ignored `local-only/`.
+
+### Request controls
+
+Use `--reasoning-effort medium --max-requests 200 --request-spacing 2` for a bounded, paced compatible-endpoint run. Spacing is the minimum interval between request starts and is excluded from reported episode elapsed time. A request is never automatically retried. Unknown token usage stops a run; a later explicitly started experiment is a separate run, not a continuation with complete billing. Provider rates are not inferred from model names.
+
+Selection accepts one unambiguous JSON answer within prose or a code fence, without guessing tool IDs from prose or choosing between conflicting JSON answers. The same rule applies to all arms.

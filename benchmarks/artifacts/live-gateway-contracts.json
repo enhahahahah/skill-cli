@@ -1,0 +1,66 @@
+{
+  "tested_on": "2026-12-02",
+  "cli": "combined source build; not a published release binary",
+  "gateway_source_commit": "f06463a58fd107c15116ac54f0124c3cf6c32188",
+  "measurement": "live_read_only_gateway_contract_checks_not_answer_accuracy",
+  "cases": [
+    {
+      "tool": "github.get_me",
+      "transport_ok": true,
+      "contract_check": true,
+      "cli_code": null,
+      "elapsed_ms": 5280.83
+    },
+    {
+      "tool": "github.search_repositories",
+      "transport_ok": true,
+      "contract_check": true,
+      "cli_code": null,
+      "elapsed_ms": 3833.94
+    },
+    {
+      "tool": "feishu_app.tenant_v2_tenant_query",
+      "transport_ok": true,
+      "contract_check": true,
+      "cli_code": null,
+      "elapsed_ms": 5623.54
+    },
+    {
+      "tool": "dingtalk.getDepartmentDetail",
+      "transport_ok": true,
+      "contract_check": true,
+      "cli_code": null,
+      "elapsed_ms": 3389.31
+    },
+    {
+      "tool": "deepwiki.read_wiki_structure",
+      "transport_ok": true,
+      "contract_check": true,
+      "cli_code": null,
+      "elapsed_ms": 2457.84
+    },
+    {
+      "tool": "mslearn.microsoft_docs_search",
+      "transport_ok": true,
+      "contract_check": true,
+      "cli_code": null,
+      "elapsed_ms": 4270.74
+    },
+    {
+      "tool": "cloudflare.search_cloudflare_documentation",
+      "transport_ok": true,
+      "contract_check": true,
+      "cli_code": null,
+      "elapsed_ms": 4321.89
+    },
+    {
+      "tool": "apisguru.getMetrics",
+      "transport_ok": true,
+      "contract_check": true,
+      "cli_code": null,
+      "elapsed_ms": 1179.04
+    }
+  ],
+  "passed": 8,
+  "total": 8
+}

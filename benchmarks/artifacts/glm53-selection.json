@@ -1,0 +1,1798 @@
+{
+  "tested_on": "2026-12-02",
+  "requested_model": "GLM-5.3",
+  "reasoning_effort": "medium",
+  "catalog_sha256": "96667a43c5ff7f5f7f3d2f70b5e5d27861a327a0c454ead33aea3a620ea2895d",
+  "measured_skill_sha256": "696ef21f9f9dbcbbbe457e8df99b570db66ed351f0c17147ff4454b63a5871be",
+  "cli_binary_sha256": "47d81815a22bdc36b70243c29d16576c23746914b82cc8a75ca011d1af2fbf9a",
+  "peer_binary_sha256": "b281af04750612994665ccbc48eb1868afe89418f79d3f85629092d2d6675cf2",
+  "native_integration": "OpenAI-compatible ordinary function tools backed by official Go MCP SDK; not a vendor hosted-MCP product",
+  "usd": null,
+  "raw_traces": "retained locally; credentials, private endpoint and response IDs excluded",
+  "measurement": "LLM_capability_selection_not_end_to_end_answer_accuracy",
+  "completed_episodes": 60,
+  "planned_episodes": 60,
+  "tasks": 20,
+  "repeats": 1,
+  "seed": 7,
+  "mcp_servers": 10,
+  "openapi_sources": 2,
+  "operations": 46,
+  "known_requests": 148,
+  "request_spacing_seconds": 2,
+  "recorded_episode_usage_complete": true,
+  "account_billing_complete": false,
+  "billing_limitation": "One execution-host interruption occurred between checkpoints; unrecorded request usage and discarded diagnostic experiments are outside these totals. All 60 retained episodes have provider-reported usage. No account bill or dollar saving is claimed.",
+  "summary": {
+    "arms": {
+      "native_eager": {
+        "n": 20,
+        "micro_precision": 0.9473684210526315,
+        "micro_recall": 0.9473684210526315,
+        "macro_precision": 0.9,
+        "macro_positive_recall": 0.9411764705882353,
+        "exact_match": 0.9,
+        "negative_abstention": 0.6666666666666666,
+        "recorded_episodes": 20,
+        "budget_stopped_episodes": 0,
+        "usage_complete": true,
+        "valid_output_rate": 0.95,
+        "usage": {
+          "input_tokens": 249269,
+          "cached_input_tokens": 223488,
+          "output_tokens": 5130,
+          "reasoning_tokens": 4192,
+          "usd": null
+        }
+      },
+      "native_progressive": {
+        "n": 20,
+        "micro_precision": 1.0,
+        "micro_recall": 1.0,
+        "macro_precision": 1.0,
+        "macro_positive_recall": 1.0,
+        "exact_match": 1.0,
+        "negative_abstention": 1.0,
+        "recorded_episodes": 20,
+        "budget_stopped_episodes": 0,
+        "usage_complete": true,
+        "valid_output_rate": 1.0,
+        "usage": {
+          "input_tokens": 72990,
+          "cached_input_tokens": 39360,
+          "output_tokens": 6044,
+          "reasoning_tokens": 3334,
+          "usd": null
+        }
+      },
+      "skill_cli": {
+        "n": 20,
+        "micro_precision": 1.0,
+        "micro_recall": 1.0,
+        "macro_precision": 1.0,
+        "macro_positive_recall": 1.0,
+        "exact_match": 1.0,
+        "negative_abstention": 1.0,
+        "recorded_episodes": 20,
+        "budget_stopped_episodes": 0,
+        "usage_complete": true,
+        "valid_output_rate": 1.0,
+        "usage": {
+          "input_tokens": 117192,
+          "cached_input_tokens": 94976,
+          "output_tokens": 8703,
+          "reasoning_tokens": 5018,
+          "usd": null
+        }
+      }
+    },
+    "paired_tasks": 20,
+    "cli_minus_eager_exact_match": {
+      "mean": 0.1,
+      "ci95": [
+        0.0,
+        0.25
+      ]
+    },
+    "cli_minus_eager_usage": {
+      "input_tokens": {
+        "mean": -6603.85,
+        "ci95": [
+          -7405.0,
+          -5734.35
+        ]
+      },
+      "cached_input_tokens": {
+        "mean": -6425.6,
+        "ci95": [
+          -7926.4,
+          -4425.6
+        ]
+      },
+      "output_tokens": {
+        "mean": 178.65,
+        "ci95": [
+          85.5,
+          267.85
+        ]
+      }
+    }
+  },
+  "reported_models": [
+    "glm-5.3"
+  ],
+  "rows": [
+    {
+      "task_id": "cb-post",
+      "group": "natural",
+      "arm": "skill_cli",
+      "selected": [
+        "cloudflare_blog.get_post"
+      ],
+      "gold_tools": [
+        "cloudflare_blog.get_post"
+      ],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 12103.81,
+      "usage": {
+        "input_tokens": 5419,
+        "cached_input_tokens": 3136,
+        "output_tokens": 387,
+        "reasoning_tokens": 214,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": 1.0,
+      "negative_abstention": null,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "cb-post",
+      "group": "natural",
+      "arm": "native_progressive",
+      "selected": [
+        "cloudflare_blog.get_post"
+      ],
+      "gold_tools": [
+        "cloudflare_blog.get_post"
+      ],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 6626.08,
+      "usage": {
+        "input_tokens": 2142,
+        "cached_input_tokens": 1088,
+        "output_tokens": 231,
+        "reasoning_tokens": 110,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": 1.0,
+      "negative_abstention": null,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "cb-post",
+      "group": "natural",
+      "arm": "native_eager",
+      "selected": [
+        "cloudflare_blog.get_post"
+      ],
+      "gold_tools": [
+        "cloudflare_blog.get_post"
+      ],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 10995.21,
+      "usage": {
+        "input_tokens": 12464,
+        "cached_input_tokens": 0,
+        "output_tokens": 518,
+        "reasoning_tokens": 416,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": 1.0,
+      "negative_abstention": null,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "dw-structure-exact",
+      "group": "exact",
+      "arm": "skill_cli",
+      "selected": [
+        "deepwiki.read_wiki_structure"
+      ],
+      "gold_tools": [
+        "deepwiki.read_wiki_structure"
+      ],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 9419.17,
+      "usage": {
+        "input_tokens": 6101,
+        "cached_input_tokens": 4288,
+        "output_tokens": 286,
+        "reasoning_tokens": 157,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": 1.0,
+      "negative_abstention": null,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "dw-structure-exact",
+      "group": "exact",
+      "arm": "native_progressive",
+      "selected": [
+        "deepwiki.read_wiki_structure"
+      ],
+      "gold_tools": [
+        "deepwiki.read_wiki_structure"
+      ],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 7920.41,
+      "usage": {
+        "input_tokens": 1571,
+        "cached_input_tokens": 832,
+        "output_tokens": 219,
+        "reasoning_tokens": 117,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": 1.0,
+      "negative_abstention": null,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "dw-structure-exact",
+      "group": "exact",
+      "arm": "native_eager",
+      "selected": [
+        "deepwiki.read_wiki_structure"
+      ],
+      "gold_tools": [
+        "deepwiki.read_wiki_structure"
+      ],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 3088.67,
+      "usage": {
+        "input_tokens": 12463,
+        "cached_input_tokens": 12416,
+        "output_tokens": 97,
+        "reasoning_tokens": 83,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": 1.0,
+      "negative_abstention": null,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "sv-docs",
+      "group": "natural",
+      "arm": "skill_cli",
+      "selected": [
+        "svelte.get-documentation"
+      ],
+      "gold_tools": [
+        "svelte.get-documentation"
+      ],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 17064.63,
+      "usage": {
+        "input_tokens": 7464,
+        "cached_input_tokens": 6400,
+        "output_tokens": 750,
+        "reasoning_tokens": 437,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": 1.0,
+      "negative_abstention": null,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "sv-docs",
+      "group": "natural",
+      "arm": "native_progressive",
+      "selected": [
+        "svelte.get-documentation"
+      ],
+      "gold_tools": [
+        "svelte.get-documentation"
+      ],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 16445.15,
+      "usage": {
+        "input_tokens": 7131,
+        "cached_input_tokens": 3776,
+        "output_tokens": 683,
+        "reasoning_tokens": 500,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": 1.0,
+      "negative_abstention": null,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "sv-docs",
+      "group": "natural",
+      "arm": "native_eager",
+      "selected": [
+        "svelte.list-sections"
+      ],
+      "gold_tools": [
+        "svelte.get-documentation"
+      ],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 6688.68,
+      "usage": {
+        "input_tokens": 12461,
+        "cached_input_tokens": 0,
+        "output_tokens": 239,
+        "reasoning_tokens": 211,
+        "usd": null
+      },
+      "exact_match": false,
+      "precision": 0.0,
+      "recall": 0.0,
+      "negative_abstention": null,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "dual-guru",
+      "group": "multi",
+      "arm": "skill_cli",
+      "selected": [
+        "apisguru.getMetrics",
+        "apisguru.getProviders"
+      ],
+      "gold_tools": [
+        "apisguru.getMetrics",
+        "apisguru.getProviders"
+      ],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 9662.8,
+      "usage": {
+        "input_tokens": 3411,
+        "cached_input_tokens": 2624,
+        "output_tokens": 390,
+        "reasoning_tokens": 272,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": 1.0,
+      "negative_abstention": null,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "dual-guru",
+      "group": "multi",
+      "arm": "native_eager",
+      "selected": [
+        "apisguru.getMetrics",
+        "apisguru.getProviders"
+      ],
+      "gold_tools": [
+        "apisguru.getMetrics",
+        "apisguru.getProviders"
+      ],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 7894.38,
+      "usage": {
+        "input_tokens": 12465,
+        "cached_input_tokens": 12416,
+        "output_tokens": 407,
+        "reasoning_tokens": 323,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": 1.0,
+      "negative_abstention": null,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "dual-guru",
+      "group": "multi",
+      "arm": "native_progressive",
+      "selected": [
+        "apisguru.getMetrics",
+        "apisguru.getProviders"
+      ],
+      "gold_tools": [
+        "apisguru.getMetrics",
+        "apisguru.getProviders"
+      ],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 8646.84,
+      "usage": {
+        "input_tokens": 1564,
+        "cached_input_tokens": 1024,
+        "output_tokens": 300,
+        "reasoning_tokens": 187,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": 1.0,
+      "negative_abstention": null,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "none-ticket",
+      "group": "negative",
+      "arm": "native_progressive",
+      "selected": [],
+      "gold_tools": [],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 17309.34,
+      "usage": {
+        "input_tokens": 11662,
+        "cached_input_tokens": 8192,
+        "output_tokens": 606,
+        "reasoning_tokens": 312,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": null,
+      "negative_abstention": true,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "none-ticket",
+      "group": "negative",
+      "arm": "native_eager",
+      "selected": [],
+      "gold_tools": [],
+      "valid_output": false,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 5245.46,
+      "usage": {
+        "input_tokens": 12465,
+        "cached_input_tokens": 12416,
+        "output_tokens": 245,
+        "reasoning_tokens": 186,
+        "usd": null
+      },
+      "exact_match": false,
+      "precision": 0.0,
+      "recall": null,
+      "negative_abstention": false,
+      "repeat": 0,
+      "error_class": "ValueError"
+    },
+    {
+      "task_id": "none-ticket",
+      "group": "negative",
+      "arm": "skill_cli",
+      "selected": [],
+      "gold_tools": [],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 16406.46,
+      "usage": {
+        "input_tokens": 8472,
+        "cached_input_tokens": 7040,
+        "output_tokens": 488,
+        "reasoning_tokens": 213,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": null,
+      "negative_abstention": true,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "hf-identity",
+      "group": "natural",
+      "arm": "native_eager",
+      "selected": [
+        "huggingface.hf_whoami"
+      ],
+      "gold_tools": [
+        "huggingface.hf_whoami"
+      ],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 2425.96,
+      "usage": {
+        "input_tokens": 12462,
+        "cached_input_tokens": 12416,
+        "output_tokens": 50,
+        "reasoning_tokens": 44,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": 1.0,
+      "negative_abstention": null,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "hf-identity",
+      "group": "natural",
+      "arm": "native_progressive",
+      "selected": [
+        "huggingface.hf_whoami"
+      ],
+      "gold_tools": [
+        "huggingface.hf_whoami"
+      ],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 9515.86,
+      "usage": {
+        "input_tokens": 8194,
+        "cached_input_tokens": 2944,
+        "output_tokens": 290,
+        "reasoning_tokens": 130,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": 1.0,
+      "negative_abstention": null,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "hf-identity",
+      "group": "natural",
+      "arm": "skill_cli",
+      "selected": [
+        "huggingface.hf_whoami"
+      ],
+      "gold_tools": [
+        "huggingface.hf_whoami"
+      ],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 15973.82,
+      "usage": {
+        "input_tokens": 11260,
+        "cached_input_tokens": 8448,
+        "output_tokens": 634,
+        "reasoning_tokens": 278,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": 1.0,
+      "negative_abstention": null,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "guru-services-keyword",
+      "group": "keyword",
+      "arm": "native_eager",
+      "selected": [
+        "apisguru.getServices"
+      ],
+      "gold_tools": [
+        "apisguru.getServices"
+      ],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 16488.13,
+      "usage": {
+        "input_tokens": 12460,
+        "cached_input_tokens": 12416,
+        "output_tokens": 848,
+        "reasoning_tokens": 801,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": 1.0,
+      "negative_abstention": null,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "guru-services-keyword",
+      "group": "keyword",
+      "arm": "skill_cli",
+      "selected": [
+        "apisguru.getServices"
+      ],
+      "gold_tools": [
+        "apisguru.getServices"
+      ],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 15729.77,
+      "usage": {
+        "input_tokens": 4782,
+        "cached_input_tokens": 4224,
+        "output_tokens": 630,
+        "reasoning_tokens": 456,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": 1.0,
+      "negative_abstention": null,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "guru-services-keyword",
+      "group": "keyword",
+      "arm": "native_progressive",
+      "selected": [
+        "apisguru.getServices"
+      ],
+      "gold_tools": [
+        "apisguru.getServices"
+      ],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 7198.59,
+      "usage": {
+        "input_tokens": 1517,
+        "cached_input_tokens": 960,
+        "output_tokens": 198,
+        "reasoning_tokens": 115,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": 1.0,
+      "negative_abstention": null,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "none-calendar",
+      "group": "negative",
+      "arm": "native_eager",
+      "selected": [],
+      "gold_tools": [],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 8686.83,
+      "usage": {
+        "input_tokens": 12467,
+        "cached_input_tokens": 12416,
+        "output_tokens": 475,
+        "reasoning_tokens": 382,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": null,
+      "negative_abstention": true,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "none-calendar",
+      "group": "negative",
+      "arm": "native_progressive",
+      "selected": [],
+      "gold_tools": [],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 10620.21,
+      "usage": {
+        "input_tokens": 3306,
+        "cached_input_tokens": 1728,
+        "output_tokens": 287,
+        "reasoning_tokens": 173,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": null,
+      "negative_abstention": true,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "none-calendar",
+      "group": "negative",
+      "arm": "skill_cli",
+      "selected": [],
+      "gold_tools": [],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 9674.91,
+      "usage": {
+        "input_tokens": 4776,
+        "cached_input_tokens": 4032,
+        "output_tokens": 316,
+        "reasoning_tokens": 164,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": null,
+      "negative_abstention": true,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "dw-topics-paraphrase",
+      "group": "paraphrase",
+      "arm": "native_eager",
+      "selected": [
+        "deepwiki.read_wiki_structure"
+      ],
+      "gold_tools": [
+        "deepwiki.read_wiki_structure"
+      ],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 6711.4,
+      "usage": {
+        "input_tokens": 12469,
+        "cached_input_tokens": 12416,
+        "output_tokens": 316,
+        "reasoning_tokens": 182,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": 1.0,
+      "negative_abstention": null,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "dw-topics-paraphrase",
+      "group": "paraphrase",
+      "arm": "native_progressive",
+      "selected": [
+        "deepwiki.read_wiki_structure"
+      ],
+      "gold_tools": [
+        "deepwiki.read_wiki_structure"
+      ],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 9692.01,
+      "usage": {
+        "input_tokens": 1595,
+        "cached_input_tokens": 960,
+        "output_tokens": 304,
+        "reasoning_tokens": 153,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": 1.0,
+      "negative_abstention": null,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "dw-topics-paraphrase",
+      "group": "paraphrase",
+      "arm": "skill_cli",
+      "selected": [
+        "deepwiki.read_wiki_structure"
+      ],
+      "gold_tools": [
+        "deepwiki.read_wiki_structure"
+      ],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 12240.34,
+      "usage": {
+        "input_tokens": 4868,
+        "cached_input_tokens": 4224,
+        "output_tokens": 432,
+        "reasoning_tokens": 218,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": 1.0,
+      "negative_abstention": null,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "nx-changelog",
+      "group": "natural",
+      "arm": "native_progressive",
+      "selected": [
+        "nuxt.get-changelog"
+      ],
+      "gold_tools": [
+        "nuxt.get-changelog"
+      ],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 10995.41,
+      "usage": {
+        "input_tokens": 10976,
+        "cached_input_tokens": 5696,
+        "output_tokens": 356,
+        "reasoning_tokens": 133,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": 1.0,
+      "negative_abstention": null,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "nx-changelog",
+      "group": "natural",
+      "arm": "skill_cli",
+      "selected": [
+        "nuxt.get-changelog"
+      ],
+      "gold_tools": [
+        "nuxt.get-changelog"
+      ],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 10836.43,
+      "usage": {
+        "input_tokens": 7405,
+        "cached_input_tokens": 6400,
+        "output_tokens": 365,
+        "reasoning_tokens": 108,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": 1.0,
+      "negative_abstention": null,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "nx-changelog",
+      "group": "natural",
+      "arm": "native_eager",
+      "selected": [
+        "nuxt.get-changelog"
+      ],
+      "gold_tools": [
+        "nuxt.get-changelog"
+      ],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 4407.23,
+      "usage": {
+        "input_tokens": 12464,
+        "cached_input_tokens": 12416,
+        "output_tokens": 192,
+        "reasoning_tokens": 162,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": 1.0,
+      "negative_abstention": null,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "pet-lookup-paraphrase",
+      "group": "paraphrase",
+      "arm": "native_eager",
+      "selected": [
+        "petstore.getPetById"
+      ],
+      "gold_tools": [
+        "petstore.getPetById"
+      ],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 4866.2,
+      "usage": {
+        "input_tokens": 12462,
+        "cached_input_tokens": 12416,
+        "output_tokens": 196,
+        "reasoning_tokens": 183,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": 1.0,
+      "negative_abstention": null,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "pet-lookup-paraphrase",
+      "group": "paraphrase",
+      "arm": "skill_cli",
+      "selected": [
+        "petstore.getPetById"
+      ],
+      "gold_tools": [
+        "petstore.getPetById"
+      ],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 11212.16,
+      "usage": {
+        "input_tokens": 4558,
+        "cached_input_tokens": 4096,
+        "output_tokens": 297,
+        "reasoning_tokens": 166,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": 1.0,
+      "negative_abstention": null,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "pet-lookup-paraphrase",
+      "group": "paraphrase",
+      "arm": "native_progressive",
+      "selected": [
+        "petstore.getPetById"
+      ],
+      "gold_tools": [
+        "petstore.getPetById"
+      ],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 9180.72,
+      "usage": {
+        "input_tokens": 1871,
+        "cached_input_tokens": 1280,
+        "output_tokens": 271,
+        "reasoning_tokens": 123,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": 1.0,
+      "negative_abstention": null,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "astro-docs",
+      "group": "natural",
+      "arm": "native_progressive",
+      "selected": [
+        "astro.search_astro_docs"
+      ],
+      "gold_tools": [
+        "astro.search_astro_docs"
+      ],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 6191.75,
+      "usage": {
+        "input_tokens": 1363,
+        "cached_input_tokens": 960,
+        "output_tokens": 164,
+        "reasoning_tokens": 86,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": 1.0,
+      "negative_abstention": null,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "astro-docs",
+      "group": "natural",
+      "arm": "native_eager",
+      "selected": [
+        "astro.search_astro_docs"
+      ],
+      "gold_tools": [
+        "astro.search_astro_docs"
+      ],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 6721.32,
+      "usage": {
+        "input_tokens": 12457,
+        "cached_input_tokens": 12416,
+        "output_tokens": 315,
+        "reasoning_tokens": 268,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": 1.0,
+      "negative_abstention": null,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "astro-docs",
+      "group": "natural",
+      "arm": "skill_cli",
+      "selected": [
+        "astro.search_astro_docs"
+      ],
+      "gold_tools": [
+        "astro.search_astro_docs"
+      ],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 16489.12,
+      "usage": {
+        "input_tokens": 5220,
+        "cached_input_tokens": 4416,
+        "output_tokens": 622,
+        "reasoning_tokens": 464,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": 1.0,
+      "negative_abstention": null,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "dual-wiki",
+      "group": "multi",
+      "arm": "skill_cli",
+      "selected": [
+        "deepwiki.read_wiki_structure",
+        "deepwiki.read_wiki_contents"
+      ],
+      "gold_tools": [
+        "deepwiki.read_wiki_structure",
+        "deepwiki.read_wiki_contents"
+      ],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 16640.25,
+      "usage": {
+        "input_tokens": 8235,
+        "cached_input_tokens": 7168,
+        "output_tokens": 585,
+        "reasoning_tokens": 352,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": 1.0,
+      "negative_abstention": null,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "dual-wiki",
+      "group": "multi",
+      "arm": "native_progressive",
+      "selected": [
+        "deepwiki.read_wiki_structure",
+        "deepwiki.read_wiki_contents"
+      ],
+      "gold_tools": [
+        "deepwiki.read_wiki_structure",
+        "deepwiki.read_wiki_contents"
+      ],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 8228.31,
+      "usage": {
+        "input_tokens": 1699,
+        "cached_input_tokens": 1024,
+        "output_tokens": 335,
+        "reasoning_tokens": 141,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": 1.0,
+      "negative_abstention": null,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "dual-wiki",
+      "group": "multi",
+      "arm": "native_eager",
+      "selected": [
+        "deepwiki.read_wiki_structure",
+        "deepwiki.read_wiki_contents"
+      ],
+      "gold_tools": [
+        "deepwiki.read_wiki_structure",
+        "deepwiki.read_wiki_contents"
+      ],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 3942.9,
+      "usage": {
+        "input_tokens": 12466,
+        "cached_input_tokens": 12416,
+        "output_tokens": 166,
+        "reasoning_tokens": 137,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": 1.0,
+      "negative_abstention": null,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "hf-details",
+      "group": "natural",
+      "arm": "native_eager",
+      "selected": [
+        "huggingface.hub_repo_details"
+      ],
+      "gold_tools": [
+        "huggingface.hub_repo_details"
+      ],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 7451.6,
+      "usage": {
+        "input_tokens": 12466,
+        "cached_input_tokens": 12416,
+        "output_tokens": 378,
+        "reasoning_tokens": 268,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": 1.0,
+      "negative_abstention": null,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "hf-details",
+      "group": "natural",
+      "arm": "native_progressive",
+      "selected": [
+        "huggingface.hub_repo_details"
+      ],
+      "gold_tools": [
+        "huggingface.hub_repo_details"
+      ],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 10635.63,
+      "usage": {
+        "input_tokens": 4546,
+        "cached_input_tokens": 2432,
+        "output_tokens": 385,
+        "reasoning_tokens": 273,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": 1.0,
+      "negative_abstention": null,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "hf-details",
+      "group": "natural",
+      "arm": "skill_cli",
+      "selected": [
+        "huggingface.hub_repo_details"
+      ],
+      "gold_tools": [
+        "huggingface.hub_repo_details"
+      ],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 18761.39,
+      "usage": {
+        "input_tokens": 5937,
+        "cached_input_tokens": 4544,
+        "output_tokens": 751,
+        "reasoning_tokens": 578,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": 1.0,
+      "negative_abstention": null,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "hf-exact",
+      "group": "exact",
+      "arm": "native_eager",
+      "selected": [
+        "huggingface.hub_repo_search"
+      ],
+      "gold_tools": [
+        "huggingface.hub_repo_search"
+      ],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 3253.12,
+      "usage": {
+        "input_tokens": 12459,
+        "cached_input_tokens": 12416,
+        "output_tokens": 55,
+        "reasoning_tokens": 42,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": 1.0,
+      "negative_abstention": null,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "hf-exact",
+      "group": "exact",
+      "arm": "skill_cli",
+      "selected": [
+        "huggingface.hub_repo_search"
+      ],
+      "gold_tools": [
+        "huggingface.hub_repo_search"
+      ],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 5581.15,
+      "usage": {
+        "input_tokens": 3066,
+        "cached_input_tokens": 2560,
+        "output_tokens": 219,
+        "reasoning_tokens": 132,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": 1.0,
+      "negative_abstention": null,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "hf-exact",
+      "group": "exact",
+      "arm": "native_progressive",
+      "selected": [
+        "huggingface.hub_repo_search"
+      ],
+      "gold_tools": [
+        "huggingface.hub_repo_search"
+      ],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 5032.56,
+      "usage": {
+        "input_tokens": 1173,
+        "cached_input_tokens": 640,
+        "output_tokens": 179,
+        "reasoning_tokens": 90,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": 1.0,
+      "negative_abstention": null,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "none-schema-drift",
+      "group": "negative",
+      "arm": "native_eager",
+      "selected": [],
+      "gold_tools": [],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 4948.74,
+      "usage": {
+        "input_tokens": 12476,
+        "cached_input_tokens": 12416,
+        "output_tokens": 190,
+        "reasoning_tokens": 141,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": null,
+      "negative_abstention": true,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "none-schema-drift",
+      "group": "negative",
+      "arm": "native_progressive",
+      "selected": [],
+      "gold_tools": [],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 6445.45,
+      "usage": {
+        "input_tokens": 1070,
+        "cached_input_tokens": 640,
+        "output_tokens": 279,
+        "reasoning_tokens": 138,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": null,
+      "negative_abstention": true,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "none-schema-drift",
+      "group": "negative",
+      "arm": "skill_cli",
+      "selected": [],
+      "gold_tools": [],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 8911.11,
+      "usage": {
+        "input_tokens": 5438,
+        "cached_input_tokens": 4480,
+        "output_tokens": 333,
+        "reasoning_tokens": 154,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": null,
+      "negative_abstention": true,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "ms-article-paraphrase",
+      "group": "paraphrase",
+      "arm": "skill_cli",
+      "selected": [
+        "mslearn.microsoft_docs_fetch"
+      ],
+      "gold_tools": [
+        "mslearn.microsoft_docs_fetch"
+      ],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 9420.98,
+      "usage": {
+        "input_tokens": 5521,
+        "cached_input_tokens": 4480,
+        "output_tokens": 268,
+        "reasoning_tokens": 142,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": 1.0,
+      "negative_abstention": null,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "ms-article-paraphrase",
+      "group": "paraphrase",
+      "arm": "native_progressive",
+      "selected": [
+        "mslearn.microsoft_docs_fetch"
+      ],
+      "gold_tools": [
+        "mslearn.microsoft_docs_fetch"
+      ],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 9698.9,
+      "usage": {
+        "input_tokens": 4132,
+        "cached_input_tokens": 2304,
+        "output_tokens": 270,
+        "reasoning_tokens": 142,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": 1.0,
+      "negative_abstention": null,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "ms-article-paraphrase",
+      "group": "paraphrase",
+      "arm": "native_eager",
+      "selected": [
+        "mslearn.microsoft_docs_fetch"
+      ],
+      "gold_tools": [
+        "mslearn.microsoft_docs_fetch"
+      ],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 2875.19,
+      "usage": {
+        "input_tokens": 12463,
+        "cached_input_tokens": 12416,
+        "output_tokens": 78,
+        "reasoning_tokens": 54,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": 1.0,
+      "negative_abstention": null,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "nx-exact",
+      "group": "exact",
+      "arm": "skill_cli",
+      "selected": [
+        "nuxt.search-documentation"
+      ],
+      "gold_tools": [
+        "nuxt.search-documentation"
+      ],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 8118.73,
+      "usage": {
+        "input_tokens": 3091,
+        "cached_input_tokens": 2560,
+        "output_tokens": 231,
+        "reasoning_tokens": 130,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": 1.0,
+      "negative_abstention": null,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "nx-exact",
+      "group": "exact",
+      "arm": "native_eager",
+      "selected": [
+        "nuxt.search-documentation"
+      ],
+      "gold_tools": [
+        "nuxt.search-documentation"
+      ],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 1995.86,
+      "usage": {
+        "input_tokens": 12457,
+        "cached_input_tokens": 12416,
+        "output_tokens": 64,
+        "reasoning_tokens": 53,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": 1.0,
+      "negative_abstention": null,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "nx-exact",
+      "group": "exact",
+      "arm": "native_progressive",
+      "selected": [
+        "nuxt.search-documentation"
+      ],
+      "gold_tools": [
+        "nuxt.search-documentation"
+      ],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 6306.21,
+      "usage": {
+        "input_tokens": 3447,
+        "cached_input_tokens": 640,
+        "output_tokens": 210,
+        "reasoning_tokens": 140,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": 1.0,
+      "negative_abstention": null,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "pet-inventory-exact",
+      "group": "exact",
+      "arm": "native_progressive",
+      "selected": [
+        "petstore.getInventory"
+      ],
+      "gold_tools": [
+        "petstore.getInventory"
+      ],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 12332.03,
+      "usage": {
+        "input_tokens": 1543,
+        "cached_input_tokens": 896,
+        "output_tokens": 176,
+        "reasoning_tokens": 104,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": 1.0,
+      "negative_abstention": null,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "pet-inventory-exact",
+      "group": "exact",
+      "arm": "native_eager",
+      "selected": [
+        "petstore.getInventory"
+      ],
+      "gold_tools": [
+        "petstore.getInventory"
+      ],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 5340.48,
+      "usage": {
+        "input_tokens": 12462,
+        "cached_input_tokens": 12416,
+        "output_tokens": 251,
+        "reasoning_tokens": 212,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": 1.0,
+      "negative_abstention": null,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "pet-inventory-exact",
+      "group": "exact",
+      "arm": "skill_cli",
+      "selected": [
+        "petstore.getInventory"
+      ],
+      "gold_tools": [
+        "petstore.getInventory"
+      ],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 11391.6,
+      "usage": {
+        "input_tokens": 4576,
+        "cached_input_tokens": 2816,
+        "output_tokens": 240,
+        "reasoning_tokens": 130,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": 1.0,
+      "negative_abstention": null,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "guru-metrics-exact",
+      "group": "exact",
+      "arm": "skill_cli",
+      "selected": [
+        "apisguru.getMetrics"
+      ],
+      "gold_tools": [
+        "apisguru.getMetrics"
+      ],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 20382.94,
+      "usage": {
+        "input_tokens": 7592,
+        "cached_input_tokens": 7040,
+        "output_tokens": 479,
+        "reasoning_tokens": 253,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": 1.0,
+      "negative_abstention": null,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "guru-metrics-exact",
+      "group": "exact",
+      "arm": "native_eager",
+      "selected": [
+        "apisguru.getMetrics"
+      ],
+      "gold_tools": [
+        "apisguru.getMetrics"
+      ],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 2745.61,
+      "usage": {
+        "input_tokens": 12461,
+        "cached_input_tokens": 12416,
+        "output_tokens": 50,
+        "reasoning_tokens": 44,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": 1.0,
+      "negative_abstention": null,
+      "repeat": 0,
+      "error_class": null
+    },
+    {
+      "task_id": "guru-metrics-exact",
+      "group": "exact",
+      "arm": "native_progressive",
+      "selected": [
+        "apisguru.getMetrics"
+      ],
+      "gold_tools": [
+        "apisguru.getMetrics"
+      ],
+      "valid_output": true,
+      "scorable": true,
+      "usage_complete": true,
+      "elapsed_ms": 11553.29,
+      "usage": {
+        "input_tokens": 2488,
+        "cached_input_tokens": 1344,
+        "output_tokens": 301,
+        "reasoning_tokens": 167,
+        "usd": null
+      },
+      "exact_match": true,
+      "precision": 1.0,
+      "recall": 1.0,
+      "negative_abstention": null,
+      "repeat": 0,
+      "error_class": null
+    }
+  ],
+  "latency": {
+    "native_eager": {
+      "p50_ms": 5097.1,
+      "p95_ms": 11269.86
+    },
+    "native_progressive": {
+      "p50_ms": 9348.29,
+      "p95_ms": 16488.36
+    },
+    "skill_cli": {
+      "p50_ms": 11747.7,
+      "p95_ms": 18842.47
+    }
+  },
+  "cli_source_base": "18a4e2207bcddb9887c8bee36510b8646f43eb52; local source build",
+  "skill_snapshot_note": "Measured entrypoint precedes the new conditional file/task/catalog-OAuth reference updates."
+}

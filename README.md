@@ -4,6 +4,8 @@ A Go CLI for AI agents and scripts to discover, inspect, and invoke MCP tools an
 
 Read the standalone [visual expert guide](docs/expert-guide.html) for command examples, architecture diagrams, MCP/OpenAPI adapters, OAuth and error recovery. Download and open the HTML file in a browser; it works offline.
 
+Measured [GLM-5.3 medium results](benchmarks/RESULTS-GLM53.md) cover tool selection, actual calls, token usage and strict final-format failures. Progressive discovery reduces context; a CLI is not inherently cheaper than an equivalent progressive native client.
+
 **Working alpha.** Supports MCP over stdio, Streamable HTTP and legacy SSE; OpenAPI 3.0.x/3.1.x and normalized Swagger 2.0 JSON/YAML; and direct HTTP requests with query parameters, headers, and JSON bodies. An optional authenticated loopback gateway retains MCP connections and resolves provider credentials outside the calling CLI. Discovery stays small; operation schemas are requested separately. [Skillhub comparison and merge decisions](docs/skillhub-merge.md).
 
 Native `request` also supports explicit raw/multipart file uploads and bounded streaming downloads with SHA-256 receipts. Files publish privately and atomically, without overwriting by default. Example: `skill-cli --config examples/demo.json request rest GET /files/download --download ./download.bin`. Local file paths are never sent to gateway/catalog execution; schema-aware `call` file binding remains outside this interface. See the [file transfer examples](docs/usage.zh-CN.md).
