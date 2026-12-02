@@ -19,7 +19,11 @@ Explicit [MCP OAuth login](docs/oauth.md) now supports discovery, PKCE, a loopba
 
 可直接运行的 [chi 插件网关最小示例](examples/plugin-gateway/README.md)：三个目录接口、Bearer 认证、ETag、版本与参数校验，以及 Bash / PowerShell 调用步骤。
 
+[真实服务参考网关](examples/service-gateway/README.md)把相同的三个接口连接到常驻 Runtime，提供飞书、钉钉、GitHub、DeepWiki、Microsoft Learn、Cloudflare 和 APIs.guru 的只读配置。该示例是独立 Go + chi 模块；生产多租户授权与令牌签发仍由独立网关实现。
+
 [异步任务演示](examples/async-tasks/README.md)：demo-server 的 slow_add 工具配合 skill-cli 任务网关，完整展示提交、查询、等待、排队取消与运行中取消。
+
+`task wait TASK_ID --follow` 持续观察同一个任务，直到完成或总超时，不重新提交业务调用。目录网关支持 `catalog use URL --oauth-config FILE` 与 `catalog auth` 登录、刷新和显式撤销；令牌保存在系统凭据库。
 
 按需插件目录与版本管理技术方案：[Markdown](docs/technical-design.zh-CN.md) · [离线 HTML 架构与交互图](docs/architecture.html)。客户端已支持远端 `/api/v1/skills` 三接口；网关服务需按契约另行部署。使用 `catalog use URL --credential NAME` 保存默认目录，或显式传 `--catalog URL --catalog-credential NAME`。
 
