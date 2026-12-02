@@ -18,6 +18,7 @@ func main() {
 	listen := flag.String("listen", "", "Serve MCP + REST over HTTP instead of stdio (e.g. 127.0.0.1:8080)")
 	flag.Parse()
 	server := mcp.NewServer(&mcp.Implementation{Name: "skill-cli-demo", Version: "1"}, nil)
+	registerSlowAdd(server)
 	type echoArgs struct {
 		Message string         `json:"message"`
 		Payload map[string]any `json:"payload,omitempty"`

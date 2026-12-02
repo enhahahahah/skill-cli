@@ -602,27 +602,102 @@ skill-cli --config examples/pagination.json call recordsapi.listRecords --pagina
 
 长调用可以交给可信本机网关的内存队列。必须显式启用 `serve --tasks`；普通调用不会自动排队。这是通用 call/request 包装，不是原生 MCP Tasks，不要求上游实现任务 API，不自动重试业务操作。
 
-按网关章节设置随机的 SKILL_CLI_GATEWAY_TOKEN，启动演示服务后，在可信宿主运行以下命令；Bash 与 PowerShell 相同：
+下面用 demo server 的 `slow_add` 工具演示完整流程：等待十秒后返回两数之和。所有终端均在仓库根目录操作，使用当前源码构建的程序。演示 Token 是公开测试值，仅用于本机；三个终端之间必须使用相同值。
 
-```bash
-skill-cli --config examples/demo.json serve --tasks --listen 127.0.0.1:7331
+```text
+终端 3：task start / status / wait / cancel
+                    ↓
+终端 2：skill-cli serve --tasks（队列与结果）
+                    ↓ MCP tools/call
+终端 1：demo-server（slow_add 普通 MCP 工具）
 ```
 
-另一个终端提供同一网关令牌，显式提交任务：
+**PowerShell**
 
-```bash
-skill-cli --gateway http://127.0.0.1:7331 task start demo.add a=2 b=3
-skill-cli --gateway http://127.0.0.1:7331 task start demo.number_string --string value=1234
-skill-cli --gateway http://127.0.0.1:7331 task start-request rest GET /pets/42
+先构建两个程序：
+
+```powershell
+go build -o bin/skill-cli.exe ./cmd/skill-cli
+go build -o bin/demo-server.exe ./examples/demo-server
 ```
 
-start 默认只返回 id/state/generation 的简短接收回执；status 取得完整元数据。复制实际返回的 data.id，替换下面示例 ID；ID 含网关本次启动的随机值和任务随机值，不是服务端路径。提交后筛选、保存或输出预算失败时，回执仍优先保留 task_id 与结果 ref，避免丢失查询入口：
+终端 1，启动 MCP 服务：
+
+```powershell
+.\bin\demo-server.exe --listen 127.0.0.1:8080
+```
+
+终端 2，启动任务网关；单 worker 方便观察排队：
+
+```powershell
+$env:SKILL_CLI_GATEWAY_TOKEN = 'local-async-demo-token-0123456789'
+.\bin\skill-cli.exe --config examples/async-tasks.json serve --tasks --task-workers 1 --listen 127.0.0.1:7331
+```
+
+终端 3，提交任务并读取真实 ID：
+
+```powershell
+$env:SKILL_CLI_GATEWAY_TOKEN = 'local-async-demo-token-0123456789'
+$job = .\bin\skill-cli.exe --gateway http://127.0.0.1:7331 task start demo.slow_add a=2 b=3 seconds=10 | ConvertFrom-Json
+$taskId = $job.data.id
+.\bin\skill-cli.exe --gateway http://127.0.0.1:7331 task status $taskId --pretty
+.\bin\skill-cli.exe --gateway http://127.0.0.1:7331 task wait $taskId --wait-timeout 20s --select /result/structuredContent --pretty
+```
+
+**Bash**
+
+先构建：
 
 ```bash
-skill-cli --gateway http://127.0.0.1:7331 task status task_0123456789abcdef0123456789abcdef_0123456789abcdef0123456789abcdef
-skill-cli --gateway http://127.0.0.1:7331 task wait task_0123456789abcdef0123456789abcdef_0123456789abcdef0123456789abcdef --wait-timeout 10s
-skill-cli --gateway http://127.0.0.1:7331 task cancel task_0123456789abcdef0123456789abcdef_0123456789abcdef0123456789abcdef
+go build -o bin/skill-cli ./cmd/skill-cli
+go build -o bin/demo-server ./examples/demo-server
 ```
+
+终端 1：
+
+```bash
+./bin/demo-server --listen 127.0.0.1:8080
+```
+
+终端 2：
+
+```bash
+export SKILL_CLI_GATEWAY_TOKEN=local-async-demo-token-0123456789
+./bin/skill-cli --config examples/async-tasks.json serve --tasks --task-workers 1 --listen 127.0.0.1:7331
+```
+
+终端 3，使用 Python 标准库提取任务 ID，无需 jq：
+
+```bash
+export SKILL_CLI_GATEWAY_TOKEN=local-async-demo-token-0123456789
+task_id=$(./bin/skill-cli --gateway http://127.0.0.1:7331 task start demo.slow_add a=2 b=3 seconds=10 | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["id"])')
+./bin/skill-cli --gateway http://127.0.0.1:7331 task status "$task_id" --pretty
+./bin/skill-cli --gateway http://127.0.0.1:7331 task wait "$task_id" --wait-timeout 20s --select /result/structuredContent --pretty
+```
+
+也可以不使用管道，手动复制 start 返回的 `data.id`。最终筛选结果为：
+
+```json
+{"ok":true,"data":{"sum":5,"waited_seconds":10}}
+```
+
+start 返回 id/state/generation 的简短接收回执；status 返回完整元数据。任务 ID 每次不同，不应硬编码。任务仍在运行时，`task wait <实际ID> --wait-timeout 1s` 可返回 `TASK_PENDING` 和非零退出码；再次 wait 同一个 ID 即可，不要重新 start。如果任务已经完成，wait 会直接返回已有结果。
+
+取消任务使用同一个 ID：
+
+```powershell
+.\bin\skill-cli.exe --gateway http://127.0.0.1:7331 task cancel $taskId
+```
+
+```bash
+./bin/skill-cli --gateway http://127.0.0.1:7331 task cancel "$task_id"
+```
+
+要观察排队取消，在单 worker 网关上连续提交两个 `seconds=30` 的任务，然后取消第二个仍处于 queued 的任务；运行中取消请求停止，但不证明上游业务撤销。若操作已经完成，取消保留其真实终态。工具失败可用 `task start demo.fail` 演示，随后 wait 返回 `TOOL_ERROR` 和非零退出码。
+
+已构建程序后，运行 `python scripts/async_task_smoke.py` 可自动验证成功、等待超时、排队取消、运行中取消和工具失败。脚本使用临时配置、随机端口与随机 Token，并清理它启动的服务。更多逐步示例见 [异步任务演示](../examples/async-tasks/README.md)。手动演示完成后用 Ctrl+C 停止两个服务。
+
+筛选、保存或输出预算失败时，接收回执仍优先保留 task_id 与结果 ref，避免丢失查询入口。
 
 status 只返回有界元数据，不返回参数、提供方地址或完整结果。wait 显式返回 data.task 与 data.result；MCP 求和可用 `--select /result/structuredContent/sum`，也可配合 output-file/store-result。wait 保留原始工具错误、错误数据与非零退出。TASK_PENDING 表示本轮等待尚未结束，再次 wait 同一个 ID；wait-timeout 范围 1ms–30s，不取消任务，客户端总 timeout 也可能先到期。管理请求的 ok:true 只表示接收/查询成功，不证明业务成功。
 

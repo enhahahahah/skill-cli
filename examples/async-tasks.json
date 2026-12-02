@@ -1,0 +1,10 @@
+{
+  "providers": {
+    "demo": {
+      "type": "mcp",
+      "transport": "http",
+      "url": "http://127.0.0.1:8080/mcp",
+      "allow": ["add", "slow_add", "fail"]
+    }
+  }
+}
