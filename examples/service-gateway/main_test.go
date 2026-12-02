@@ -108,6 +108,25 @@ func TestLazySearchAndAuthorization(t *testing.T) {
 		t.Fatal(f.actions)
 	}
 }
+
+func TestMetadataFailureNeverReturnsSuccessfulDocumentStatus(t *testing.T) {
+	g, _ := newFixture(t)
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "code": "TIMEOUT", "error": backToken})
+	}))
+	defer backend.Close()
+	g.cfg.BackendURL = backend.URL
+	w := request(g, "GET", "/api/v1/skills/demo", "", true)
+	if w.Code != http.StatusGatewayTimeout || strings.Contains(w.Body.String(), backToken) {
+		t.Fatal("metadata failure represented as successful document", w.Code, w.Body.String())
+	}
+	// The same metadata failure before an invocation is also not a business
+	// envelope: no usable contract has been loaded and no operation ran.
+	w = request(g, "POST", "/api/v1/skills/demo/invoke", `{"operation":"echo","revision":"old","arguments":{}}`, true)
+	if w.Code != http.StatusGatewayTimeout {
+		t.Fatal("metadata failure represented as business result", w.Code, w.Body.String())
+	}
+}
 func TestRevisionPlanAndExactlyOneDispatch(t *testing.T) {
 	for _, mode := range []string{"ok", "stale", "drift", "plan", "call"} {
 		t.Run(mode, func(t *testing.T) {
