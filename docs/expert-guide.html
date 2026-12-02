@@ -86,6 +86,7 @@ skill-cli --config https://plugins.example.com/catalog/v1/config.json list
 <p>这是部署模板。新命令每次下载远程配置，失败时明确报错，不静默回退旧副本。常驻网关只在启动时加载配置，目录更新后需重启。配置下载上限 16 MiB，最长 20 秒；业务调用传入的更短期限同样生效。</p>
 <p>来源要求 HTTPS；本机回环 IP 的 HTTP 仅用于测试。来源不允许用户信息、查询参数或片段，不跟随重定向，不携带来源认证。暂不支持受保护配置下载或 BOS 预签名查询 URL；私有分发可先通过现有可信渠道下载到本地。配置内容不应包含秘密。</p>
 <h3 id="_4">按需插件网关目录</h3>
+<p>本地体验可以先运行 <a href="https://github.com/wolvever/skill-cli/blob/main/docs/../examples/plugin-gateway/README.md">chi 插件网关最小示例</a>，再用 <code>catalog use</code> 连接。示例包含 Bash / PowerShell 的服务启动、搜索、describe 和 call 全流程。</p>
 <p>已部署符合三接口契约的网关时，可以只搜索摘要、按需获取一个 skill，然后调用其中操作，不下载整个目录。以下 URL 为部署模板：</p>
 <pre><code class="language-bash">skill-cli auth set work-catalog --from-env SKILL_GATEWAY_TOKEN
 skill-cli catalog use https://gateway.example.com/api/v1/skills --credential work-catalog

@@ -133,6 +133,8 @@ skill-cli --config https://plugins.example.com/catalog/v1/config.json list
 
 ### 按需插件网关目录
 
+本地体验可以先运行 [chi 插件网关最小示例](../examples/plugin-gateway/README.md)，再用 `catalog use` 连接。示例包含 Bash / PowerShell 的服务启动、搜索、describe 和 call 全流程。
+
 已部署符合三接口契约的网关时，可以只搜索摘要、按需获取一个 skill，然后调用其中操作，不下载整个目录。以下 URL 为部署模板：
 
 ```bash
