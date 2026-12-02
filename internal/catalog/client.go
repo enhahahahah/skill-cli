@@ -500,3 +500,6 @@ func (c *Client) redact(value any) any {
 		return value
 	}
 }
+
+// CloseIdleConnections releases pooled connections after a logical catalog operation.
+func (c *Client) CloseIdleConnections() { c.http.CloseIdleConnections() }

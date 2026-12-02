@@ -1,4 +1,4 @@
-// Package oauthclient implements explicit, local OAuth login for remote MCP.
+// Package oauthclient implements explicit, local OAuth login for HTTP protected resources.
 // Invocation never opens a browser or replays an upstream operation.
 package oauthclient
 

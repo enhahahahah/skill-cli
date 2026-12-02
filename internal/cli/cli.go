@@ -12,6 +12,7 @@ import (
 	"github.com/wolvever/skill-cli/internal/catalog"
 	"github.com/wolvever/skill-cli/internal/credentials"
 	"github.com/wolvever/skill-cli/internal/hostutil"
+	"github.com/wolvever/skill-cli/internal/oauthclient"
 	"github.com/wolvever/skill-cli/internal/taskqueue"
 	"io"
 	"net"
@@ -26,6 +27,7 @@ import (
 var Version = "0.1.0-dev"
 
 type options struct {
+	catalogOAuth                     *oauthclient.Config
 	catalogTokenEnv                  string
 	invocationID, approvalCredential string
 	taskRecoveryID                   string
@@ -147,6 +149,7 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 		if !c.Flags().Changed("catalog-credential") && !c.Flags().Changed("catalog-token-env") && o.catalogURL != "" && strings.TrimRight(o.catalogURL, "/") == strings.TrimRight(s.CatalogSource, "/") {
 			o.catalogCredential = s.CatalogCredential
 			o.catalogTokenEnv = s.CatalogTokenEnv
+			o.catalogOAuth = s.CatalogOAuth
 		}
 		if o.catalogTokenEnv != "" && (o.catalogCredential != "" || !credentials.ValidEnv(o.catalogTokenEnv)) {
 			return capability.InvalidArgument("choose exactly one catalog-credential or valid catalog-token-env")

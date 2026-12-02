@@ -53,6 +53,7 @@ func doctorCommand(o *options) *cobra.Command {
 			} else {
 				client, e := catalogClient(ctx, o)
 				if e == nil {
+					defer client.CloseIdleConnections()
 					if target == "" {
 						_, e = client.Search(ctx, "", 1, "")
 					} else {

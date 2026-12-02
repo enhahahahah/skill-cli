@@ -129,7 +129,7 @@ skill-cli --config https://plugins.example.com/catalog/v1/config.json list
 
 这是部署模板。新命令每次下载远程配置，失败时明确报错，不静默回退旧副本。常驻网关只在启动时加载配置，目录更新后需重启。配置下载上限 16 MiB，最长 20 秒；业务调用传入的更短期限同样生效。
 
-来源要求 HTTPS；本机回环 IP 的 HTTP 仅用于测试。来源不允许用户信息、查询参数或片段，不跟随重定向，不携带来源认证。暂不支持受保护配置下载或 BOS 预签名查询 URL；私有分发可先通过现有可信渠道下载到本地。配置内容不应包含秘密。
+来源要求 HTTPS；本机回环 IP 的 HTTP 仅用于测试。来源不允许用户信息、查询参数或片段，不跟随重定向。受保护配置下载使用可信本地 `config source-auth` 来源绑定，不能从远端配置指定本机凭据；不支持 BOS 预签名查询 URL。配置内容不应包含秘密。
 
 ### 按需插件网关目录
 
@@ -155,6 +155,50 @@ Bash 与 PowerShell 命令相同。Token 由可信环境预先提供，不作为
 单 skill 配置含其 operations，describe 只输出目标 schema；call 在本地校验后发送 operation、revision、arguments。plan、--dry-run 不执行业务调用；--expect-contract 可防止身份或契约变化。上游返回 REVISION_CHANGED 时仅重新读取定义并报告差异，不重放操作。
 
 配置保存在 OS 用户缓存目录/skill-cli/registries/ 下，以网关和令牌摘要隔离，每个 skill 用 current.json 原子保存完整配置、visibility、revision 和 ETag。每次使用都向网关重新确认权限和版本；下载失败不静默使用旧副本。令牌轮换会产生新缓存分区，原始令牌不写入缓存。目录服务端需要自行部署，CLI 不内置生产插件网关。
+
+### 网关短期令牌与 OAuth 登录
+
+网关若提供标准 OAuth 授权，可让用户显式登录，再由 CLI 在新命令开始时刷新短期访问令牌。网关需要发布 RFC 9728 受保护资源元数据和授权服务器元数据；账号、权限、令牌签发与撤销仍由网关和授权服务器负责。CLI 不把 appSecret 换成任意网关身份，也不会在业务调用时自动打开登录页面。
+
+把授权服务器提供的公开客户端信息保存到本机 `catalog-oauth.json`：
+
+```json
+{
+  "client_id": "skill-cli-native",
+  "redirect_url": "http://127.0.0.1:9876/callback",
+  "issuer": "https://login.example.com",
+  "scopes": ["skills:read", "skills:invoke"]
+}
+```
+
+地址、客户端 ID 和 scope 是部署模板，须由网关运营方实际注册并提供。支持动态注册的服务也可使用 `{}`，由显式登录完成注册。只有已注册客户端且服务公布设备授权端点时才可使用 `--device`；配置中的回调仍需有效，设备流程不会启动本机回调监听。
+
+以下命令在 Bash 和 PowerShell 中相同：
+
+```bash
+skill-cli catalog use https://gateway.example.com/api/v1/skills --oauth-config ./catalog-oauth.json
+skill-cli catalog auth discover
+skill-cli catalog auth login --browser
+skill-cli catalog auth status
+skill-cli search "读取文档" --limit 5
+skill-cli describe docs.read
+skill-cli call docs.read --string id=example
+skill-cli catalog auth logout --revoke
+```
+
+无浏览器环境可将登录命令换成 `skill-cli catalog auth login --device --login-timeout 5m`，打开打印的链接并输入用户码。普通 `status` 只读本地会话，不探测服务端权限、不刷新令牌；`doctor --connect` 可做真实只读连接检查。
+
+`--oauth-config` 只接受不超过 1 MiB 的可信本机常规 JSON 文件，拒绝远程地址、符号链接、未知字段和明文 token/client_secret 字段。它导入当前 profile 的 OAuth 配置快照，不保留对原 JSON 的动态引用；修改后重新运行 `catalog use --oauth-config`。设置只含公开客户端信息、网络策略和可选 `client_secret_credential` 的 OS 凭据库名称。已有的 OAuth 私网 CA、代理、设备码、PKCE 和撤销规则同样适用。密钥与 OAuth 会话保存在 OS 凭据库，不回退为明文文件。
+
+`--oauth-config`、`--credential`、`--token-env` 三选一。由外部可信凭据代理供给临时令牌时，仍可使用：
+
+```bash
+skill-cli catalog use https://gateway.example.com/api/v1/skills --token-env SKILL_GATEWAY_TOKEN
+```
+
+保存的 OAuth 绑定仅作用于同一个 collection URL；显式指定其他 `--catalog` 不继承它。显式 `--catalog-credential` 或 `--catalog-token-env` 切换本次认证来源。每个新目录客户端先解析或刷新一次令牌，然后在该次元数据读取与调用期间固定令牌；不在调用中途切换身份。令牌轮换创建新的缓存分区和契约摘要，即使账号未变也保守地重新检查。401 不会自动刷新并重放操作，应先确认结果，再显式重新发起命令。OAuth 会话按 profile 隔离；修改地址、客户端、scope 或网络策略需重新登录。
+
+`catalog auth logout` 只删除本地会话；加 `--revoke` 先撤销远端令牌，任一步失败保留本地会话且不报告撤销成功。`catalog clear` 只移除连接设置，不注销或撤销会话，清除前应先按需要 logout。目录服务端仍需自行部署；仓库中的本机测试服务不实现生产账号系统。
 
 ### 同步本地快照
 

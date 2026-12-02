@@ -17,11 +17,12 @@ import (
 	"github.com/wolvever/skill-cli/internal/catalog"
 	"github.com/wolvever/skill-cli/internal/credentials"
 	"github.com/wolvever/skill-cli/internal/hostutil"
+	"github.com/wolvever/skill-cli/internal/oauthclient"
 )
 
 func catalogCommand(o *options) *cobra.Command {
 	root := &cobra.Command{Use: "catalog", Short: "Configure an authenticated remote skill catalog"}
-	var credential, tokenEnv string
+	var credential, tokenEnv, oauthFile string
 	use := &cobra.Command{Use: "use <collection-url>", Args: cobra.ExactArgs(1), Short: "Save the remote catalog without fetching plugins", RunE: func(c *cobra.Command, a []string) error {
 		if _, err := catalog.New(catalog.Options{BaseURL: a[0], Token: "configuration-validation", MaxBytes: o.maxBytes}); err != nil {
 			return err
@@ -32,27 +33,34 @@ func catalogCommand(o *options) *cobra.Command {
 		if credential != "" && !credentials.ValidName(credential) {
 			return capability.InvalidArgument("invalid catalog credential alias")
 		}
-		err := o.editSettings(func(s *settings) error {
+		oauthConfig, err := readCatalogOAuth(a[0], oauthFile)
+		if err != nil {
+			return err
+		}
+		err = o.editSettings(func(s *settings) error {
 			s.CatalogSource = a[0]
 			s.CatalogCredential = credential
 			s.CatalogTokenEnv = tokenEnv
+			s.CatalogOAuth = oauthConfig
 			return nil
 		})
-		return printResult(c, o, map[string]any{"catalog_source": a[0], "credential": credential, "token_env": tokenEnv, "state": "saved"}, err)
+		return printResult(c, o, map[string]any{"catalog_source": a[0], "credential": credential, "token_env": tokenEnv, "oauth": oauthConfig != nil, "state": "saved"}, err)
 	}}
 	use.Flags().StringVar(&credential, "credential", "", "OS keyring alias; token values are never accepted")
 	use.Flags().StringVar(&tokenEnv, "token-env", "", "Environment variable name supplied by a trusted credential broker")
-	use.MarkFlagsMutuallyExclusive("credential", "token-env")
-	root.AddCommand(use)
+	use.Flags().StringVar(&oauthFile, "oauth-config", "", "Trusted local OAuth JSON configuration; tokens are stored only in OS keyring")
+	use.MarkFlagsMutuallyExclusive("credential", "token-env", "oauth-config")
+	root.AddCommand(use, catalogAuthCommand(o))
 	root.AddCommand(&cobra.Command{Use: "status", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
 		s, e := o.readSettings()
-		return printResult(c, o, map[string]string{"catalog_source": s.CatalogSource, "credential": s.CatalogCredential, "token_env": s.CatalogTokenEnv}, e)
+		return printResult(c, o, map[string]any{"catalog_source": s.CatalogSource, "credential": s.CatalogCredential, "token_env": s.CatalogTokenEnv, "oauth": s.CatalogOAuth != nil}, e)
 	}})
 	root.AddCommand(&cobra.Command{Use: "clear", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
 		e := o.editSettings(func(s *settings) error {
 			s.CatalogSource = ""
 			s.CatalogCredential = ""
 			s.CatalogTokenEnv = ""
+			s.CatalogOAuth = nil
 			return nil
 		})
 		return printResult(c, o, map[string]string{"state": "removed"}, e)
@@ -62,6 +70,25 @@ func catalogCommand(o *options) *cobra.Command {
 
 func catalogClient(ctx context.Context, o *options) (*catalog.Client, error) {
 	token := ""
+	var transport http.RoundTripper = hostutil.Transport()
+	if o.catalogOAuth != nil {
+		if o.catalogCredential != "" || o.catalogTokenEnv != "" {
+			return nil, capability.InvalidArgument("choose exactly one catalog authentication source")
+		}
+		manager, err := catalogOAuthManager(o)
+		if err != nil {
+			return nil, err
+		}
+		token, err = manager.Token(ctx)
+		if err != nil {
+			return nil, catalogOAuthFault(err)
+		}
+		transport, err = oauthclient.NewResourceTransport(o.catalogURL, o.catalogOAuth.Network)
+		if err != nil {
+			return nil, catalogOAuthFault(err)
+		}
+	}
+
 	if o.catalogTokenEnv != "" {
 		if o.catalogCredential != "" || !credentials.ValidEnv(o.catalogTokenEnv) {
 			return nil, capability.InvalidArgument("choose exactly one catalog credential source")
@@ -80,7 +107,7 @@ func catalogClient(ctx context.Context, o *options) (*catalog.Client, error) {
 		}
 		token = value
 	}
-	return catalog.New(catalog.Options{BaseURL: o.catalogURL, Token: token, MaxBytes: o.maxBytes, Client: &http.Client{Transport: hostutil.Transport()}})
+	return catalog.New(catalog.Options{BaseURL: o.catalogURL, Token: token, MaxBytes: o.maxBytes, Client: &http.Client{Transport: transport}})
 }
 
 func executeCatalog(ctx context.Context, o *options, req capability.Request) (any, error) {
@@ -103,6 +130,7 @@ func executeCatalog(ctx context.Context, o *options, req capability.Request) (an
 	if err != nil {
 		return nil, err
 	}
+	defer client.CloseIdleConnections()
 	if (req.Action == "search" && req.Target == "") || (req.Action == "list" && req.Target == "") {
 		if req.Match != "" && req.Match != "ranked" {
 			return nil, capability.InvalidArgument("global catalog search uses server ranking; omit --match substring")
