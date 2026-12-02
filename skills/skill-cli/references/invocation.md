@@ -28,6 +28,10 @@ Repeated separate CLI processes only reuse state through a gateway. Configure ca
 
 ## HTTP and protocol limits
 
+### Explicit local files
+
+For an operator-configured native `type:http` provider, `request` accepts `--upload-file PATH --content-type application/octet-stream`, or repeatable `--file field=@PATH` and `--form field=value` for multipart. These require explicitly authorized local files and POST/PUT/PATCH. `--download PATH` streams a successful response to a private atomic file and returns bytes/SHA-256/status; existing files need explicit `--overwrite`. `--transfer-max-bytes` bounds transferred bytes (default 64 MiB), separately from JSON `--max-bytes`. `--output-file` saves JSON and is not a raw download option. Gateway/catalog, OpenAPI `call` file binding, tasks and pagination do not accept this file mode. Do not send host-local paths to a remote gateway. After an uncertain upload or a post-dispatch output failure, preserve the receipt/error and inspect upstream state before another mutation.
+
 `request PROVIDER METHOD /path` uses a configured HTTP/OpenAPI base URL, with repeated `--query key=value`, non-credential `--header Name=value`, and `--body @file` or `--body -` for any single JSON value. Credential/routing header overrides and allowlist bypasses are refused. Bind secrets through operator configuration. Preserve the user's authorization when choosing a method.
 
 Supported: MCP stdio, Streamable HTTP and legacy SSE; OpenAPI 3.0/3.1 and Swagger 2.0 JSON/YAML with internal refs, JSON bodies, common flat array/object parameters and bounded multipart inline text; raw HTTP JSON; explicit remote-MCP OAuth login and refresh (see configuration reference). Cookie argument injection, external schema refs and binary multipart are not general implicit features. Native GraphQL/gRPC/general JSON-RPC and MCP resources/prompts/tasks are not exposed. Report the limitation or use an appropriate authorized alternative. `--match substring --limit 0 --full` restores legacy substring discovery.
@@ -45,5 +49,7 @@ Discover installed flags with `capabilities call`, `capabilities result get`, or
 Use `--paginate` only when the task explicitly needs multiple pages and the operator configured a mapping; set page/item budgets. A partial result remains incomplete even when useful items are present. MCP annotations do not authorize loops. No implicit pagination for MCP or remote catalog calls.
 
 For an already configured local gateway with tasks enabled, `task start` accepts one job and returns its ID; `task status` observes metadata, `task wait` retrieves its outcome, and `task cancel` requests cancellation. Discover the exact command syntax first. Preserve and observe the existing ID on timeout or output failure. `TASK_UNKNOWN` or cancellation does not prove the operation did not execute; do not submit another mutation automatically. Generic local jobs are distinct from native MCP Tasks. Do not start a background gateway or enable jobs without the user's task requiring it.
+
+`task wait ID --follow` repeatedly observes that same task until terminal outcome or the global `--timeout`; `--wait-timeout` bounds each server wait, not the total deadline. A timeout or Ctrl+C only stops observation, not the task. Resume with the existing ID; do not start a replacement. Bare `task wait` retains one bounded wait. A generation change or malformed/auth/transport failure ends follow rather than restarting execution.
 
 `doctor` checks local setup without connecting; `doctor --connect` explicitly permits metadata probes and starting configured stdio processes, never business tool calls. Report `not_checked` as unverified, not as working credentials or business authorization.

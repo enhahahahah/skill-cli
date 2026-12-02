@@ -129,7 +129,7 @@ skill-cli --config https://plugins.example.com/catalog/v1/config.json list
 
 这是部署模板。新命令每次下载远程配置，失败时明确报错，不静默回退旧副本。常驻网关只在启动时加载配置，目录更新后需重启。配置下载上限 16 MiB，最长 20 秒；业务调用传入的更短期限同样生效。
 
-来源要求 HTTPS；本机回环 IP 的 HTTP 仅用于测试。来源不允许用户信息、查询参数或片段，不跟随重定向，不携带来源认证。暂不支持受保护配置下载或 BOS 预签名查询 URL；私有分发可先通过现有可信渠道下载到本地。配置内容不应包含秘密。
+来源要求 HTTPS；本机回环 IP 的 HTTP 仅用于测试。来源不允许用户信息、查询参数或片段，不跟随重定向。受保护配置下载使用可信本地 `config source-auth` 来源绑定，不能从远端配置指定本机凭据；不支持 BOS 预签名查询 URL。配置内容不应包含秘密。
 
 ### 按需插件网关目录
 
@@ -155,6 +155,50 @@ Bash 与 PowerShell 命令相同。Token 由可信环境预先提供，不作为
 单 skill 配置含其 operations，describe 只输出目标 schema；call 在本地校验后发送 operation、revision、arguments。plan、--dry-run 不执行业务调用；--expect-contract 可防止身份或契约变化。上游返回 REVISION_CHANGED 时仅重新读取定义并报告差异，不重放操作。
 
 配置保存在 OS 用户缓存目录/skill-cli/registries/ 下，以网关和令牌摘要隔离，每个 skill 用 current.json 原子保存完整配置、visibility、revision 和 ETag。每次使用都向网关重新确认权限和版本；下载失败不静默使用旧副本。令牌轮换会产生新缓存分区，原始令牌不写入缓存。目录服务端需要自行部署，CLI 不内置生产插件网关。
+
+### 网关短期令牌与 OAuth 登录
+
+网关若提供标准 OAuth 授权，可让用户显式登录，再由 CLI 在新命令开始时刷新短期访问令牌。网关需要发布 RFC 9728 受保护资源元数据和授权服务器元数据；账号、权限、令牌签发与撤销仍由网关和授权服务器负责。CLI 不把 appSecret 换成任意网关身份，也不会在业务调用时自动打开登录页面。
+
+把授权服务器提供的公开客户端信息保存到本机 `catalog-oauth.json`：
+
+```json
+{
+  "client_id": "skill-cli-native",
+  "redirect_url": "http://127.0.0.1:9876/callback",
+  "issuer": "https://login.example.com",
+  "scopes": ["skills:read", "skills:invoke"]
+}
+```
+
+地址、客户端 ID 和 scope 是部署模板，须由网关运营方实际注册并提供。支持动态注册的服务也可使用 `{}`，由显式登录完成注册。只有已注册客户端且服务公布设备授权端点时才可使用 `--device`；配置中的回调仍需有效，设备流程不会启动本机回调监听。
+
+以下命令在 Bash 和 PowerShell 中相同：
+
+```bash
+skill-cli catalog use https://gateway.example.com/api/v1/skills --oauth-config ./catalog-oauth.json
+skill-cli catalog auth discover
+skill-cli catalog auth login --browser
+skill-cli catalog auth status
+skill-cli search "读取文档" --limit 5
+skill-cli describe docs.read
+skill-cli call docs.read --string id=example
+skill-cli catalog auth logout --revoke
+```
+
+无浏览器环境可将登录命令换成 `skill-cli catalog auth login --device --login-timeout 5m`，打开打印的链接并输入用户码。普通 `status` 只读本地会话，不探测服务端权限、不刷新令牌；`doctor --connect` 可做真实只读连接检查。
+
+`--oauth-config` 只接受不超过 1 MiB 的可信本机常规 JSON 文件，拒绝远程地址、符号链接、未知字段和明文 token/client_secret 字段。它导入当前 profile 的 OAuth 配置快照，不保留对原 JSON 的动态引用；修改后重新运行 `catalog use --oauth-config`。设置只含公开客户端信息、网络策略和可选 `client_secret_credential` 的 OS 凭据库名称。已有的 OAuth 私网 CA、代理、设备码、PKCE 和撤销规则同样适用。密钥与 OAuth 会话保存在 OS 凭据库，不回退为明文文件。
+
+`--oauth-config`、`--credential`、`--token-env` 三选一。由外部可信凭据代理供给临时令牌时，仍可使用：
+
+```bash
+skill-cli catalog use https://gateway.example.com/api/v1/skills --token-env SKILL_GATEWAY_TOKEN
+```
+
+保存的 OAuth 绑定仅作用于同一个 collection URL；显式指定其他 `--catalog` 不继承它。显式 `--catalog-credential` 或 `--catalog-token-env` 切换本次认证来源。每个新目录客户端先解析或刷新一次令牌，然后在该次元数据读取与调用期间固定令牌；不在调用中途切换身份。令牌轮换创建新的缓存分区和契约摘要，即使账号未变也保守地重新检查。401 不会自动刷新并重放操作，应先确认结果，再显式重新发起命令。OAuth 会话按 profile 隔离；修改地址、客户端、scope 或网络策略需重新登录。
+
+`catalog auth logout` 只删除本地会话；加 `--revoke` 先撤销远端令牌，任一步失败保留本地会话且不报告撤销成功。`catalog clear` 只移除连接设置，不注销或撤销会话，清除前应先按需要 logout。目录服务端仍需自行部署；仓库中的本机测试服务不实现生产账号系统。
 
 ### 同步本地快照
 
@@ -482,6 +526,58 @@ skill-cli --config swagger-config.json call swagger.getPet --string id=42
 
 不支持的格式会在调用前明确报错：Swagger formData、tsv/未知 collectionFormat、OpenAPI 3.2+、外部 `$ref`、自定义文档 schema dialect、cookie 参数、`allowReserved`、参数 `content`、matrix/label 样式、嵌套 URL/header 数组或对象、multipart 二进制文件和 `encoding` 覆盖。Cookie 等认证信息继续由配置中的 headers 和可信凭据绑定管理，不能通过工具参数覆盖。规范中的 `securitySchemes` 不会自动创建凭据。
 
+### 显式上传与流式下载文件
+
+文件传输使用本机配置的 `request`；HTTP 和具有明确 `url` 的 OpenAPI 提供方都可以使用。`call` 仍按 schema 调用，不解释本地文件路径；本功能不自动填充 OpenAPI binary 字段。`--gateway`、远端 `--catalog`、分页及后台任务不接收文件路径。
+
+先按快速开始启动 demo-server，并使用 `examples/demo.json`。原始上传要求明确的 Content-Type；multipart 自动生成 Content-Type 和 boundary。`--form` 是字面文本，不读取文件；只有明确的 `--upload-file` 和 `--file field=@path` 打开本地文件。
+
+**Bash：**
+
+```bash
+# 创建一个明确要上传的本地文件
+printf 'hello skill-cli\n' > sample.txt
+skill-cli --config examples/demo.json request rest POST /files/raw \
+  --upload-file ./sample.txt --content-type text/plain
+skill-cli --config examples/demo.json request rest POST /files/multipart \
+  --file attachment=@./sample.txt --form title=demo
+skill-cli --config examples/demo.json request rest GET /files/download \
+  --download ./download.bin
+# 只有确实需要替换已有普通文件时才加 --overwrite
+skill-cli --config examples/demo.json request rest GET /files/download \
+  --download ./download.bin --overwrite --transfer-max-bytes 1048576
+```
+
+**PowerShell：**
+
+```powershell
+Set-Content -Path ./sample.txt -Value 'hello skill-cli' -Encoding utf8
+skill-cli --config examples/demo.json request rest POST /files/raw `
+  --upload-file ./sample.txt --content-type text/plain
+skill-cli --config examples/demo.json request rest POST /files/multipart `
+  --file 'attachment=@./sample.txt' --form title=demo
+skill-cli --config examples/demo.json request rest GET /files/download `
+  --download ./download.bin
+skill-cli --config examples/demo.json request rest GET /files/download `
+  --download ./download.bin --overwrite --transfer-max-bytes 1048576
+```
+
+成功下载返回一条 JSON 信封，`data` 示例：
+
+```json
+{"status":200,"content_type":"application/octet-stream","invocation_attempted":true,"download":{"bytes":24,"sha256":"实际下载内容的 SHA-256"},"saved":true}
+```
+
+stdout 不输出原始二进制；回执不包含本地路径。上传回执的 `upload` 给出交给 HTTP 传输的请求 body 字节数与 SHA-256，不是服务端持久化确认；multipart 的摘要包含 boundary 和各部分头，不等于单个文件摘要。只有 2xx 响应且流完整、预算允许、原子发布成功才返回成功。`invocation_attempted` 表示已开始请求调用，不证明服务端一定收到或执行。
+
+`--transfer-max-bytes` 默认 64 MiB，可设置为 1 到 1 GiB；上传计入整个 body，multipart 包括额外头和 boundary，超额在发送前拒绝。下载边读边计数和计算摘要，不把整个文件放入内存；文件内容不按 JSON 解释。JSON 请求/上传返回体仍受 `--max-bytes` 限制，JSON 回执另受 `--max-output-bytes` 限制。最多 32 个文件、64 个字面字段，字段名称不能重复；字面字段及 MIME 头总计不超过 1 MiB。
+
+上传仅支持 POST/PUT/PATCH，不能同时指定 JSON `--args` / `--body`。上传源必须为明确的普通文件，拒绝符号链接；不要在上传期间修改源文件。打开文件后保留描述符，检查长度与修改时间，但这不是不可变快照，同尺寸、同修改时间的并发改写不保证被检测。下载忽略服务端文件名，只使用 `--download` 指定位置；目的父目录必须已存在，拒绝符号链接及非普通文件，不默认覆盖。
+
+下载先写入同目录的私有临时文件，完成后原子发布；Unix 使用 0600，Windows 设置当前用户的受保护 ACL。失败清理本次临时文件，不发布半个结果；进程崩溃可能留下 `.skill-cli-transfer-*` 临时文件，需要操作者清理。父目录及本机同用户进程仍必须可信。`--output-file` 保存 JSON 信封，`--download` 保存原始响应，两者不能同时使用；`--store-result` 只保存回执，不保存二进制或延长其本地文件生命周期。
+
+每次请求使用新的 HTTP/1 连接，拒绝重定向，不自动重试。鉴权使用同一提供方的 headers / 环境变量 / keyring 规则。非 2xx 只返回状态与通用错误，不展示上游错误正文；传输中断、源文件变化或本地发布失败时，请求可能已经执行，先检查上游状态，不能因为没有下载文件就直接重放写操作。下载已完成但回执字段选择或输出失败，也不应重放原请求。
+
 ### 选择字段、写文件与结果句柄
 
 默认只向 stdout 输出一个 JSON envelope，不把业务结果保存到磁盘。native、本机 `--gateway` 和远端 `--catalog` 都可以在执行结束后使用同一组输出选项；这些选项不改变上游调用次数或权限。
@@ -641,7 +737,7 @@ $env:SKILL_CLI_GATEWAY_TOKEN = 'local-async-demo-token-0123456789'
 $job = .\bin\skill-cli.exe --gateway http://127.0.0.1:7331 task start demo.slow_add a=2 b=3 seconds=10 | ConvertFrom-Json
 $taskId = $job.data.id
 .\bin\skill-cli.exe --gateway http://127.0.0.1:7331 task status $taskId --pretty
-.\bin\skill-cli.exe --gateway http://127.0.0.1:7331 task wait $taskId --wait-timeout 20s --select /result/structuredContent --pretty
+.\bin\skill-cli.exe --gateway http://127.0.0.1:7331 task wait $taskId --follow --timeout 1m --wait-timeout 5s --select /result/structuredContent --pretty
 ```
 
 **Bash**
@@ -672,7 +768,7 @@ export SKILL_CLI_GATEWAY_TOKEN=local-async-demo-token-0123456789
 export SKILL_CLI_GATEWAY_TOKEN=local-async-demo-token-0123456789
 task_id=$(./bin/skill-cli --gateway http://127.0.0.1:7331 task start demo.slow_add a=2 b=3 seconds=10 | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["id"])')
 ./bin/skill-cli --gateway http://127.0.0.1:7331 task status "$task_id" --pretty
-./bin/skill-cli --gateway http://127.0.0.1:7331 task wait "$task_id" --wait-timeout 20s --select /result/structuredContent --pretty
+./bin/skill-cli --gateway http://127.0.0.1:7331 task wait "$task_id" --follow --timeout 1m --wait-timeout 5s --select /result/structuredContent --pretty
 ```
 
 也可以不使用管道，手动复制 start 返回的 `data.id`。最终筛选结果为：
@@ -699,7 +795,7 @@ start 返回 id/state/generation 的简短接收回执；status 返回完整元�
 
 筛选、保存或输出预算失败时，接收回执仍优先保留 task_id 与结果 ref，避免丢失查询入口。
 
-status 只返回有界元数据，不返回参数、提供方地址或完整结果。wait 显式返回 data.task 与 data.result；MCP 求和可用 `--select /result/structuredContent/sum`，也可配合 output-file/store-result。wait 保留原始工具错误、错误数据与非零退出。TASK_PENDING 表示本轮等待尚未结束，再次 wait 同一个 ID；wait-timeout 范围 1ms–30s，不取消任务，客户端总 timeout 也可能先到期。管理请求的 ok:true 只表示接收/查询成功，不证明业务成功。
+status 只返回有界元数据，不返回参数、提供方地址或完整结果。wait 显式返回 data.task 与 data.result；MCP 求和可用 `--select /result/structuredContent/sum`，也可配合 output-file/store-result。wait 保留原始工具错误、错误数据与非零退出。不加 `--follow` 时只等待一轮；TASK_PENDING 表示本轮等待尚未结束，可再次 wait 同一个 ID。加 `--follow` 后，只对同一个 ID 持续 wait，直到取得终态或达到总 `--timeout`；每轮 `--wait-timeout` 范围 1ms–30s，并受剩余总时间限制。收到 TASK_PENDING 后至少等待 250ms 再查询，最终只输出一个 JSON 信封。观察中断或超时不会取消任务；错误返回 `data.task_id`，可用该 ID 继续 wait。鉴权失败、未知 ID、网络或响应错误会停止观察，不自动重试或重新 start。原始工具失败仍保留原始错误和非零退出码。管理请求的 ok:true 只表示接收/查询成功，不证明业务成功。
 
 | 状态 | 含义 |
 |---|---|
@@ -1508,9 +1604,38 @@ skill-cli --gateway http://127.0.0.1:8765 stats
 
 stdio 子进程 stderr 对 CLI 显式注入环境的值做跨写入边界脱敏；不覆盖继承的全部环境、stdout 工具结果或未知业务密钥。
 
-## 14. 支持范围
+## 14. 通过插件网关调用真实服务
 
-支持 MCP stdio/HTTP/旧版 SSE 的工具调用、OpenAPI 3.0.x/3.1.x 与 Swagger 2.0 JSON/YAML、内部引用、JSON body，以及直接 HTTP。OpenAPI 支持 query form 数组/平面对象、query deepObject 平面对象、query spaceDelimited/pipeDelimited 标量数组、path/header simple 数组/平面对象和有大小限制的 multipart 内联文本字段。Swagger formData、tsv/未知 collectionFormat、OpenAPI 3.2+、外部引用、cookie 参数、二进制文件上传和复杂 URL 序列化暂不支持，详细限制见 OpenAPI 与 HTTP 章节。
+[完整部署与双终端说明](../examples/service-gateway/README.md)提供可直接使用的 Go + chi 参考网关、Runtime 配置和固定版本官方 MCP 启动方式。配置包括飞书、钉钉、GitHub、DeepWiki、Microsoft Learn、Cloudflare、APIs.guru。主机持有服务凭据；Agent 只获得插件网关令牌。
+
+钉钉的 AppKey / AppSecret 在开发者后台应用的“凭证与基础信息”获取，需企业开发者权限。示例查询部门需要 `qyapi_get_department_list` 并发布生效。飞书使用自建应用身份，需要 `tenant:tenant:readonly`，不需要个人 OAuth；GitHub 示例使用个人令牌与只读 MCP。完整配置均引用系统凭据库，不把服务密钥发给 Agent。
+
+网关与 Runtime 启动后，在 Agent 终端设置前端令牌，再逐个调用。以下命令适用于 Bash 和 PowerShell；环境变量设置方式见上述部署说明。
+
+```bash
+skill-cli catalog use http://127.0.0.1:8788/api/v1/skills --token-env PLUGIN_GATEWAY_TOKEN
+skill-cli search github
+skill-cli list github
+skill-cli describe github.search_repositories
+skill-cli call github.search_repositories query=repo:wolvever/skill-cli perPage=1
+skill-cli call github.get_me
+skill-cli call feishu_app.tenant_v2_tenant_query
+skill-cli describe dingtalk.getDepartmentDetail
+skill-cli call dingtalk.getDepartmentDetail dept_id=1
+skill-cli call deepwiki.read_wiki_structure repoName=facebook/react
+skill-cli call mslearn.microsoft_docs_search 'query=Azure Functions timeout limits'
+skill-cli call cloudflare.search_cloudflare_documentation 'query=Workers KV get text value'
+skill-cli call apisguru.getMetrics
+skill-cli catalog clear
+```
+
+这里 `github` 是一个 skill，含两个 Capability。它们映射到主机上 GitHub Provider 的两个工具；skill 也能聚合多个 Provider 的操作。`call` 仍使用 `skill.operation`，Agent 无需处理上游地址或令牌。
+
+服务可能把业务错误放在 `data.content[].text` 的 JSON 内，且未设置 MCP `isError`。例如钉钉缺少部门权限会返回 `errcode=88`、`sub_code=60011`。外层 `ok:true` 只表示 MCP 调用成功，必须同时检查服务业务状态。示例只读检查脚本会识别这种情况。钉钉启动器将官方实现的临时 token 缓存限制在进程内，并屏蔽可能含 token 的诊断日志。
+
+## 15. 支持范围
+
+支持 MCP stdio/HTTP/旧版 SSE 的工具调用、OpenAPI 3.0.x/3.1.x 与 Swagger 2.0 JSON/YAML、内部引用、JSON body，以及直接 HTTP。OpenAPI 支持 query form 数组/平面对象、query deepObject 平面对象、query spaceDelimited/pipeDelimited 标量数组、path/header simple 数组/平面对象和有大小限制的 multipart 内联文本字段。Swagger formData、tsv/未知 collectionFormat、OpenAPI 3.2+、外部引用、cookie 参数、schema 驱动的二进制文件绑定和复杂 URL 序列化暂不支持；本机原始 HTTP request 支持显式文件上传与流式下载，详细限制见 OpenAPI 与 HTTP 章节。
 
 GraphQL、gRPC、通用 JSON-RPC、SDK 生成及 MCP 资源/提示词/原生 Tasks/订阅命令未暴露。OAuth 支持显式设备授权、预注册客户端密钥和令牌撤销；代理/私网服务器可通过可信本地 network 策略显式配置；代理认证、mTLS 与供应商私有授权扩展未实现。搜索、schema 校验和契约摘要都不能证明业务意图或权限。
 

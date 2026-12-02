@@ -12,6 +12,7 @@ import (
 	"github.com/wolvever/skill-cli/internal/catalog"
 	"github.com/wolvever/skill-cli/internal/credentials"
 	"github.com/wolvever/skill-cli/internal/hostutil"
+	"github.com/wolvever/skill-cli/internal/oauthclient"
 	"github.com/wolvever/skill-cli/internal/taskqueue"
 	"io"
 	"net"
@@ -26,6 +27,8 @@ import (
 var Version = "0.1.0-dev"
 
 type options struct {
+	catalogOAuth                     *oauthclient.Config
+	transfer                         *transferFlags
 	catalogTokenEnv                  string
 	invocationID, approvalCredential string
 	taskRecoveryID                   string
@@ -103,6 +106,9 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 	root.PersistentPreRunE = func(c *cobra.Command, _ []string) error {
 		o.taskRecoveryID = ""
 		o.invocationAttempted = false
+		if err := validateTransferMode(c, o); err != nil {
+			return err
+		}
 		if c.Name() == "capabilities" {
 			if o.outputFile != "" || o.storeResult {
 				return capability.InvalidArgument("capabilities does not persist output; use shell redirection for this public command contract")
@@ -112,9 +118,10 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 			}
 			return validateOutput(o)
 		}
-		if err := validateOutput(o); err != nil {
-			return err
-
+		if !transferActive(c, o) {
+			if err := validateOutput(o); err != nil {
+				return err
+			}
 		}
 		if c.Flags().Changed("profile") && !validProfileName(o.profile) {
 			return capability.InvalidArgument("invalid profile name")
@@ -147,9 +154,13 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 		if !c.Flags().Changed("catalog-credential") && !c.Flags().Changed("catalog-token-env") && o.catalogURL != "" && strings.TrimRight(o.catalogURL, "/") == strings.TrimRight(s.CatalogSource, "/") {
 			o.catalogCredential = s.CatalogCredential
 			o.catalogTokenEnv = s.CatalogTokenEnv
+			o.catalogOAuth = s.CatalogOAuth
 		}
 		if o.catalogTokenEnv != "" && (o.catalogCredential != "" || !credentials.ValidEnv(o.catalogTokenEnv)) {
 			return capability.InvalidArgument("choose exactly one catalog-credential or valid catalog-token-env")
+		}
+		if err := validateTransferMode(c, o); err != nil {
+			return err
 		}
 		if o.catalogURL != "" && (o.gateway != "" || c.Flags().Changed("config")) {
 			return capability.InvalidArgument("--catalog cannot combine with --gateway or explicit --config")
@@ -265,6 +276,7 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 	plan.Flags().StringArrayVar(&planStrings, "string", nil, "String key=value without JSON type inference; repeat for multiple fields")
 	request := &cobra.Command{Use: "request <provider> <method> </path>", Short: "Make an HTTP request against a configured base URL", Args: cobra.ExactArgs(3)}
 	requestPagination := addPaginationFlags(request)
+	addTransferFlags(request, o)
 	var bodyText string
 	request.Flags().StringVar(&bodyText, "args", "", "Optional JSON object body, @file, or - for stdin")
 	var rawBody string
@@ -309,7 +321,11 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 			}
 			header[key] = value
 		}
-		return executePagination(c, o, requestPagination, capability.Request{Action: "request", Target: a[0], Method: a[1], Path: a[2], Args: body, Body: raw, HTTPQuery: query, Headers: header})
+		req := capability.Request{Action: "request", Target: a[0], Method: a[1], Path: a[2], Args: body, Body: raw, HTTPQuery: query, Headers: header}
+		if transferActive(c, o) {
+			return executeTransfer(c, o, req)
+		}
+		return executePagination(c, o, requestPagination, req)
 	}
 	serve := &cobra.Command{Use: "serve", Short: "Run a loopback gateway retaining MCP sessions (single principal)", Args: cobra.NoArgs}
 	var listen string

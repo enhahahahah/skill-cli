@@ -86,3 +86,10 @@ Local fake authorization/resource servers test PKCE proof, state/issuer checks, 
 Reference: [MCP authorization specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization).
 
 See the [Chinese manual](usage.zh-CN.md) for complete confidential-client configuration and Bash/PowerShell commands. Device/revocation follow [RFC8628](https://www.rfc-editor.org/rfc/rfc8628) and [RFC7009](https://www.rfc-editor.org/rfc/rfc7009).
+
+
+## Catalog gateway OAuth
+
+`catalog use URL --oauth-config ./catalog-oauth.json` imports a strict local OAuth configuration snapshot (maximum 1 MiB) into the selected profile. Use `catalog auth discover`, `login --browser` or explicit `login --device`, `status`, and `logout [--revoke]`. The collection URL is the protected resource; the server must publish RFC 9728 resource metadata and a standard authorization server. Production identity, authorization and token issuance remain external.
+
+Catalog OAuth reuses PKCE, device authorization, refresh, revocation, local keyring and checked network policies. Sessions have a dedicated catalog/profile namespace. Each new catalog client resolves or refreshes one token and freezes it for its whole metadata+invocation operation. Rotated tokens produce new cache and contract identities. A 401 never causes an automatic mutation retry. Explicit bootstrap keyring/environment flags override saved OAuth only for that command; other collection URLs do not inherit the saved binding. `catalog clear` removes settings without revoking tokens; logout first when needed. Full Bash/PowerShell examples and limitations are in the Chinese manual.

@@ -59,6 +59,8 @@ func configCommand(o *options) *cobra.Command {
 				s.ConfigSource = v
 				s.CatalogSource = ""
 				s.CatalogCredential = ""
+				s.CatalogTokenEnv = ""
+				s.CatalogOAuth = nil
 			case "proxy":
 				if e := hostutil.ValidateProxy(a[1]); e != nil {
 					return e
@@ -109,6 +111,8 @@ func configCommand(o *options) *cobra.Command {
 			s.ConfigSource = source
 			s.CatalogSource = ""
 			s.CatalogCredential = ""
+			s.CatalogTokenEnv = ""
+			s.CatalogOAuth = nil
 			return nil
 		})
 		return printResult(c, o, map[string]string{"config_source": source}, e)

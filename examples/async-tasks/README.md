@@ -41,7 +41,7 @@ $env:SKILL_CLI_GATEWAY_TOKEN = 'local-async-demo-token-0123456789'
 $job = .\bin\skill-cli.exe --gateway http://127.0.0.1:7331 task start demo.slow_add a=2 b=3 seconds=10 | ConvertFrom-Json
 $taskId = $job.data.id
 .\bin\skill-cli.exe --gateway http://127.0.0.1:7331 task status $taskId --pretty
-.\bin\skill-cli.exe --gateway http://127.0.0.1:7331 task wait $taskId --wait-timeout 20s --select /result/structuredContent --pretty
+.\bin\skill-cli.exe --gateway http://127.0.0.1:7331 task wait $taskId --follow --timeout 1m --wait-timeout 5s --select /result/structuredContent --pretty
 ```
 
 最终筛选结果为：
@@ -78,7 +78,7 @@ export SKILL_CLI_GATEWAY_TOKEN=local-async-demo-token-0123456789
 export SKILL_CLI_GATEWAY_TOKEN=local-async-demo-token-0123456789
 task_id=$(./bin/skill-cli --gateway http://127.0.0.1:7331 task start demo.slow_add a=2 b=3 seconds=10 | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["id"])')
 ./bin/skill-cli --gateway http://127.0.0.1:7331 task status "$task_id" --pretty
-./bin/skill-cli --gateway http://127.0.0.1:7331 task wait "$task_id" --wait-timeout 20s --select /result/structuredContent --pretty
+./bin/skill-cli --gateway http://127.0.0.1:7331 task wait "$task_id" --follow --timeout 1m --wait-timeout 5s --select /result/structuredContent --pretty
 ```
 
 也可直接运行 start，手动复制返回的 `data.id` 给 status/wait，不必使用 Python。
@@ -86,6 +86,10 @@ task_id=$(./bin/skill-cli --gateway http://127.0.0.1:7331 task start demo.slow_a
 ## 等待超时与再次查询
 
 提交后立即执行 `task wait <实际ID> --wait-timeout 1s`，通常会得到 `TASK_PENDING` 和非零退出码。这只结束本次等待，任务仍在运行。再次 wait **同一个 ID** 即可，不要重新 start。
+
+加 `--follow` 可持续观察同一个 ID，直到任务终态或总 `--timeout` 到期。上面的示例每轮最多等 5 秒，总共最多观察 1 分钟；每次 TASK_PENDING 后至少暂停 250ms，再查询同一个 ID。默认不加 `--follow` 仍只等待一轮。持续观察只输出一个最终 JSON；原始工具失败保留非零退出码。
+
+观察超时、中断、鉴权或网络错误会停止等待，错误保留 `data.task_id`；继续 `task wait <该ID> --follow` 即可。观察停止不会取消任务，也不会重新提交工具调用。取消必须显式执行 `task cancel`。使用 `--select` 时若选择路径错误，输出错误回执仍保留任务 ID。
 
 status 返回元数据：`state`、`invocation_attempted`、`result_available` 等；wait 才读取结果。去掉 `--select` 可以同时查看 `data.task` 和完整 MCP `data.result`。每次 start 创建新的任务 ID，示例中的 ID 不应硬编码。
 

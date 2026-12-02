@@ -643,6 +643,35 @@ HTTP/OpenAPI 的 GET 只有显式指定 `--paginate` 且存在分页映射时才
 
 Runtime 是本机协议执行的编排器，发现、凭据与协议适配为其提供服务；它不是命令前端、任务队列或结果存储的总称。CLI 根据选定来源选择三条路径：直接调用 Runtime，通过回环 RPC 调用同类常驻 Runtime，或通过 internal/catalog 调用独立生产网关。远端目录模式不把下载的 skill 当成本地 ProviderConfig 执行。
 
+### 可独立部署的真实服务参考网关
+
+[examples/service-gateway](../examples/service-gateway/README.md) 是独立 Go module，使用 chi 与标准库，不依赖本仓库的 internal 包，也不链接进 CLI 二进制。它把三个 `/api/v1/skills` 接口映射到可信主机 `skill-cli serve` 的 `/v1/invoke`。这是单身份集成参考；生产服务的多租户授权、审计、审批、凭据签发和持久幂等仍由独立项目实现。
+
+```text
+Agent CLI（仅前端令牌）
+  │ GET /api/v1/skills?q=github           摘要搜索，无上游连接
+  │ GET /api/v1/skills/github            只取该 skill 的工具 schema
+  │ POST /api/v1/skills/github/invoke    operation / revision / arguments
+  ▼
+chi reference gateway（本地不可变操作映射、独立后端令牌）
+  │ describe → 内容版本检查 → plan → 比较契约 → call(expectedContract)
+  ▼
+skill-cli serve（单配置、单身份、常驻 Runtime）
+  ├─ 发现 / schema 校验 / Provider 操作白名单
+  ├─ 系统凭据库 → 请求 Header 或 stdio 子进程环境
+  └─ MCP HTTP / stdio、OpenAPI / HTTP
+       ▼
+飞书 / 钉钉 / GitHub / 公共文档服务 / REST API
+```
+
+搜索只读取本地发布摘要，其 revision 是发布提示；选中 skill 的 GET 返回绑定 schema、操作映射和运行身份的内容版本。Invoke 必须提交 GET 的版本。服务端重新检查选中 skill，再用 Runtime plan 的 contractHash 约束单次 call，防止 schema 在检查与执行之间变化。所有调用都不会自动重放；该示例不返回持久去重确认。
+
+一个 skill 可以包含多个 Provider 的操作。例如 `team` skill 的 `find_repo → github.search_repositories`、`tenant_info → feishu_app.tenant_v2_tenant_query`，分别由 GitHub 与飞书 Provider 执行。当前 `gateway.json` 使用按服务分组的 skill，其中 GitHub、钉钉各有两个操作。
+
+业务错误通过 HTTP 200 的 `ok:false` envelope 保留结构化纠错信息；网络、鉴权、版本错误使用相应 HTTP 状态。游标绑定查询、注册表与身份，五分钟过期；先鉴权再处理条件请求。单个响应和聚合 schema 限制 16 MiB。独立模块的测试、Node 包装器测试由 CI 单独执行，因为根模块 `go test ./...` 不会跨越嵌套 Go module。
+
+钉钉官方 MCP 的磁盘 token 缓存和包含临时 token 的诊断输出由固定版本启动器覆盖：只使用进程内缓存，保留 MCP stdout，抑制 vendor stderr，失败时只打印固定提示。此机制不约束任意第三方进程；可信主机边界仍是必要前提。真实检查脚本不输出原始业务数据，也会检查服务 JSON 的业务错误码，不能把外层 MCP 成功等同于业务成功。
+
 | 模块 | 具体实现与职责 |
 |---|---|
 | 命令与配置档案 | internal/cli、Cobra；不可变 profile ID；本地 settings / 显式来源优先级 |
@@ -659,3 +688,22 @@ Runtime 是本机协议执行的编排器，发现、凭据与协议适配为其
 
 磁盘上没有 SQLite 或 BM25 索引。匿名元数据缓存位于 Runtime 内存；远端目录的声明式配置位于 OS 用户缓存目录下的 skill-cli/registries，并按入口和令牌摘要隔离。显式保存的业务结果位于 skill-cli/results（设置 SKILL_CLI_HOME 时在其 results 子目录），按不可变 profile ID 分区，内容是受文件权限保护的明文 JSON，具有 TTL 与配额。系统凭据库独立保存令牌和 OAuth 会话；OAuth 锁目录只协调刷新，不保存令牌。文件权限和档案隔离不构成同一 OS 用户内的安全隔离边界。
 
+
+
+## 网关 OAuth 与短期身份
+
+目录认证复用 HTTP 受保护资源 OAuth 客户端，不依赖 MCP tools 协议。collection `/api/v1/skills` 是资源地址；RFC 9728 的 challenge/元数据指向受信任 issuer，RFC 8414 元数据提供标准授权端点。授权码使用 PKCE S256，设备授权必须由服务声明，令牌交换与刷新包含 RFC 8707 resource。JWT 校验、账号绑定、权限与短期令牌签发由外部网关/授权服务器实现，CLI 不自行推断 tenant 或 principal。
+
+可信本地 `catalog use --oauth-config` 将有界 OAuth 配置快照写入所选 profile。远程配置、skill 元数据与运行参数不能提供本机密钥引用或放宽 OAuth 网络策略。公开客户端信息和引用可存在 settings.json；访问/刷新令牌只存在 OS 凭据库。独立的 catalog 会话标记加 profile 身份、collection 和 OAuth 配置组成会话键，避免与同址 MCP 提供方共享登录。
+
+```text
+本机选定 profile → OAuth Manager.Token → 必要时刷新并持久化
+                                  ↓ 一个已解析令牌
+                 新 catalog.Client：身份摘要 + 缓存分区
+                       GET skill → 校验 → POST invoke
+                           同一次操作固定令牌
+```
+
+目录资源连接复用 checked ResourceTransport 的 origin、DNS/IP、CA、代理边界；认证附加由目录客户端负责，传输层不再自动取新令牌。因此同一客户端的条件缓存、契约检查与调用不会跨令牌身份。每个新逻辑操作可以产生新客户端，轮换令牌后不会使用旧分区的 ETag。HTTP 401 原样失败，不触发业务调用重放。只读诊断可显式连接，普通 session status 不请求网络。撤销失败保留本地会话；清除配置不等于注销。
+
+标准依据：[RFC 9728](https://www.rfc-editor.org/rfc/rfc9728.html)、[RFC 8707](https://www.rfc-editor.org/rfc/rfc8707.html)。这些规则是客户端契约，不等于仓库提供生产身份网关。

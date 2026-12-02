@@ -6,6 +6,8 @@ Read the standalone [visual expert guide](docs/expert-guide.html) for command ex
 
 **Working alpha.** Supports MCP over stdio, Streamable HTTP and legacy SSE; OpenAPI 3.0.x/3.1.x and normalized Swagger 2.0 JSON/YAML; and direct HTTP requests with query parameters, headers, and JSON bodies. An optional authenticated loopback gateway retains MCP connections and resolves provider credentials outside the calling CLI. Discovery stays small; operation schemas are requested separately. [Skillhub comparison and merge decisions](docs/skillhub-merge.md).
 
+Native `request` also supports explicit raw/multipart file uploads and bounded streaming downloads with SHA-256 receipts. Files publish privately and atomically, without overwriting by default. Example: `skill-cli --config examples/demo.json request rest GET /files/download --download ./download.bin`. Local file paths are never sent to gateway/catalog execution; schema-aware `call` file binding remains outside this interface. See the [file transfer examples](docs/usage.zh-CN.md).
+
 Named credentials now support the OS keyring, environment variables and existing secret-manager commands. Agents can validate calls with `--dry-run` and request explicitly marked partial discovery with `search --best-effort`. See the [credential guide](docs/credentials.md) and [prioritized agent-calling research](docs/research/agent-calling-improvements.md).
 
 Connection-free provider search, bounded parallel discovery, optional gateway catalog caching and validated plans with fresh contract guards are implemented. See [discovery and plans](docs/discovery-and-plans.md) and the [controlled measurements](benchmarks/DISCOVERY-RESULTS.md).
@@ -17,7 +19,11 @@ Explicit [MCP OAuth login](docs/oauth.md) now supports discovery, PKCE, a loopba
 
 可直接运行的 [chi 插件网关最小示例](examples/plugin-gateway/README.md)：三个目录接口、Bearer 认证、ETag、版本与参数校验，以及 Bash / PowerShell 调用步骤。
 
+[真实服务参考网关](examples/service-gateway/README.md)把相同的三个接口连接到常驻 Runtime，提供飞书、钉钉、GitHub、DeepWiki、Microsoft Learn、Cloudflare 和 APIs.guru 的只读配置。该示例是独立 Go + chi 模块；生产多租户授权与令牌签发仍由独立网关实现。
+
 [异步任务演示](examples/async-tasks/README.md)：demo-server 的 slow_add 工具配合 skill-cli 任务网关，完整展示提交、查询、等待、排队取消与运行中取消。
+
+`task wait TASK_ID --follow` 持续观察同一个任务，直到完成或总超时，不重新提交业务调用。目录网关支持 `catalog use URL --oauth-config FILE` 与 `catalog auth` 登录、刷新和显式撤销；令牌保存在系统凭据库。
 
 按需插件目录与版本管理技术方案：[Markdown](docs/technical-design.zh-CN.md) · [离线 HTML 架构与交互图](docs/architecture.html)。客户端已支持远端 `/api/v1/skills` 三接口；网关服务需按契约另行部署。使用 `catalog use URL --credential NAME` 保存默认目录，或显式传 `--catalog URL --catalog-credential NAME`。
 
@@ -273,3 +279,6 @@ The [hands-on evaluation](docs/research/evaluation.md) explains the ranking and 
 The reusable [skill-cli skill](skills/skill-cli/SKILL.md) teaches progressive discovery, schema inspection, portable JSON input, failure handling, and gateway use. Install the `skills/skill-cli` folder into your agent's skills directory; for Codex the usual destination is `~/.codex/skills/skill-cli`.
 
 The [benchmark suite](benchmarks/README.md) now includes **10 public MCP servers, two OpenAPI sources, 46 operations and 80 labeled tasks**, an official-SDK native MCP peer, frozen catalog replay, retrieval metrics, token-component counts, live read-only probes, and a three-arm model-selection runner with provider-reported token usage. Read the [expanded results](benchmarks/RESULTS-10.md) and the [historical three-server baseline](benchmarks/RESULTS.md) before interpreting savings or precision/recall. Model accuracy and billed cost require a configured model endpoint; tokenizer counts are not billing measurements.
+
+
+Catalog gateways can also use standard OAuth short-lived tokens: import a trusted local configuration with `catalog use URL --oauth-config FILE`, then run `catalog auth login --browser` (or advertised `--device`). Each new catalog client resolves/refreshes a token before execution and pins that identity for the operation; 401 does not replay mutations. OAuth sessions live in the OS keyring and are isolated per profile. Gateway identity and token issuance remain external; see the [manual](docs/usage.zh-CN.md#网关短期令牌与-oauth-登录).

@@ -44,12 +44,12 @@ func (m *Manager) discover(ctx context.Context, h *http.Client) (*Discovery, err
 	req.Header.Set("Accept", "application/json, text/event-stream")
 	resp, e := h.Do(req)
 	if e != nil {
-		return nil, failed(ctx.Err(), "could not probe MCP OAuth challenge")
+		return nil, failed(ctx.Err(), "could not probe protected-resource OAuth challenge")
 	}
 	_ = resp.Body.Close()
 	challenges, e := oauthex.ParseWWWAuthenticate(resp.Header.Values("WWW-Authenticate"))
 	if e != nil {
-		return nil, failed(nil, "invalid MCP OAuth challenge")
+		return nil, failed(nil, "invalid protected-resource OAuth challenge")
 	}
 	type candidate struct{ url, resource string }
 	var candidates []candidate
@@ -97,7 +97,7 @@ func (m *Manager) discover(ctx context.Context, h *http.Client) (*Discovery, err
 		break
 	}
 	if prm == nil || len(prm.AuthorizationServers) == 0 {
-		return nil, fault("OAUTH_UNSUPPORTED", "server did not publish usable MCP OAuth metadata", "Use auth discover to check a supported endpoint; API-key and personal-token services use named credentials instead.")
+		return nil, fault("OAUTH_UNSUPPORTED", "server did not publish usable OAuth protected-resource metadata", "Use auth discover to check a supported endpoint; API-key and personal-token services use named credentials instead.")
 	}
 	issuer := prm.AuthorizationServers[0]
 	if m.cfg.Issuer != "" {

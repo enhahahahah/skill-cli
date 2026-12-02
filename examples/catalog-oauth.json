@@ -1,0 +1,6 @@
+{
+  "client_id": "skill-cli-native",
+  "redirect_url": "http://127.0.0.1:9876/callback",
+  "issuer": "https://login.example.com",
+  "scopes": ["skills:read", "skills:invoke"]
+}

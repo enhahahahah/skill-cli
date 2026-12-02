@@ -1,0 +1,97 @@
+{
+  "backend_url": "http://127.0.0.1:7331",
+  "skills": [
+    {
+      "id": "github",
+      "name": "github",
+      "description": "GitHub read-only demo: inspect the current user and search repositories.",
+      "revision": "1",
+      "operations": [
+        {
+          "id": "get_me",
+          "target": "github.get_me"
+        },
+        {
+          "id": "search_repositories",
+          "target": "github.search_repositories"
+        }
+      ]
+    },
+    {
+      "id": "feishu_app",
+      "name": "feishu_app",
+      "description": "Official Feishu OpenAPI MCP using an application identity; exposes one read-only tenant query.",
+      "revision": "1",
+      "operations": [
+        {
+          "id": "tenant_v2_tenant_query",
+          "target": "feishu_app.tenant_v2_tenant_query"
+        }
+      ]
+    },
+    {
+      "id": "dingtalk",
+      "name": "dingtalk",
+      "description": "DingTalk application identity, read-only department metadata.",
+      "revision": "1",
+      "operations": [
+        {
+          "id": "getDepartmentDetail",
+          "target": "dingtalk.getDepartmentDetail"
+        },
+        {
+          "id": "listSubDepartments",
+          "target": "dingtalk.listSubDepartments"
+        }
+      ]
+    },
+    {
+      "id": "deepwiki",
+      "name": "deepwiki",
+      "description": "Repository wiki structure, full documentation and codebase questions for public GitHub projects.",
+      "revision": "1",
+      "operations": [
+        {
+          "id": "read_wiki_structure",
+          "target": "deepwiki.read_wiki_structure"
+        }
+      ]
+    },
+    {
+      "id": "mslearn",
+      "name": "mslearn",
+      "description": "Official Microsoft Learn and Azure documentation, articles and code samples.",
+      "revision": "1",
+      "operations": [
+        {
+          "id": "microsoft_docs_search",
+          "target": "mslearn.microsoft_docs_search"
+        }
+      ]
+    },
+    {
+      "id": "cloudflare",
+      "name": "cloudflare",
+      "description": "Official Cloudflare product documentation and Pages to Workers migration guidance.",
+      "revision": "1",
+      "operations": [
+        {
+          "id": "search_cloudflare_documentation",
+          "target": "cloudflare.search_cloudflare_documentation"
+        }
+      ]
+    },
+    {
+      "id": "apisguru",
+      "name": "APIs.guru",
+      "description": "Public OpenAPI directory metrics, read-only HTTP API.",
+      "revision": "1",
+      "operations": [
+        {
+          "id": "getMetrics",
+          "target": "apisguru.getMetrics"
+        }
+      ]
+    }
+  ]
+}

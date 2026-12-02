@@ -15,9 +15,11 @@ import (
 
 	"github.com/gofrs/flock"
 	"github.com/wolvever/skill-cli/internal/hostutil"
+	"github.com/wolvever/skill-cli/internal/oauthclient"
 )
 
 type settings struct {
+	CatalogOAuth      *oauthclient.Config               `json:"catalog_oauth,omitempty"`
 	CatalogTokenEnv   string                            `json:"catalog_token_env,omitempty"`
 	ConfigSource      string                            `json:"config_source,omitempty"`
 	CatalogSource     string                            `json:"catalog_source,omitempty"`

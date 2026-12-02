@@ -39,8 +39,8 @@ func validateOutput(o *options) error {
 	if o.outputFile != "" && o.storeResult {
 		return capability.InvalidArgument("output-file and store-result cannot combine")
 	}
-	if o.overwriteOutput && o.outputFile == "" {
-		return capability.InvalidArgument("overwrite requires output-file")
+	if o.overwriteOutput && o.outputFile == "" && (o.transfer == nil || o.transfer.download == "") {
+		return capability.InvalidArgument("overwrite requires output-file or download")
 	}
 	if o.outputFile != "" {
 		if e := outputs.CheckFile(o.outputFile, o.overwriteOutput); e != nil {

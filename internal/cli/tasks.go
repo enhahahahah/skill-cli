@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bytes"
 	"context"
 	"crypto/subtle"
 	"encoding/json"
@@ -132,11 +131,17 @@ func taskHTTPHandler(manager *taskqueue.Manager, o *options, token, host string)
 		}
 	})
 }
-func taskRPC(c *cobra.Command, o *options, request taskRequest) (result error) {
+func taskRPC(c *cobra.Command, o *options, request taskRequest) error {
+	return taskRPCWithFollow(c, o, request, false)
+}
+func taskRPCWithFollow(c *cobra.Command, o *options, request taskRequest, follow bool) (result error) {
 	o.invocationAttempted = request.Action == "start"
 	o.taskRecoveryID = ""
 	if taskqueue.ValidID(request.ID) {
 		o.taskRecoveryID = request.ID
+	}
+	if follow && (request.Action != "wait" || !taskqueue.ValidID(request.ID)) {
+		return capability.InvalidArgument("follow requires wait with a valid existing task ID")
 	}
 	started := time.Now()
 	requestID := hostutil.NewRequestID()
@@ -162,51 +167,100 @@ func taskRPC(c *cobra.Command, o *options, request taskRequest) (result error) {
 	}
 	ctx, cancel := context.WithTimeout(hostutil.WithRequestID(c.Context(), requestID), o.timeout)
 	defer cancel()
-	q, e := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(o.gateway, "/")+"/v1/tasks", bytes.NewReader(raw))
-	if e != nil {
-		return e
-	}
-	q.Header.Set("Authorization", "Bearer "+token)
-	q.Header.Set("Content-Type", "application/json")
-	hostutil.SetRequestID(q)
 	client := &http.Client{Transport: hostutil.Transport(), CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("task gateway redirect refused") }}
-	response, e := client.Do(q)
-	if e != nil {
-		return printResult(c, o, nil, capability.NewFault("TASK_OUTCOME_UNKNOWN", "task gateway request failed", "Start may have been accepted. Do not resend a mutation; inspect existing tasks/upstream state. Wait/status failures do not cancel a task.", nil))
-	}
-	defer response.Body.Close()
-	body, e := io.ReadAll(io.LimitReader(response.Body, o.maxBytes+1))
-	if e != nil || int64(len(body)) > o.maxBytes {
-		return printResult(c, o, nil, capability.NewFault("TASK_OUTCOME_UNKNOWN", "task response unavailable or too large", "The task may already be accepted or completed. Do not start a duplicate mutation.", nil))
-	}
-	var envelope capability.Envelope
-	dec := json.NewDecoder(bytes.NewReader(body))
-	dec.UseNumber()
-	var marker struct {
-		OK *bool `json:"ok"`
-	}
-	if json.Unmarshal(body, &marker) != nil || marker.OK == nil || dec.Decode(&envelope) != nil || dec.Decode(new(any)) != io.EOF {
-		return printResult(c, o, nil, capability.NewFault("TASK_OUTCOME_UNKNOWN", "invalid task response", "Do not start a duplicate mutation; inspect upstream outcome.", nil))
-	}
-	if !envelope.OK {
-		e = capability.NewFault(envelope.Code, envelope.Error, envelope.Hint, nil)
-	} else if response.StatusCode != 200 && response.StatusCode != 202 {
-		e = capability.NewFault("TASK_OUTCOME_UNKNOWN", "unexpected task response status", "Inspect the existing task; do not start a duplicate mutation.", nil)
-	}
-	if e == nil && request.Action == "start" {
-		data, ok := envelope.Data.(map[string]any)
-		id, idOK := data["id"].(string)
-		state, stateOK := data["state"].(string)
-		number, numberOK := data["generation"].(json.Number)
-		generation, parseErr := strconv.ParseUint(number.String(), 10, 64)
-		if !ok || !idOK || !taskqueue.ValidID(id) || !stateOK || state != "queued" || !numberOK || parseErr != nil || generation == 0 {
-			return printResult(c, o, nil, capability.NewFault("TASK_OUTCOME_UNKNOWN", "invalid task acceptance receipt", "Start may already have been accepted. Inspect upstream state; do not submit a duplicate mutation.", nil))
+	defer client.CloseIdleConnections()
+	var lastTask map[string]any
+	for {
+		if follow && ctx.Err() != nil {
+			return printFollowObservation(c, o, request.ID, lastTask, ctx.Err())
 		}
-		o.taskRecoveryID = id
-		envelope.Data = map[string]any{"id": id, "state": state, "generation": generation}
+		outgoing := raw
+		if follow {
+			poll := request
+			if deadline, ok := ctx.Deadline(); ok {
+				remaining := time.Until(deadline).Milliseconds()
+				if remaining < 1 {
+					return printFollowObservation(c, o, request.ID, lastTask, context.DeadlineExceeded)
+				}
+				if remaining < poll.WaitMillis {
+					poll.WaitMillis = remaining
+				}
+			}
+			outgoing, _ = json.Marshal(poll)
+		}
+		envelope, status, exchangeErr := taskExchange(ctx, client, o, token, outgoing)
+		if exchangeErr != nil {
+			if follow {
+				if ctx.Err() != nil {
+					return printFollowObservation(c, o, request.ID, lastTask, ctx.Err())
+				}
+				return printFollowObservation(c, o, request.ID, lastTask, exchangeErr)
+			}
+			return printResult(c, o, nil, exchangeErr)
+		}
+		var e error
+		if !envelope.OK {
+			e = capability.NewFault(envelope.Code, envelope.Error, envelope.Hint, nil)
+		} else if status != 200 && status != 202 {
+			e = capability.NewFault("TASK_OUTCOME_UNKNOWN", "unexpected task response status", "Inspect the existing task; do not start a duplicate mutation.", nil)
+		}
+		if follow {
+			if status == 401 || status == 403 {
+				code := "AUTH_FAILED"
+				if status == 403 {
+					code = "PERMISSION_DENIED"
+				}
+				return printFollowObservation(c, o, request.ID, lastTask, capability.NewFault(code, "task observation was not authorized", "Check the gateway identity before observing the same task ID again.", nil))
+			}
+			snapshot, valid := followTaskSnapshot(envelope.Data, request.ID)
+			if valid && lastTask != nil && snapshot["generation"] != lastTask["generation"] {
+				return printFollowObservation(c, o, request.ID, lastTask, invalidTaskObservation())
+			}
+			if !envelope.OK && envelope.Code == "TASK_PENDING" {
+				if status != 422 || !valid {
+					return printFollowObservation(c, o, request.ID, lastTask, invalidTaskObservation())
+				}
+				lastTask = snapshot
+				// Even a terminal snapshot can accompany TASK_PENDING when a
+				// server poll timer wins a completion race; fetch its result
+				// through the same wait ID rather than guessing the outcome.
+				if err := taskFollowPause(ctx); err != nil {
+					return printFollowObservation(c, o, request.ID, lastTask, err)
+				}
+				continue
+			}
+			if valid && terminalFollowState(snapshot["state"].(string)) {
+				if e != nil {
+					return printResult(c, o, envelope.Data, e)
+				}
+				attempted, _ := snapshot["invocation_attempted"].(bool)
+				available, _ := snapshot["result_available"].(bool)
+				if status == 200 && snapshot["state"] == "succeeded" && attempted && available {
+					return printResult(c, o, envelope.Data, nil)
+				}
+				return printFollowObservation(c, o, request.ID, lastTask, invalidTaskObservation())
+			}
+			if e != nil {
+				return printFollowObservation(c, o, request.ID, lastTask, e)
+			}
+			return printFollowObservation(c, o, request.ID, lastTask, invalidTaskObservation())
+		}
+		if e == nil && request.Action == "start" {
+			data, ok := envelope.Data.(map[string]any)
+			id, idOK := data["id"].(string)
+			state, stateOK := data["state"].(string)
+			number, numberOK := data["generation"].(json.Number)
+			generation, parseErr := strconv.ParseUint(number.String(), 10, 64)
+			if !ok || !idOK || !taskqueue.ValidID(id) || !stateOK || state != "queued" || !numberOK || parseErr != nil || generation == 0 {
+				return printResult(c, o, nil, capability.NewFault("TASK_OUTCOME_UNKNOWN", "invalid task acceptance receipt", "Start may already have been accepted. Inspect upstream state; do not submit a duplicate mutation.", nil))
+			}
+			o.taskRecoveryID = id
+			envelope.Data = map[string]any{"id": id, "state": state, "generation": generation}
+		}
+		return printResult(c, o, envelope.Data, e)
 	}
-	return printResult(c, o, envelope.Data, e)
 }
+
 func taskCommand(o *options) *cobra.Command {
 	root := &cobra.Command{Use: "task", Short: "Manage explicit memory-only local gateway jobs; not native MCP Tasks"}
 	var argsText, expected string
@@ -265,12 +319,14 @@ func taskCommand(o *options) *cobra.Command {
 		root.AddCommand(&cobra.Command{Use: action + " <id>", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, a []string) error { return taskRPC(c, o, taskRequest{Action: action, ID: a[0]}) }})
 	}
 	var wait time.Duration
+	var follow bool
 	waitCommand := &cobra.Command{Use: "wait <id>", Short: "Wait briefly and explicitly retrieve terminal result or original tool error", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, a []string) error {
 		if wait < time.Millisecond || wait > 30*time.Second {
 			return capability.InvalidArgument("wait-timeout must be1ms to30s")
 		}
-		return taskRPC(c, o, taskRequest{Action: "wait", ID: a[0], WaitMillis: wait.Milliseconds()})
+		return taskRPCWithFollow(c, o, taskRequest{Action: "wait", ID: a[0], WaitMillis: wait.Milliseconds()}, follow)
 	}}
+	waitCommand.Flags().BoolVar(&follow, "follow", false, "Observe the same task until terminal under the total timeout; never starts or cancels work")
 	waitCommand.Flags().DurationVar(&wait, "wait-timeout", 10*time.Second, "Bounded poll duration; timeout does not cancel the task")
 	root.AddCommand(waitCommand)
 	return root
