@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -91,7 +90,7 @@ func configCommand(o *options) *cobra.Command {
 		})
 		return printResult(c, o, map[string]string{"property": a[0], "state": "removed"}, e)
 	}})
-	root.AddCommand(&cobra.Command{Use: "validate [source]", Short: "Parse a local/HTTPS configuration without calling providers", Args: cobra.MaximumNArgs(1), RunE: func(c *cobra.Command, a []string) error {
+	root.AddCommand(&cobra.Command{Use: "validate [source]", Short: "Parse a local/HTTP(S) configuration without calling providers", Args: cobra.MaximumNArgs(1), RunE: func(c *cobra.Command, a []string) error {
 		source := o.config
 		if len(a) > 0 {
 			source = a[0]
@@ -99,7 +98,7 @@ func configCommand(o *options) *cobra.Command {
 		cfg, e := capability.LoadConfigContext(c.Context(), source)
 		return printResult(c, o, map[string]any{"valid": e == nil, "providers": len(cfg.Providers)}, e)
 	}})
-	root.AddCommand(&cobra.Command{Use: "use <source>", Short: "Validate and save the default local/HTTPS configuration source", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, a []string) error {
+	root.AddCommand(&cobra.Command{Use: "use <source>", Short: "Validate and save the default local/HTTP(S) configuration source", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, a []string) error {
 		source, e := absoluteSource(a[0])
 		if e != nil {
 			return e
@@ -153,7 +152,7 @@ func configCommand(o *options) *cobra.Command {
 
 func unifiedImportCommand(o *options) *cobra.Command {
 	var kind, spec, endpoint, transport, out string
-	var replace bool
+	var replace, reference, clearURL bool
 	cmd := &cobra.Command{Use: "import <name> --type=mcp|openapi", Short: "Inspect an MCP/OpenAPI provider and save its configuration", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, a []string) error {
 		// pflag consumes the tail of a single-dash string shorthand as its value:
 		// -type=mcp is -t with value ype=mcp. Support this requested spelling too.
@@ -161,8 +160,8 @@ func unifiedImportCommand(o *options) *cobra.Command {
 		if typeName != "mcp" && typeName != "openapi" {
 			return capability.InvalidArgument("import requires -type=mcp or -type=openapi (also accepts --type)")
 		}
-		if typeName == "mcp" && spec != "" {
-			return capability.InvalidArgument("--spec requires type=openapi")
+		if typeName == "mcp" && (c.Flags().Changed("spec") || reference || clearURL) {
+			return capability.InvalidArgument("--spec, --reference and --clear-url require type=openapi")
 		}
 		if typeName == "openapi" && c.Flags().Changed("transport") {
 			return capability.InvalidArgument("--transport requires type=mcp")
@@ -173,9 +172,20 @@ func unifiedImportCommand(o *options) *cobra.Command {
 		inner.SetContext(c.Context())
 		inner.SetOut(c.OutOrStdout())
 		inner.SetErr(c.ErrOrStderr())
-		args := []string{a[0], "--url", endpoint, "--out", out}
+		args := []string{a[0], "--out", out}
+		if c.Flags().Changed("url") {
+			args = append(args, "--url", endpoint)
+		}
 		if typeName == "openapi" {
-			args = append(args, "--spec", spec)
+			if c.Flags().Changed("spec") {
+				args = append(args, "--spec", spec)
+			}
+			if reference {
+				args = append(args, "--reference")
+			}
+			if clearURL {
+				args = append(args, "--clear-url")
+			}
 		} else {
 			args = append(args, "--transport", transport)
 		}
@@ -186,11 +196,14 @@ func unifiedImportCommand(o *options) *cobra.Command {
 		return inner.Execute()
 	}}
 	cmd.Flags().StringVarP(&kind, "type", "t", "", "mcp or openapi; accepts -type=mcp, --type=mcp or -t mcp")
-	cmd.Flags().StringVar(&endpoint, "url", "", "Pinned MCP/API endpoint")
-	cmd.Flags().StringVar(&spec, "spec", "", "Local/HTTPS OpenAPI 3.0/3.1 or Swagger 2.0 spec")
+	cmd.Flags().StringVar(&endpoint, "url", "", "MCP endpoint or optional OpenAPI business URL override")
+	cmd.Flags().StringVar(&spec, "spec", "", "Local/HTTP(S) OpenAPI or Swagger spec; required on first import")
 	cmd.Flags().StringVar(&transport, "transport", "http", "MCP transport: http or sse")
 	cmd.Flags().StringVar(&out, "out", "", "Local configuration file to create/update")
-	cmd.Flags().BoolVar(&replace, "replace", false, "Intentionally replace an existing provider")
+	cmd.Flags().BoolVar(&replace, "replace", false, "Confirm replacement of an existing definition; URL-only updates do not require it")
+	cmd.Flags().BoolVar(&reference, "reference", false, "Store the original spec reference instead of an immutable snapshot")
+	cmd.Flags().BoolVar(&clearURL, "clear-url", false, "Remove the OpenAPI business URL override and follow spec servers")
+	cmd.MarkFlagsMutuallyExclusive("url", "clear-url")
 	return cmd
 }
 func localOutput(path string) error {
@@ -209,12 +222,12 @@ func loadDestination(path string) (capability.Config, error) {
 	return capability.LoadConfig(path)
 }
 func importCommand(o *options, openapi bool) *cobra.Command {
-	var spec, endpoint, transport, out string
+	if openapi {
+		return openAPIImportCommand(o)
+	}
+	var endpoint, transport, out string
 	var replace bool
 	name := "import-mcp"
-	if openapi {
-		name = "import-openapi"
-	}
 	cmd := &cobra.Command{Use: name + " <name>", Short: "Inspect a provider and write its configuration without invoking operations", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, a []string) error {
 		if out == "" {
 			return capability.InvalidArgument("import requires --out FILE")
@@ -227,7 +240,7 @@ func importCommand(o *options, openapi bool) *cobra.Command {
 		if exists && !replace {
 			return capability.InvalidArgument("provider already exists; use --replace for intentional replacement")
 		}
-		if exists && ((openapi && p.Type != "openapi") || (!openapi && p.Type != "mcp")) {
+		if exists && p.Type != "mcp" {
 			return capability.InvalidArgument("replacement must keep the provider type")
 		}
 		if endpoint != "" {
@@ -236,45 +249,9 @@ func importCommand(o *options, openapi bool) *cobra.Command {
 		if p.URL == "" {
 			return capability.InvalidArgument("--url is required for a new provider")
 		}
-		var data []byte
-		var source string
-		var snapshot string
-		if openapi {
-			p.Type = "openapi"
-			if spec == "" {
-				return capability.InvalidArgument("--spec is required")
-			}
-			source, e = absoluteSource(spec)
-			if e != nil {
-				return e
-			}
-			if strings.Contains(source, "://") {
-				data, e = hostutil.Fetch(c.Context(), source, o.maxBytes)
-			} else {
-				data, e = os.ReadFile(source)
-			}
-			if e != nil {
-				return e
-			}
-			if int64(len(data)) > o.maxBytes {
-				return capability.InvalidArgument("spec exceeds max-bytes")
-			}
-			sum := sha256.Sum256(data)
-			snapshot = filepath.Join(filepath.Dir(out), ".skill-cli-specs", fmt.Sprintf("%x.json", sum))
-			temp, e := os.MkdirTemp("", "skill-cli-spec-*")
-			if e != nil {
-				return e
-			}
-			defer os.RemoveAll(temp)
-			p.Spec = filepath.Join(temp, "spec.json")
-			if e = os.WriteFile(p.Spec, data, 0600); e != nil {
-				return e
-			}
-		} else {
-			p.Type = "mcp"
-			p.Transport = transport
-			p.Command = nil
-		}
+		p.Type = "mcp"
+		p.Transport = transport
+		p.Command = nil
 		cfg.Providers[a[0]] = p
 		// Validate names/bindings before connection, using exactly the output identity.
 		if e = os.MkdirAll(filepath.Dir(out), 0700); e != nil {
@@ -297,9 +274,6 @@ func importCommand(o *options, openapi bool) *cobra.Command {
 		}
 		validated, e := capability.LoadConfigContext(c.Context(), tmp)
 		if e != nil {
-			if openapi && hostutil.HasSourceBinding(c.Context(), source) {
-				e = capability.InvalidArgument("private specification validation failed; response details are omitted")
-			}
 			return printResult(c, o, nil, e)
 		}
 		vp := validated.Providers[a[0]]
@@ -311,34 +285,19 @@ func importCommand(o *options, openapi bool) *cobra.Command {
 		defer cancel()
 		ops, e := runtime.Execute(ctx, capability.Request{Action: "list", Target: a[0]})
 		if e != nil {
-			if openapi && hostutil.HasSourceBinding(c.Context(), source) {
-				e = capability.InvalidArgument("private specification validation failed; response details are omitted")
-			}
 			return printResult(c, o, nil, e)
-		}
-		if openapi {
-			if e = hostutil.AtomicWrite(snapshot, data, 0600); e != nil {
-				return e
-			}
-			abs, _ := filepath.Abs(snapshot)
-			p.Spec = abs
-			cfg.Providers[a[0]] = p
 		}
 		b, e := json.MarshalIndent(snapshotConfig(cfg), "", "  ")
 		if e != nil {
 			return e
 		}
 		e = hostutil.AtomicWrite(out, b, 0600)
-		return printResult(c, o, map[string]any{"path": out, "provider": a[0], "operations": ops, "spec_source": source, "state": "saved"}, e)
+		return printResult(c, o, map[string]any{"path": out, "provider": a[0], "operations": ops, "state": "saved"}, e)
 	}}
 	cmd.Flags().StringVar(&endpoint, "url", "", "Pinned MCP/API endpoint")
 	cmd.Flags().StringVar(&out, "out", "", "Local configuration file to create/update")
 	cmd.Flags().BoolVar(&replace, "replace", false, "Intentionally replace this provider, preserving credential bindings")
-	if openapi {
-		cmd.Flags().StringVar(&spec, "spec", "", "Local/HTTPS OpenAPI 3.0/3.1 or Swagger 2.0 spec; downloaded and validated before publishing")
-	} else {
-		cmd.Flags().StringVar(&transport, "transport", "http", "http or sse")
-	}
+	cmd.Flags().StringVar(&transport, "transport", "http", "http or sse")
 	return cmd
 }
 

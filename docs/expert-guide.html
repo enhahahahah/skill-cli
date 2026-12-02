@@ -84,7 +84,7 @@ skill-cli list
 skill-cli --config https://plugins.example.com/catalog/v1/config.json list
 </code></pre>
 <p>这是部署模板。新命令每次下载远程配置，失败时明确报错，不静默回退旧副本。常驻网关只在启动时加载配置，目录更新后需重启。配置下载上限 16 MiB，最长 20 秒；业务调用传入的更短期限同样生效。</p>
-<p>来源要求 HTTPS；本机回环 IP 的 HTTP 仅用于测试。来源不允许用户信息、查询参数或片段，不跟随重定向。受保护配置下载使用可信本地 <code>config source-auth</code> 来源绑定，不能从远端配置指定本机凭据；不支持 BOS 预签名查询 URL。配置内容不应包含秘密。</p>
+<p>显式配置的配置来源、spec 来源与 --catalog 地址均支持 HTTP/HTTPS、域名或 IP（包括 IPv6）及自定义端口。来源不允许用户信息、查询参数或片段，不跟随重定向。受保护配置下载使用可信本地 <code>config source-auth</code> 来源绑定，不能从远端配置指定本机凭据；不支持 BOS 预签名查询 URL。配置内容不应包含秘密。</p>
 <h3 id="_4">按需插件网关目录</h3>
 <p>本地体验可以先运行 <a href="https://github.com/wolvever/skill-cli/blob/main/examples/plugin-gateway/README.md">chi 插件网关最小示例</a>，再用 <code>catalog use</code> 连接。示例包含 Bash / PowerShell 的服务启动、搜索、describe 和 call 全流程。</p>
 <p>已部署符合三接口契约的网关时，可以只搜索摘要、按需获取一个 skill，然后调用其中操作，不下载整个目录。以下 URL 为部署模板：</p>
@@ -259,16 +259,69 @@ skill-cli request rest GET /pets/42
 <p><code>schema_version</code> 为 <code>1</code>，也可省略；未知版本和未知字段会被拒绝。发布端应维护版本化目录（如 <code>/catalog/v1/</code>）和稳定网关契约。</p>
 <p>客户端设置保存在 OS 用户配置目录下的 <code>skill-cli/settings.json</code>。<code>SKILL_CLI_HOME</code> 可切换设置目录用于测试/部署，但不自动隔离系统钥匙串。<code>config set/unset</code> 支持 <code>config_source</code>、<code>proxy</code> 和 <code>no_proxy</code>；<code>config get-value</code> 是 <code>config get</code> 的别名。</p>
 <h3 id="mcp-openapi">从 MCP / OpenAPI 生成配置</h3>
-<pre><code class="language-bash">skill-cli import wiki -type=mcp --url https://mcp.deepwiki.com/mcp --out plugins.json
-skill-cli --config plugins.json list wiki
-
-skill-cli import pets -type=openapi --spec examples/petstore.yaml --url http://127.0.0.1:8080 --out plugins.json
-skill-cli --config plugins.json call pets.getPet --string id=42
-
-skill-cli import pets -type=openapi --spec https://api.example.com/openapi.json --url https://api.example.com --out plugins.json --replace
+<p>MCP 保存连接信息，工具目录由服务实时提供；OpenAPI 解析指定的规范。两者导入都不调用业务操作。</p>
+<pre><code class="language-bash">skill-cli import wiki --type=mcp --url https://mcp.deepwiki.com/mcp --out providers.json
 </code></pre>
-<p>远程 spec 的地址是模板。MCP 导入初始化服务并读取目录，确认可用后写入配置，不调用业务操作；支持 HTTP/SSE，stdio 仍需手工配置。OpenAPI 导入下载/读取并验证规范，在配置旁 <code>.skill-cli-specs/</code> 保存按内容摘要命名的快照。无效规范不替换现有配置。</p>
-<p>重复导入必须用 <code>--replace</code>，并保留现有提供方凭据绑定。本地 spec/skill_files 相对配置文件解析。远程配置禁止 stdio/command、凭据命令来源和本地技能文件，避免远程目录直接成为本机代码入口。本地配置仍是可信操作者输入。</p>
+<p>OpenAPI 的参数各自生效：</p>
+<table>
+<thead>
+<tr>
+<th>参数</th>
+<th>行为</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>--spec SOURCE</td>
+<td>本地文件或 HTTP(S) URL；首次必填，已有提供方可省略</td>
+</tr>
+<tr>
+<td>--url URL</td>
+<td>始终可选；传入就保存业务地址覆盖，省略就保留旧值；没有覆盖时跟随 servers</td>
+</tr>
+<tr>
+<td>--replace</td>
+<td>确认替换已有 spec 引用或快照；只更新业务地址无需使用</td>
+</tr>
+<tr>
+<td>--clear-url</td>
+<td>删除业务地址覆盖，恢复跟随 servers；与 --url 互斥</td>
+</tr>
+<tr>
+<td>--reference</td>
+<td>保存原始文件/URL 引用，不创建快照；与 --spec 一起使用</td>
+</tr>
+</tbody>
+</table>
+<p>下列远程地址是部署模板，两种 shell 的命令相同：</p>
+<pre><code class="language-bash"># 首次接入：业务地址从 spec 的 servers 推导
+skill-cli import image --type=openapi --spec https://docs.example.com/openapi.json --out providers.json
+
+# 只切换业务地址：保持原规范，不需要 --replace
+skill-cli import image --type=openapi --url http://10.20.30.40:8080 --out providers.json
+
+# 只更新规范：保留业务地址覆盖
+skill-cli import image --type=openapi --spec https://docs.example.com/openapi.json --out providers.json --replace
+
+# 同时更新规范与地址：两者验证成功后一起保存
+skill-cli import image --type=openapi --spec https://docs.example.com/openapi.json --url https://api.example.com --out providers.json --replace
+
+# 清除覆盖；省略 --url 不会执行这个操作
+skill-cli import image --type=openapi --clear-url --out providers.json
+
+# 将已有定义切换到引用方式，也需要确认替换
+skill-cli import image --type=openapi --spec https://docs.example.com/openapi.json --reference --replace --out providers.json
+</code></pre>
+<p>默认快照导入在配置旁生成 <code>.skill-cli-specs/&lt;SHA-256&gt;.json</code>，保存原始规范字节，Provider 的 spec 指向该文件。只有重新导入并确认替换才会更新。引用导入的 spec 则直接指向原始 URL 或绝对本地文件，下一次加载提供方时读取当前定义，不增加另一套配置格式。常驻 Runtime 的现有缓存/会话生命周期仍适用；--refresh、plan/guard 或显式重载可触发重读。</p>
+<p>业务地址优先级：本次 --url → 保留的 Provider url → spec 的首个可用 servers 条目。支持 server 变量默认值。远程 spec 中相对 servers 按原始 spec URL 解析；快照自动保存 spec_base_url，避免保存到本地后丢失基准。缺少可用 servers 会返回 OPENAPI_URL_REQUIRED 并提示 --url；本地 spec 的相对 servers 也需要明确地址。--clear-url 遇到不可用 servers 会失败并保留旧配置。</p>
+<p>规范与地址在同一暂存配置中验证，全部通过才原子发布配置；任何一项失败都不切换地址或 spec。替换保留已有凭据绑定，旧快照不自动删除。使用 servers 作为目标时，凭据发给本次解析出的业务 origin；需要锁定凭据接收方时保留 --url。已解析业务地址也进入 plan 契约，servers 改变目标后旧 --expect-contract 会拒绝执行。</p>
+<p>可直接运行的本地例子与配置见 <a href="https://github.com/wolvever/skill-cli/blob/main/examples/openapi-import/README.md">examples/openapi-import</a>，无需外部账户。已有 Provider JSON 可直接通过 --config 或 config use 使用，不必再 import：</p>
+<pre><code class="language-bash">skill-cli --config examples/openapi-import/reference.json describe pets.getPet
+skill-cli config use examples/openapi-import/reference.json
+skill-cli call pets.getPet --string id=42
+</code></pre>
+<p>本地 spec/skill_files 相对配置文件解析；远程配置中的相对 spec 按配置 URL 解析。显式选中的源 origin 可以是内网 HTTP。下载文档派生的其他目标仍执行来源策略：同 origin 可访问，包括所选私网地址；其他目标必须通过公网地址检查，不允许远端配置隐式指定另一私网目标。需要其他内网业务地址时，用可信本地 Provider 配置明确设置。远程配置仍禁止 stdio/command、本机凭据绑定和本地技能文件。</p>
+<p>配置/spec 下载凭据由可信本地 config source-auth 按完整 origin（协议、主机、端口）绑定；业务凭据由 Provider headers 配置，目录调用用自己的 catalog 身份。不同 origin 不继承下载凭据，业务调用不继承 spec 下载令牌；重定向仍拒绝。HTTP 本身不加密，是否采用 HTTP 由调用方明确选择。OAuth 的授权与资源网络策略仍单独生效。</p>
 </section><section id="section-4"><h2 id="4">4. 搜索与检查</h2>
 <pre><code class="language-bash">skill-cli list
 skill-cli search &quot;documentation&quot; --providers
@@ -807,7 +860,7 @@ skill-cli auth status github --check
 skill-cli auth set github --from-env NEW_GITHUB_TOKEN --replace
 skill-cli auth delete github
 </code></pre>
-<p>第一条读取系统凭据并调用 API；第二条用可信环境提供的新令牌替换条目；第三条删除本地副本，不撤销上游令牌。也可在 stdio 的 env 值中使用 <code>${keyring:github}</code>。系统条目上限为 2,560 字节；keyring 请求头要求 HTTPS，回环 IP 的 HTTP 仅用于本机测试。</p>
+<p>第一条读取系统凭据并调用 API；第二条用可信环境提供的新令牌替换条目；第三条删除本地副本，不撤销上游令牌。也可在 stdio 的 env 值中使用 <code>${keyring:github}</code>。系统条目上限为 2,560 字节；keyring 请求头可用于明确选择的 HTTP(S) 业务目标；只向本次解析的业务 origin 发送，不交给 spec 下载端点或跨 origin 重定向。</p>
 <p>auth status 只报告本地来源就绪状态，不证明上游接受令牌。新 HTTP 请求重新读取凭据；已打开的流和 stdio 子进程需重启才能使用更新后的值。同一 OS 用户下的其他进程可能访问系统凭据，操作系统凭据存储不是 agent 的权限隔离边界。</p>
 <p>需要接入已安装、已登录的秘密管理器时，参见<a href="https://github.com/wolvever/skill-cli/blob/main/docs/credentials.md">凭据管理参考</a>。</p>
 <h3 id="github">个人账号示例：腾讯文档与 GitHub</h3>
@@ -1127,7 +1180,7 @@ skill-cli --proxy= list
 skill-cli proxy clear
 </code></pre>
 <p>显式 HTTP(S) 代理用于配置下载、可信本地配置指定的规范和 MCP/API/网关请求，以及升级下载；始终绕过 localhost/回环 IP。排除列表支持主机、域后缀、CIDR 和 *。代理 URL 不接受用户名、密码、查询或路径。</p>
-<p>无显式设置时沿用 Go 环境代理行为（HTTP_PROXY、HTTPS_PROXY、NO_PROXY）。清除设置不清除 shell 环境变量。保存的 no_proxy 配合显式代理使用。远程目录指定的服务与规范直接连接，并在实际连接时验证目标 IP，拒绝私网、回环和保留地址；仅回环 IP 来源的本地测试目录可连接回环服务。OAuth 保持直连；浏览器、stdio 子程序使用自身代理环境，不自动采用 CLI 保存的设置。</p>
+<p>无显式设置时沿用 Go 环境代理行为（HTTP_PROXY、HTTPS_PROXY、NO_PROXY）。清除设置不清除 shell 环境变量。保存的 no_proxy 配合显式代理使用。远程配置派生的服务与规范直接连接并校验目标地址；显式选择的源 origin 可访问自身，包括私网地址，回环测试来源也可访问回环服务，其他派生目标拒绝私网与保留地址。OAuth 保持直连；浏览器、stdio 子程序使用自身代理环境，不自动采用 CLI 保存的设置。</p>
 </section><section id="section-9"><h2 id="9">9. 常驻网关与缓存</h2>
 <p>先用现有秘密管理方式，在主机和调用端设置同一个随机 SKILL_CLI_GATEWAY_TOKEN，至少 24 字符。不要在共享终端打印令牌。</p>
 <pre><code class="language-bash"># 可信主机；事先使用 config use 选择配置
@@ -1632,7 +1685,7 @@ skill-cli stats --gateway http://127.0.0.1:8787
 <p>普通配置文件采用原子写入；新建目录/文件的目标权限为 0700/0600。Windows 的有效访问控制取决于 OS ACL，不能把 POSIX 模式位当作独立的 Windows 安全隔离。认证信息不自动写入规范快照；规范本身若含敏感示例，仍应由发布方清理。</p>
 <h3 id="_22">凭据怎样保护、何时会成为明文</h3>
 <figure class="architecture implementation"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 865" role="img" aria-labelledby="skill-cli-credentials-title skill-cli-credentials-desc">
-<title id="skill-cli-credentials-title">凭据在哪里解密、使用与保护</title><desc id="skill-cli-credentials-desc">凭据引用保存在配置，密钥存放于系统凭据库或可信宿主。Runtime 解析引用后在内存使用明文，通过 HTTPS Header 或可信 stdio 子进程环境传递。网关客户端只持有网关令牌。</desc>
+<title id="skill-cli-credentials-title">凭据在哪里解密、使用与保护</title><desc id="skill-cli-credentials-desc">凭据引用保存在配置，密钥存放于系统凭据库或可信宿主。Runtime 解析引用后在内存使用明文，通过 HTTP(S) Header 或可信 stdio 子进程环境传递。网关客户端只持有网关令牌。</desc>
 <defs><marker id="skill-cli-credentials-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10" fill="#537184"/></marker></defs>
 <style>text{font-family:system-ui,'Microsoft YaHei','PingFang SC',sans-serif;fill:#243b4a}.title{font-size:25px;font-weight:700}.heading{font-size:20px;font-weight:650}.detail{font-size:17px}.note{font-size:16px;fill:#4c6574}.line{fill:none;stroke:#537184;stroke-width:2;marker-end:url(#skill-cli-credentials-arrow)}rect{stroke:#9db2c0;stroke-width:1.3}</style>
 <rect x="1" y="1" width="1098" height="863" rx="12" fill="#fff"/>
@@ -1660,7 +1713,7 @@ skill-cli stats --gateway http://127.0.0.1:8787
 <path d="M820 339V383" class="line"/>
 <rect x="30" y="548" width="495" height="107" rx="8" fill="#f4f8fb"/>
 <text x="48" y="580" class="heading">远程 MCP / API</text>
-<text x="48" y="608" class="detail">通过 HTTPS 请求头发送给指定服务</text>
+<text x="48" y="608" class="detail">通过 HTTP(S) 请求头发送给业务 origin</text>
 <text x="48" y="633" class="detail">拒绝跨来源凭据转发与重定向</text>
 <rect x="575" y="548" width="495" height="107" rx="8" fill="#f4f8fb"/>
 <text x="593" y="580" class="heading">可信本地 MCP 子进程</text>
@@ -1676,7 +1729,7 @@ skill-cli stats --gateway http://127.0.0.1:8787
 <ol>
 <li><strong>保存时。</strong> auth set 从 stdin 或指定环境变量接收密钥，使用 go-keyring 写入当前 OS 用户的系统凭据服务。Windows 使用 Credential Manager，macOS 使用 Keychain，Linux/BSD 使用 D-Bus Secret Service。CLI 没有自建加密数据库或自管主密钥，存储保护由 OS 机制提供；失败时不回退明文文件。</li>
 <li><strong>引用时。</strong> 配置只写 <code>${keyring:name}</code> 或 <code>${VARIABLE}</code>。环境变量来源没有额外加密；command 来源调用已配置的秘密管理器，直接启动程序、不添加隐含 shell。远程目录不能指定读取本机环境变量、系统密钥或凭据命令，同步成文件后限制仍保留。</li>
-<li><strong>请求时。</strong> Resolver 在进程内得到明文，填入指定目的地址的 Header；stdio 将明文放入可信子进程环境。远程 HTTPS 保护传输，客户端拒绝重定向和跨来源凭据转发；keyring HTTP 绑定必须固定 HTTPS 地址，回环 IP 的 HTTP 仅用于本地测试。</li>
+<li><strong>请求时。</strong> Resolver 在进程内得到明文，填入指定目的地址的 Header；stdio 将明文放入可信子进程环境。HTTPS 保护传输；显式选择 HTTP 时不提供传输加密。客户端拒绝重定向和跨来源凭据转发；业务目标优先使用 url 覆盖，没有覆盖时按所选 spec 的 servers 解析。</li>
 <li><strong>OAuth 时。</strong> 使用 PKCE S256、回调 state/issuer 校验，并在请求前按需刷新。会话身份由配置来源/提供方、服务地址和 OAuth 配置派生 SHA-256 名称；这只是索引/隔离键，不是 token 加密。access/refresh token 和会话内容保存在 OS 凭据库。较大会话先做 Base64 编码再分块写入，最后发布索引；Base64 不是加密。</li>
 <li><strong>输出时。</strong> auth 管理命令不返回密钥，凭据后端失败不回传命令 stderr/失败 stdout；Header 值会检查控制字符。但服务端可能在工具结果中回显数据，stdio 子进程 stderr 也可能由其自身记录敏感内容，CLI 没有对所有业务响应与日志做通用秘密清洗。</li>
 </ol>

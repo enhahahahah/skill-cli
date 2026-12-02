@@ -56,7 +56,7 @@ After `skill-cli auth set github-work --from-env GITHUB_TOKEN`, use this provide
 }
 ```
 
-`github-work` names one item in the current OS user's `skill-cli` service namespace. `auth status github-work --check`, `auth set ... --replace` and `auth delete github-work` inspect readiness, rotate and remove that item without displaying its value. Keyring header references require a pinned HTTPS destination (loopback HTTP is allowed for tests). Remote catalogs cannot reference host environment variables or keyring items, including after config sync.
+`github-work` names one item in the current OS user's `skill-cli` service namespace. `auth status github-work --check`, `auth set ... --replace` and `auth delete github-work` inspect readiness, rotate and remove that item without displaying its value. Keyring header references use the resolved business HTTP(S) origin. An explicit provider URL pins that recipient; omitting it for OpenAPI follows the selected spec servers. Remote catalogs cannot reference host environment variables or keyring items, including after config sync.
 
 ## Sources and destination bindings
 
@@ -84,7 +84,7 @@ After `skill-cli auth set github-work --from-env GITHUB_TOKEN`, use this provide
 }
 ```
 
-An OpenAPI provider uses the same `bearer_credential` or `header_credentials` fields, plus `spec` and an explicit `url`. A token recipient cannot be selected by a spec's servers entry. Managed HTTP bindings require HTTPS; a literal loopback IP over HTTP is allowed for local fixtures. Redirects and cross-origin forwarding are refused. Duplicate/conflicting header bindings, routing-header bindings, unknown aliases and unsupported source fields fail configuration validation. Credentials cannot be supplied or rebound through a gateway invocation request.
+An OpenAPI provider uses the same credential bindings plus `spec`; `url` is an optional business-address override. Without it, the selected spec servers determine the recipient when the provider is loaded. Keep an explicit URL to pin the recipient. HTTP and HTTPS are accepted when explicitly selected; HTTP does not encrypt credentials. Redirects and cross-origin forwarding are refused. Duplicate/conflicting header bindings, routing-header bindings, unknown aliases and unsupported source fields fail configuration validation. Credentials cannot be supplied or rebound through a gateway invocation request.
 
 Secret-manager commands are **trusted operator configuration**, just like stdio server executables. They run directly with an argument array and no implicit shell, inherit the host environment, receive no stdin, and must print only the token. Their output is bounded to 64 KiB plus an optional final line ending; runtime is limited to ten seconds or the remaining request deadline, plus up to one second of pipe cleanup. Stdout on failure and stderr are discarded from diagnostics. The CLI does not install or authenticate `op`, `vault`, a cloud CLI or any other external manager. The example uses [1Password's `op read`](https://www.1password.dev/cli/reference/commands/read); adapt it to your existing noninteractive setup and do not put token values in command arguments.
 

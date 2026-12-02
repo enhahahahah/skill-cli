@@ -1,6 +1,6 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="skill-cli 技术设计：按需插件目录、三个 /api/v1/skills 接口、条件版本检查、内部模块与凭据边界。"><title>skill-cli 技术设计 · 架构与交互图</title><style>
 :root{--ink:#233e50;--muted:#5b7180;--line:#dce5eb;--blue:#165ea8}*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:24px}body{margin:0;color:var(--ink);background:#fff;font:16px/1.85 system-ui,"Microsoft YaHei",sans-serif}a{color:var(--blue);text-underline-offset:3px}header{border-bottom:1px solid var(--line);background:#f5f8fb}.bar{max-width:1160px;margin:auto;padding:17px 30px;display:flex;gap:24px;align-items:center}.brand{font:700 21px Consolas,monospace;text-decoration:none;color:var(--ink)}.bar span{color:var(--muted);font-size:14px}.bar a:last-child{margin-left:auto;font-size:14px}.page{max-width:1160px;margin:auto;padding:28px 30px 70px}main{max-width:1040px}h1{font-size:34px;line-height:1.5;font-weight:650;margin:10px 0 20px}h2{font-size:26px;line-height:1.6;margin:0 0 18px;font-weight:650}h3{font-size:20px;margin:26px 0 12px}p{margin:12px 0 19px}section{padding:30px 0;border-bottom:1px solid var(--line)}section:first-child{padding-top:0}.intro{font-size:13px;color:var(--muted)}.tools{display:flex;gap:12px;margin:18px 0}.tools input{flex:1;min-width:0;padding:8px 12px;border:1px solid #aebec9;border-radius:5px;font:inherit}button{font:14px system-ui;cursor:pointer;background:white;border:1px solid #b6c7d4;border-radius:5px;padding:8px 12px;color:var(--ink)}details{border:1px solid var(--line);border-radius:6px;background:#f8fafc;padding:16px 20px;margin:22px 0}summary{cursor:pointer;font-weight:650}nav{display:grid;grid-template-columns:1fr 1fr;gap:6px 22px;margin-top:13px}nav a{font-size:14px;text-decoration:none}pre{position:relative;overflow:auto;padding:42px 18px 18px;margin:20px 0 26px;border:1px solid var(--line);border-radius:6px;background:#f5f7fa;font:14px/1.7 Consolas,monospace}code{background:#eff3f6;padding:2px 4px;font:0.9em Consolas,monospace;border-radius:3px}pre code{font:inherit;background:none;padding:0}.copy{position:absolute;right:9px;top:7px;font-size:12px;padding:3px 10px}.table-wrap{overflow:auto}table{border-collapse:collapse;width:100%;font-size:14px;margin:18px 0 25px}th,td{border:1px solid var(--line);text-align:left;vertical-align:top;padding:10px 12px}th{background:#f4f7fa}.diagram{margin:24px 0;border:1px solid var(--line);border-radius:8px;padding:12px;overflow:auto;background:white}.diagram svg{display:block;width:100%;height:auto;min-width:680px}.zoom{display:block;margin:10px 0 0 auto;font-size:12px}li{margin:7px 0}dialog{width:min(1500px,96vw);max-height:94vh;padding:18px;border:1px solid var(--line);border-radius:9px}dialog::backdrop{background:#1a304bb8}dialog img{display:block;width:100%;height:auto}dialog .close{position:sticky;top:0;display:block;margin-left:auto;background:white;z-index:1}#empty{padding:15px;background:#fff5db}footer{color:var(--muted);font-size:13px;padding-top:25px}button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #81b4ef;outline-offset:3px}#notice{position:fixed;right:20px;bottom:20px;background:#243d50;color:#fff;border-radius:5px;padding:8px 15px}#notice:empty{display:none}@media(max-width:650px){.page,.bar{padding-left:17px;padding-right:17px}.bar{flex-wrap:wrap;gap:12px}nav{grid-template-columns:1fr}h1{font-size:28px}h2{font-size:23px}.tools{flex-wrap:wrap}.tools input{flex-basis:100%}pre{font-size:12px}.diagram{padding:6px}}@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}@media print{header,.tools,details,.copy,.zoom,dialog,#notice{display:none}.page{padding:0}section[hidden]{display:block!important}.diagram svg{min-width:0}.diagram{break-inside:avoid;border:0;padding:0}h2,h3{break-after:avoid}pre{white-space:pre-wrap;padding:12px}a{color:inherit}section{padding:20px 0}}
-</style></head><body><header><div class="bar"><a class="brand" href="#design">skill-cli</a><span>技术设计 / 架构与交互图</span><a href="expert-guide.html">使用手册</a></div></header><div class="page"><p class="intro">技术设计文档 · 现有实现与拟新增协议分开说明 · 2026-12-01</p><div class="tools"><input id="filter" type="search" aria-label="搜索设计章节" placeholder="搜索：API、版本、缓存、撤权、BM25…"><button id="print" type="button">打印 / 保存 PDF</button></div><details open><summary>图示索引（12 张）</summary><nav><a href="#figure-gateway-lazy-architecture">按需目录：先发现，再获取，再调用</a><a href="#figure-skill-cli-module-design">skill-cli 模块设计</a><a href="#figure-gateway-search-sequence">交互一：搜索摘要 → 选择一个 skill</a><a href="#figure-gateway-invoke-sequence">交互二：describe 读配置，call 走统一 invoke</a><a href="#figure-gateway-revision-sequence">交互五：读取后发生升级，拒绝旧版本调用</a><a href="#figure-gateway-delta-sequence">交互三：使用时检查版本，不批量同步</a><a href="#figure-gateway-cache-state">单 skill 缓存状态机</a><a href="#figure-gateway-auth-sequence">交互四：撤权后，缓存和 ETag 不能放行</a><a href="#figure-skill-cli-credentials">凭据在哪里解密、使用与保护</a><a href="#figure-skill-cli-source-network">私有来源和 OAuth 网络模块</a></nav></details><details><summary>文档目录</summary><nav><a href="#1">1. 目标与边界</a><a href="#2">2. 总体架构</a><a href="#3-skill-cli">3. skill-cli 内部模块</a><a href="#4">4. 第一阶段只提供三个接口</a><a href="#5">5. 搜索：只返回少量摘要</a><a href="#6-skill">6. 按需获取单个 skill</a><a href="#7">7. 调用插件：一个统一入口</a><a href="#8">8. 版本更新：按使用触发条件请求</a><a href="#9">9. 本地缓存与身份隔离</a><a href="#10">10. 现有模块、存储与密钥保护</a><a href="#11-cli">11. CLI 体验与错误处理</a><a href="#12">12. 验证标准与后续扩展</a><a href="#13-cli">13. CLI 可执行文件升级</a><a href="#oauth">OAuth 客户端扩展</a><a href="#openapi-swagger">OpenAPI 与 Swagger 输入兼容</a><a href="#oauth_1">私有来源认证与 OAuth 网络边界</a><a href="#agent-cli">Agent 入口与渐进式 CLI 接口</a><a href="#runtime_1">显式任务生命周期与 Runtime 租约</a><a href="#_3">结果处理与本地结果存储</a><a href="#_4">诊断与内存观测</a><a href="#_5">网关调用协议：身份、审批、去重与限流</a><a href="#_6">显式分页与网络策略的组合</a><a href="#_7">完整模块关系与执行路径</a><a href="#oauth_2">网关 OAuth 与短期身份</a></nav></details><p id="empty" hidden>没有找到匹配章节。</p><main id="design"><section><h1 id="skill-cli">skill-cli 技术设计：按需插件目录与版本管理</h1>
+</style></head><body><header><div class="bar"><a class="brand" href="#design">skill-cli</a><span>技术设计 / 架构与交互图</span><a href="expert-guide.html">使用手册</a></div></header><div class="page"><p class="intro">技术设计文档 · 现有实现与拟新增协议分开说明 · 2026-12-01</p><div class="tools"><input id="filter" type="search" aria-label="搜索设计章节" placeholder="搜索：API、版本、缓存、撤权、BM25…"><button id="print" type="button">打印 / 保存 PDF</button></div><details open><summary>图示索引（13 张）</summary><nav><a href="#figure-gateway-lazy-architecture">按需目录：先发现，再获取，再调用</a><a href="#figure-skill-cli-module-design">skill-cli 模块设计</a><a href="#figure-gateway-search-sequence">交互一：搜索摘要 → 选择一个 skill</a><a href="#figure-gateway-invoke-sequence">交互二：describe 读配置，call 走统一 invoke</a><a href="#figure-gateway-revision-sequence">交互五：读取后发生升级，拒绝旧版本调用</a><a href="#figure-gateway-delta-sequence">交互三：使用时检查版本，不批量同步</a><a href="#figure-gateway-cache-state">单 skill 缓存状态机</a><a href="#figure-gateway-auth-sequence">交互四：撤权后，缓存和 ETag 不能放行</a><a href="#figure-skill-cli-credentials">凭据在哪里解密、使用与保护</a><a href="#figure-openapi-import-flow">OpenAPI 导入与业务地址解析</a><a href="#figure-skill-cli-source-network">私有来源和 OAuth 网络模块</a></nav></details><details><summary>文档目录</summary><nav><a href="#1">1. 目标与边界</a><a href="#2">2. 总体架构</a><a href="#3-skill-cli">3. skill-cli 内部模块</a><a href="#4">4. 第一阶段只提供三个接口</a><a href="#5">5. 搜索：只返回少量摘要</a><a href="#6-skill">6. 按需获取单个 skill</a><a href="#7">7. 调用插件：一个统一入口</a><a href="#8">8. 版本更新：按使用触发条件请求</a><a href="#9">9. 本地缓存与身份隔离</a><a href="#10">10. 现有模块、存储与密钥保护</a><a href="#11-cli">11. CLI 体验与错误处理</a><a href="#12">12. 验证标准与后续扩展</a><a href="#13-cli">13. CLI 可执行文件升级</a><a href="#oauth">OAuth 客户端扩展</a><a href="#openapi">OpenAPI 导入、引用与独立业务地址</a><a href="#openapi-swagger">OpenAPI 与 Swagger 输入兼容</a><a href="#oauth_1">私有来源认证与 OAuth 网络边界</a><a href="#agent-cli">Agent 入口与渐进式 CLI 接口</a><a href="#runtime_1">显式任务生命周期与 Runtime 租约</a><a href="#_7">结果处理与本地结果存储</a><a href="#_8">诊断与内存观测</a><a href="#_9">网关调用协议：身份、审批、去重与限流</a><a href="#_10">显式分页与网络策略的组合</a><a href="#_11">完整模块关系与执行路径</a><a href="#oauth_2">网关 OAuth 与短期身份</a></nav></details><p id="empty" hidden>没有找到匹配章节。</p><main id="design"><section><h1 id="skill-cli">skill-cli 技术设计：按需插件目录与版本管理</h1>
 <p>本方案面向数千个插件：服务端搜索摘要，CLI 按需获取一个 skill 的 JSON 配置及其中操作定义，再调用目标操作。再次使用时通过条件请求检查版本，不同步整个目录。所有插件网关接口统一使用 <strong><code>/api/v1/skills</code></strong> 前缀，搜索写作 <code>GET /api/v1/skills?q=...</code>。</p>
 <p>三接口的可运行参考实现见 <a href="../examples/plugin-gateway/README.md">chi 插件网关最小示例</a>。它只演示单身份静态目录、ETag、revision 与输入 schema 校验；生产网关仍由独立项目承担。</p>
 <p>本文区分现有实现与拟新增协议。CLI 的本地配置、MCP/OpenAPI/HTTP 调用、BM25、Keyring、OAuth 和本机单身份网关已经实现；远端目录搜索、单 skill 下载、版本缓存及统一调用适配已在 CLI 实现；远端插件网关服务需要另行按契约部署，本文不表示生产网关已经上线。</p>
@@ -956,7 +956,7 @@ Content-Type: application/json
 <p>远程配置不得提供 <code>search_aliases</code>；全局远端目录查询原样交给网关。单 skill 本地检索使用汉字片段但不加载原生配置别名，避免目录模式隐式读取无关配置。别名是检索元数据，不是命令、环境变量模板或权限策略。调用仍需 describe/schema 检查和服务端鉴权。</p>
 <p>回归测试固定 30 个中文动作/对象查询和 15 个字面干扰/单字/无关负例，检查 Top1、Recall@5 与误召回，同时保留英文排序、拼写回退、完整 ID 优先测试；这些是受控词法测试，不代表实际模型任务成功率。</p>
 <figure class="diagram" id="figure-skill-cli-credentials"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 865" role="img" aria-labelledby="skill-cli-credentials-title skill-cli-credentials-desc">
-<title id="skill-cli-credentials-title">凭据在哪里解密、使用与保护</title><desc id="skill-cli-credentials-desc">凭据引用保存在配置，密钥存放于系统凭据库或可信宿主。Runtime 解析引用后在内存使用明文，通过 HTTPS Header 或可信 stdio 子进程环境传递。网关客户端只持有网关令牌。</desc>
+<title id="skill-cli-credentials-title">凭据在哪里解密、使用与保护</title><desc id="skill-cli-credentials-desc">凭据引用保存在配置，密钥存放于系统凭据库或可信宿主。Runtime 解析引用后在内存使用明文，通过 HTTP(S) Header 或可信 stdio 子进程环境传递。网关客户端只持有网关令牌。</desc>
 <defs><marker id="skill-cli-credentials-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10" fill="#537184"/></marker></defs>
 <style>text{font-family:system-ui,'Microsoft YaHei','PingFang SC',sans-serif;fill:#243b4a}.title{font-size:25px;font-weight:700}.heading{font-size:20px;font-weight:650}.detail{font-size:17px}.note{font-size:16px;fill:#4c6574}.line{fill:none;stroke:#537184;stroke-width:2;marker-end:url(#skill-cli-credentials-arrow)}rect{stroke:#9db2c0;stroke-width:1.3}</style>
 <rect x="1" y="1" width="1098" height="863" rx="12" fill="#fff"/>
@@ -984,7 +984,7 @@ Content-Type: application/json
 <path d="M820 339V383" class="line"/>
 <rect x="30" y="548" width="495" height="107" rx="8" fill="#f4f8fb"/>
 <text x="48" y="580" class="heading">远程 MCP / API</text>
-<text x="48" y="608" class="detail">通过 HTTPS 请求头发送给指定服务</text>
+<text x="48" y="608" class="detail">通过 HTTP(S) 请求头发送给业务 origin</text>
 <text x="48" y="633" class="detail">拒绝跨来源凭据转发与重定向</text>
 <rect x="575" y="548" width="495" height="107" rx="8" fill="#f4f8fb"/>
 <text x="593" y="580" class="heading">可信本地 MCP 子进程</text>
@@ -1109,6 +1109,154 @@ skill-cli call github.get_me
 <p>固定版本 MCP SDK 不暴露 device_authorization_endpoint 且要求 PKCE。客户端从同一有界响应捕获该扩展；仅当 issuer 严格一致且公布设备端点时，允许解码设备专用元数据，随后验证所有实际使用端点。浏览器 Login 仍单独要求 authorization_endpoint 与 S256，不能借设备元数据绕过 PKCE。所有连接沿用地址验证。设备模式不监听回调，但预注册配置仍要求 redirect_url。</p>
 <p>显式 auth logout --revoke 实施 RFC7009：重取元数据并验证存储会话的 issuer/resource，撤销 refresh 和 access token 后才删除 OS 会话。无撤销端点、认证方法不兼容、重定向、网络/上游错误均明确失败，保留本地数据；部分远端撤销不会回滚，也不会自动重放业务调用。普通 logout 不增加远端请求。撤销端点成功只表示接受请求，不证明其他授权全部失效。</p>
 <p>协议参考：<a href="https://www.rfc-editor.org/rfc/rfc8628">RFC8628</a>、<a href="https://www.rfc-editor.org/rfc/rfc7009">RFC7009</a>。</p>
+</section><section><h2 id="openapi">OpenAPI 导入、引用与独立业务地址</h2>
+<figure class="diagram" id="figure-openapi-import-flow"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 700" role="img" aria-labelledby="openapi-import-flow-title openapi-import-flow-desc">
+<title id="openapi-import-flow-title">OpenAPI 导入与业务地址解析</title><desc id="openapi-import-flow-desc">来源验证后选择快照或引用；业务地址覆盖独立保存。</desc>
+<defs><marker id="openapi-import-flow-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10" fill="#527589"/></marker></defs>
+<style>text{font-family:system-ui,'Microsoft YaHei','PingFang SC',sans-serif;fill:#203c4e}.title{font-size:25px;font-weight:700}.heading{font-size:20px;font-weight:650}.detail{font-size:17px}.note{font-size:16px;fill:#506d7e}.line{fill:none;stroke:#527589;stroke-width:2;marker-end:url(#openapi-import-flow-arrow)}rect{stroke:#9bb3c3;stroke-width:1.3}</style>
+<rect x="1" y="1" width="1118" height="698" rx="12" fill="white"/>
+<text x="30" y="42" class="title">OpenAPI 导入与业务地址解析</text>
+<rect x="30" y="80" width="510" height="110" rx="8" fill="#f4f8fb"/>
+<text x="47" y="111" class="heading">定义来源 · --spec</text>
+<text x="47" y="140" class="detail">本地文件 / HTTP(S) URL</text>
+<text x="47" y="165" class="detail">下载凭据只绑定来源 origin</text>
+<rect x="580" y="80" width="510" height="110" rx="8" fill="#f4f8fb"/>
+<text x="597" y="111" class="heading">业务地址 · --url / --clear-url</text>
+<text x="597" y="140" class="detail">传入：更新覆盖；省略：保留旧值</text>
+<text x="597" y="165" class="detail">清除覆盖后跟随 servers</text>
+<path d="M285 190V230H420V250" class="line"/>
+<path d="M835 190V230H700V250" class="line"/>
+<rect x="180" y="250" width="760" height="100" rx="8" fill="#edf7f4"/>
+<text x="197" y="281" class="heading">暂存候选配置 · 全部校验后发布</text>
+<text x="197" y="310" class="detail">--replace 仅确认替换定义；不调用业务 API</text>
+<text x="197" y="335" class="detail">失败保留旧配置与旧地址</text>
+<path d="M420 350V380H285V400" class="line"/>
+<path d="M700 350V380H835V400" class="line"/>
+<rect x="30" y="400" width="510" height="105" rx="8" fill="#f4f8fb"/>
+<text x="47" y="431" class="heading">默认快照</text>
+<text x="47" y="460" class="detail">.skill-cli-specs/&lt;SHA-256&gt;.json</text>
+<text x="47" y="485" class="detail">spec_base_url 保留远程相对地址基准</text>
+<rect x="580" y="400" width="510" height="105" rx="8" fill="#f4f8fb"/>
+<text x="597" y="431" class="heading">--reference 引用</text>
+<text x="597" y="460" class="detail">原始 URL / 绝对本地文件</text>
+<text x="597" y="485" class="detail">下一次加载时读取当前定义</text>
+<path d="M285 505V540H420V565" class="line"/>
+<path d="M835 505V540H700V565" class="line"/>
+<rect x="30" y="565" width="1060" height="100" rx="8" fill="#edf4fc"/>
+<text x="47" y="596" class="heading">Runtime · 解析业务 origin → 认证 → 执行一次</text>
+<text x="47" y="625" class="detail">优先 url 覆盖，否则选择可用 servers；业务凭据不用于下载</text>
+<text x="47" y="650" class="detail">实际目标进入 plan 契约；servers 改变目标时拒绝旧契约</text>
+</svg><button class="zoom" type="button">放大图示</button></figure>
+<h3 id="_3">参数与状态转换</h3>
+<table>
+<thead>
+<tr>
+<th>输入</th>
+<th>新 Provider</th>
+<th>已有 OpenAPI Provider</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>--spec SOURCE</td>
+<td>必填；读取并验证来源</td>
+<td>提交就表示替换定义，必须 --replace</td>
+</tr>
+<tr>
+<td>--url URL</td>
+<td>可选；保存业务地址覆盖</td>
+<td>独立更新覆盖，不需要 --replace</td>
+</tr>
+<tr>
+<td>省略 --url</td>
+<td>无覆盖，按 servers 推导</td>
+<td>保留旧覆盖；原本也无覆盖则按 servers 推导</td>
+</tr>
+<tr>
+<td>--clear-url</td>
+<td>可与首次 spec 一起使用</td>
+<td>删除覆盖，重新按 servers 推导；与 --url 互斥</td>
+</tr>
+<tr>
+<td>--reference</td>
+<td>spec 指向原始 URL / 绝对本地文件</td>
+<td>改变定义保存方式也提交 spec 并确认 --replace</td>
+</tr>
+</tbody>
+</table>
+<p>OpenAPI 的 --replace 只确认定义更新，不是“允许修改任意 Provider 属性”的总开关。MCP 的连接配置替换仍沿用其原有确认方式；OpenAPI 与 MCP 不能互相覆盖类型。引用模式不增加另一套 Provider 格式，也不额外登记全部工具 schema。</p>
+<h3 id="_4">两种定义保存方式</h3>
+<p>默认快照把原始规范字节保存在配置旁 <code>.skill-cli-specs/&lt;SHA-256&gt;.json</code>，Provider.spec 指向该文件；原文件变动不影响已有快照。引用导入不写快照，Provider.spec 保存原始 URL 或绝对本地路径。两者导入时都验证实际读取的那份字节，不进行第二次下载来决定最终保存的定义。</p>
+<table>
+<thead>
+<tr>
+<th>Provider 字段</th>
+<th>职责</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>spec</td>
+<td>定义位置：不可变快照或动态来源引用</td>
+</tr>
+<tr>
+<td>spec_base_url</td>
+<td>远程定义的原始 URL；快照需要它解析相对 servers，不是业务地址覆盖</td>
+</tr>
+<tr>
+<td>url</td>
+<td>可选的业务地址覆盖；没有时由当前规范推导</td>
+</tr>
+<tr>
+<td>headers / 凭据引用</td>
+<td>业务认证，仅发送给本次解析的业务 origin</td>
+</tr>
+<tr>
+<td>source-auth 来源绑定</td>
+<td>可信本地下载认证，按来源的协议/主机/端口匹配，不来自远端文档</td>
+</tr>
+</tbody>
+</table>
+<p>servers 按规范顺序选择首个可用 HTTP(S) 地址，使用 server 变量默认值。绝对 URL 直接使用；相对 URL 按原始远程 spec URL 解析，本地规范的相对地址需提供 --url。没有可用地址时返回 OPENAPI_URL_REQUIRED 并提示 --url。Swagger 2.0 先规范化，其 host/schemes/basePath 进入同一流程。</p>
+<p>引用的“动态”发生在下一次加载 Provider 时。常驻 Runtime 继续使用已有的加载、缓存、--refresh 与管理重载机制，不在每次调用中隐藏地重建连接。plan/guard 会读取新定义；契约摘要加入实际解析出的业务地址，避免仅 servers 变化时旧契约仍通过。需要固定目标或固定秘密接收方时，使用 url 覆盖。</p>
+<h3 id="_5">验证与原子发布</h3>
+<ol>
+<li>读取目标配置并检查 Provider 类型、参数组合及 --replace。</li>
+<li>在内存候选 Provider 中应用 url / clear-url 和新 spec 来源。</li>
+<li>读取有大小上限的规范，暂存同一份字节；验证配置、schema、servers 与操作映射，不执行业务操作。</li>
+<li>快照模式写入内容寻址文件，再通过 AtomicWrite 一次发布完整 Provider 配置。引用模式直接发布来源引用。</li>
+</ol>
+<p>任一步验证失败均不改变已发布配置，因此不能出现“新 spec 无效但业务地址已经切换”。写入最终配置失败时，原配置仍有效，可能留下尚未被引用的快照；它不影响调用，不自动删除历史快照。不同来源的凭据绑定、已有业务 Header 和其他 Provider 配置保持不变。</p>
+<h3 id="http">HTTP 地址与来源边界</h3>
+<p>显式选择的配置下载、spec 下载、--catalog 入口及业务地址均接受 HTTP/HTTPS、域名、IPv4/IPv6 和自定义端口。来源 URL 仍拒绝内嵌用户信息、查询参数、片段与重定向；catalog 入口仍固定 <code>/api/v1/skills</code>。HTTP 不提供传输加密，采用哪种协议由调用方明确选择。</p>
+<p>远程配置中的相对 spec 按配置 URL 解析。派生目标仍保留来源约束：所选 origin 可连接自身地址，包括私网 DNS/IP；跨 origin 的派生目标需通过公网 IP 检查，不能由下载内容暗中选择其他私网目标。已有回环测试来源可以访问回环测试服务。若需要另一个内网业务 origin，在可信本地配置中明确提供 URL。派生连接保留直接 DNS 检查，不把代理 DNS 当作已验证的目标。</p>
+<p>下载认证和业务认证分开解析。配置/spec 的 source-auth 只用于匹配的下载 origin；远端文档不能调用另一个 origin 的本机凭据绑定。Provider headers 的 env/keyring 值在业务请求阶段读取，不转交给 spec 下载。业务客户端拒绝跨 origin 凭据转发；OAuth 继续使用自己的授权和资源网络策略，HTTP 支持不自动放宽 OAuth issuer/私网规则。</p>
+<h3 id="_6">聚合网关也是协议目标</h3>
+<table>
+<thead>
+<tr>
+<th>网关对外协议</th>
+<th>CLI 接入方式</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>普通 OpenAPI 路径，例如 POST /images</td>
+<td>作为 OpenAPI Provider；import 或引用其规范即可</td>
+</tr>
+<tr>
+<td>单个统一 /invoke</td>
+<td>网关自己的 OpenAPI 描述 envelope、路径、请求和响应；普通 import 只能发现这个公开操作</td>
+</tr>
+<tr>
+<td>需要按 skill/operation 发现与强类型调用</td>
+<td>Skill 定义提供每个 operation 的 schema，通过 --catalog 的三接口下载与调用</td>
+</tr>
+</tbody>
+</table>
+<p>统一 /invoke 的普通 OpenAPI 不会自动展开隐藏的上千个操作，也不会猜测它们的参数。网关可将三接口的按操作请求适配到自己的 /invoke；服务端仍验证 Skill schema、权限和版本。第三方 API 可以直连，聚合网关也可作为普通 API 目标，不要求全部服务先包装成 MCP。</p>
+<p>MCP 通常只保存连接配置，工具定义实时发现。未来 GraphQL/gRPC 可按同一原则使用自省/反射或静态定义引用；这不是本轮新增的协议实现。</p>
+<p>实现入口：internal/cli/import_openapi.go、internal/capability/openapi.go、internal/hostutil/network.go 与 internal/catalog/client.go。可运行配置见 <a href="../examples/openapi-import/README.md">examples/openapi-import</a>。</p>
 </section><section><h2 id="openapi-swagger">OpenAPI 与 Swagger 输入兼容</h2>
 <p>OpenAPI 3.0/3.1 JSON/YAML 继续由 kin-openapi 解析。Swagger 2.0 先通过 openapi2.UnmarshalFromData 与 openapi2conv.ToV3WithLoader 规范化到 3.0.3，再走相同的发现、describe 内部引用打包、schema 校验、请求构造、dry-run 和凭据检查；不新增依赖或另一条执行路径。版本头拒绝同时出现 swagger/openapi，所有 loader 禁用外部引用。来源下载不发送 provider 密钥。服务地址来自显式配置或规范 server/Swagger host+basePath，继续执行既有目标约束；规范 securityDefinitions 不自动认证。</p>
 <p>转换前将 Swagger query 数组省略的 collectionFormat 显式设为 csv，防止转换器默认 form/explode 改变原意；支持 csv/multi/ssv/pipes，拒绝 tsv/未知值，非 query 数组只支持 csv。Swagger formData 明确拒绝，可迁移到已有 OpenAPI multipart 内联文本接口。内部 definitions/parameters 引用保留并在转换器内解析，外部网络/文件引用不读取。</p>
@@ -1135,7 +1283,7 @@ reload → 新 generation              旧 generation → 租约归零后关闭
 <p>状态为 queued/running/cancelling/succeeded/failed/cancelled/unknown。运行后的网络不确定性、取消和超时标记 unknown，同时保留原错误码；failed 也不表示业务回滚。wait 完成后重新查询存在性/TTL，避免调度延迟绕过过期限制；轮询截止不取消业务。结果按原始 envelope 序列化保存，显式 wait 返回 task+result，保留原 isError/业务错误及非零退出。结果预算不足时不保留完整载荷，result_available=false 并返回 TASK_RESULT_UNAVAILABLE，禁止为输出重放调用。</p>
 <p>默认 workers2/queue16/records128、排队 JSON8MiB、结果 JSON32MiB；参数有数量/时间/字节上限。TTL 从真实终态开始，按本机时钟惰性回收；deadline 从接收开始，包含排队。序列化预算不是 RSS 上限，保留的 Runtime 代次可能另占资源。元数据只含固定形状 ID、状态、时间、代次、经过校验的 request_id、结果可用性与错误码，不含目标、参数、URL 或凭据。后台只复制合法 request_id，不继承客户端取消或其他任意 context 值。</p>
 <p>task ID 含每次启动的随机32hex和任务随机32hex。崩溃、重启、过期或其他实例 ID 均 TASK_UNKNOWN，不持久化恢复，不自动重发。网关仍为单配置、单可信身份，共享令牌不隔离 agent 或租户。配置代次不冻结动态凭据、schema 和上游数据，expect-contract 仍可在 worker 调用前约束契约。tasks 不扩展远端目录协议，结果可由客户端已有 select/output-file/store-result 处理。</p>
-</section><section><h2 id="_3">结果处理与本地结果存储</h2>
+</section><section><h2 id="_7">结果处理与本地结果存储</h2>
 <p>统一 CLI 输出入口在 native、local gateway、remote catalog 执行之后处理输出。internal/outputs 提供有界 JSON Pointer 投影、私有文件暂存和原子发布；internal/resultstore 负责 OS 用户/不可变 profile ID 分区、随机句柄、TTL、配额和跨进程文件锁。协议 Runtime 不依赖结果存储；默认没有结果磁盘写入。</p>
 <pre><code class="language-text">协议执行 → 原始 envelope → 有界投影 → stdout JSON
                                   ├→ 私有原子文件 → stdout 回执
@@ -1146,11 +1294,11 @@ result get → 长度/摘要/envelope 检查 → 同一投影与输出入口
 <p>输出文件在同一目录暂存、设置0600/当前 Windows 用户受保护ACL、写入和Sync后发布。默认使用硬链接发布保证并发无覆盖；显式 overwrite 才原子替换普通目标，符号链接拒绝。已知路径/权限/最低配额问题先探测；调用后的故障回执包含原始结果状态与 invocation_attempted（仅指命令尝试），明确提示不能为输出重放修改操作。</p>
 <p>结果目录为 UserCacheDir/skill-cli/results/<SHA256(profileID-or-default)>/（SKILL_CLI_HOME 覆盖基础目录）。每条记录是有界 JSON 元数据头、换行、完整 envelope 载荷；头只含版本、ref、字节数、创建/过期时间、SHA256。句柄仅 result_+32位随机十六进制，不含服务端路径。list/quota/TTL 仅读元数据头和文件大小，get 才读取并校验载荷，避免 list 载入所有大结果。private目录/文件权限不等于加密或隔离同 OS 用户/管理员；profile 分区防止误混用，不是强安全边界。</p>
 <p>TTL 默认24小时、范围1秒至7天，按本机时钟在被访问分区中惰性清理，不承诺时点擦除。删除/重建profile留下的旧ID分区需操作者维护，没有根目录级后台清理或全局配额；单profile默认256MiB、上限1GiB、最多4096项，异常普通暂存文件同样计费，未知非普通路径失败。损坏头计入配额并可按ref删除；payload摘要在get时核验。配额不足不淘汰未过期记录。存储使用现有 flock 协调同profile跨进程操作，不使用 SQLite、数据库服务或后台线程。OS凭据不会被枚举写入元数据，但调用结果可能自行含有敏感内容，显式保存意味着落盘该载荷。远端撤权不删除本地副本。</p>
-</section><section><h2 id="_4">诊断与内存观测</h2>
+</section><section><h2 id="_8">诊断与内存观测</h2>
 <p><code>doctor</code> 在 CLI 层组合配置校验、PATH 查找与显式元数据探测。默认不访问网络、不解析凭据、不启动子进程；指定 <code>--connect</code> 后复用当前配置 / 本机网关 / 远端目录的既有客户端与授权边界。普通 HTTP 提供方不发送试探业务请求。检查结果区分 ready、failed、not_checked，不能把元数据可用等同于业务授权。</p>
 <p>本机 invoke 在 Host、Origin、方法与令牌检查通过后，接收合法的 32 位十六进制诊断 request ID，否则生成新的 ID；通过 context 传入协议适配器，并在响应头返回同一 ID。日志只保留受限动作名、稳定错误码、耗时和诊断 ID，不记录参数、目标或错误原文。</p>
 <p>Runtime 按有限动作名统计并发数、错误、总 / 最大耗时及固定八桶直方图。目录缓存按内部查找统计全局命中 / 未命中 / 绕过（并发复查可能使一次操作产生多次计数）、当前序列化字节与条目数；不增加按租户、凭据或工具名的高基数标签。快照在锁内复制，调用者不能修改内部计数。延迟桶为互斥区间，所有已完成请求之和等于桶计数之和，不把桶统计伪装成精确 P95/P99。进程退出或 Runtime 换代后统计重新开始；持久审计、聚合和多租户监控由独立网关负责。</p>
-</section><section><h2 id="_5">网关调用协议：身份、审批、去重与限流</h2>
+</section><section><h2 id="_9">网关调用协议：身份、审批、去重与限流</h2>
 <p>本仓库实现 CLI 客户端和可验证的协议契约，<a href="gateway-protocol.openapi.json">OpenAPI 契约</a> 供独立网关项目对接。外部接口保持三个：<code>GET /api/v1/skills?q=...</code>、<code>GET /api/v1/skills/{skill_id}</code>、<code>POST /api/v1/skills/{skill_id}/invoke</code>。不新增 CLI 内的生产租户服务、凭据代理或审批服务。</p>
 <figure class="diagram" id="figure-gateway-invocation-contract"><svg xmlns="http://www.w3.org/2000/svg" width="1040" height="450" viewBox="0 0 1040 450"><rect width="1040" height="450" fill="#f6f9fc"/><g font-family="Microsoft YaHei, sans-serif" fill="#153343"><text x="30" y="42" font-size="24" font-weight="bold">skill-cli 与独立插件网关：一次调用与确认</text><g fill="#e0eef4" stroke="#95afbd"><rect x="35" y="85" width="260" height="290" rx="12"/><rect x="375" y="85" width="310" height="290" rx="12"/><rect x="760" y="85" width="245" height="290" rx="12"/></g><g font-size="17"><text x="60" y="120" font-weight="bold">CLI · 调用方</text><text x="60" y="160">读取临时身份 / Keyring</text><text x="60" y="198">describe → 参数 / 契约校验</text><text x="60" y="236">生成或显式复用调用 ID</text><text x="60" y="274">可选外部审批凭据</text><text x="60" y="330">保留 meta；不自动重放</text><text x="398" y="120" font-weight="bold">独立网关 · 服务端权威</text><text x="398" y="160">实时授权 / revision 策略</text><text x="398" y="198">审批绑定身份、操作和参数</text><text x="398" y="236">持久去重 / ID 冲突拒绝</text><text x="398" y="274">上游凭据 / 审计 / 限流</text><text x="398" y="330">匹配 ID + recorded / replayed</text><text x="782" y="120" font-weight="bold">插件服务</text><text x="782" y="180">MCP / HTTP / OpenAPI</text><text x="782" y="222">执行业务操作</text><text x="782" y="264">返回业务结果</text></g><g stroke="#4a7c92" stroke-width="3"><path d="M300 215h65m-10-8 10 8-10 8M690 215h60m-10-8 10 8-10 8" fill="none"/></g><text x="35" y="420" font-size="17">三个 API 不变；调用 ID 无服务端确认时为 not_confirmed，超时不等于未执行。</text></g></svg><button class="zoom" type="button">放大图示</button></figure>
 <table>
@@ -1191,12 +1339,12 @@ result get → 长度/摘要/envelope 检查 → 同一投影与输出入口
 <p>服务端必须在同一身份上下文中，把调用 ID 绑定 skill、operation、revision、规范化参数摘要；相同 ID 不同输入应拒绝。审批证明还应绑定这些字段、有效期和授权范围。网关持久化幂等记录、定义保留期限、验证版本策略并记录审计；客户端既不代替这些检查，也不把 recorded 理解为业务成功。<code>replayed</code> 表示网关返回已记录结果，不表示 CLI 再执行一次。</p>
 <p>临时令牌在每次创建客户端时解析，客户端存活期间不更换认证上下文；目录缓存按网关 URL 与令牌摘要隔离，避免带着旧身份缓存切换主体。CLI 不自动请求或刷新独立网关的令牌。供应商 MCP OAuth 的刷新仍由原有 OAuth 模块负责。</p>
 <p>权限和版本检查先于业务调用。409 REVISION_CHANGED 按契约表示未执行，CLI 重新读取定义供检查但不自动重放。超时、断网、5xx 与缺少去重确认都不能推断业务未执行。白名单元数据及结构化结果会脱敏本次网关令牌与审批证明；上游原始错误正文和任意提示不直接回显。持久审计与多租户强隔离属于独立网关的职责。</p>
-</section><section><h2 id="_6">显式分页与网络策略的组合</h2>
+</section><section><h2 id="_10">显式分页与网络策略的组合</h2>
 <p>HTTP/OpenAPI 的 GET 只有显式指定 <code>--paginate</code> 且存在分页映射时才逐页执行。分页通过独立 HTTP/1 连接读取每页，关闭连接复用，防止 Go HTTP 客户端在复用连接丢失响应时透明重放 GET。普通请求和 MCP 元数据/会话仍可以复用连接，不受分页设置影响。OAuth MCP 的 HTTP/SSE 资源连接继续走校验 origin、CA、代理与地址策略的 ResourceTransport；OAuth 资源与分页的组合明确拒绝，不以普通 HTTP 传输覆盖认证网络策略。分页结果再经过统一 JSON Pointer 筛选、有界输出和 profile 分区结果存储。</p>
-</section><section><h2 id="_7">完整模块关系与执行路径</h2>
+</section><section><h2 id="_11">完整模块关系与执行路径</h2>
 <figure class="diagram" id="figure-skill-cli-execution-modules"><svg xmlns="http://www.w3.org/2000/svg" width="1160" height="1050" viewBox="0 0 1160 1050"><defs><marker id="skill-cli-execution-modules-a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8" fill="#52798b"/></marker></defs><rect width="1160" height="1050" fill="#f5f9fc"/><g font-family="Microsoft YaHei, sans-serif" fill="#153342"><text x="28" y="40" font-size="25" font-weight="bold">skill-cli 模块关系：入口、执行与输出</text><g fill="white" stroke="#a5bac5" stroke-width="1.5"><rect x="30" y="65" width="1100" height="80" rx="10"/><rect x="30" y="175" width="1100" height="95" rx="10"/><rect x="30" y="315" width="350" height="95" rx="10"/><rect x="405" y="315" width="350" height="95" rx="10"/><rect x="780" y="315" width="350" height="95" rx="10"/><rect x="30" y="450" width="725" height="185" rx="10" fill="#eaf5f3"/><rect x="30" y="645" width="725" height="90" rx="10" fill="#fff7e6"/><rect x="780" y="450" width="350" height="140" rx="10" fill="#eef0fc"/><rect x="780" y="620" width="350" height="115" rx="10"/><rect x="30" y="775" width="1100" height="110" rx="10"/><rect x="30" y="925" width="535" height="90" rx="10"/><rect x="590" y="925" width="540" height="90" rx="10"/></g><g font-size="17"><text x="50" y="95" font-weight="bold">Agent / 脚本 / 人工终端 · 通用 Skill</text><text x="50" y="124">capabilities 按需查看命令参数 → search 找能力 → describe 取 schema → call / request 显式执行</text><text x="50" y="206" font-weight="bold">CLI 前端 · internal/cli · Cobra</text><text x="50" y="234">配置档案与来源 / 参数解析 / 契约检查 / 模式路由 · 来源和凭据引用由可信本地配置决定</text><text x="50" y="257">命令输出统一处理；不会把远端 skill JSON 当成本地可执行配置</text><text x="50" y="346" font-weight="bold">直接执行：本机配置</text><text x="50" y="378">CLI → Capability Runtime</text><text x="425" y="346" font-weight="bold">常驻执行：回环网关</text><text x="425" y="378">认证 RPC → 同类 Runtime</text><text x="800" y="346" font-weight="bold">远端目录：internal/catalog</text><text x="800" y="378">客户端 → 三个 /api/v1/skills API</text><text x="50" y="480" font-weight="bold">Capability Runtime · 统一本机调用生命周期</text><text x="50" y="516">发现与搜索：MCP / spec → 摘要；自写 Go BM25 + 中文分词</text><text x="50" y="549">凭据与 OAuth：go-keyring / env / command / 安全网络策略</text><text x="50" y="582">协议适配：官方 MCP Go SDK / kin-openapi / net/http</text><text x="50" y="615">内存状态：提供方实例、MCP 会话、匿名元数据 JSON + TTL</text><text x="50" y="670" font-weight="bold">serve 可选任务包装层 · internal/taskqueue</text><text x="50" y="700">有界内存队列 → 接受时租用 Runtime 代次 → 执行一次</text><text x="50" y="726">status / wait / cancel；重启不重发，取消不等于业务撤销</text><text x="800" y="480" font-weight="bold">独立生产插件网关</text><text x="800" y="515">目录搜索 / 按需配置 / invoke</text><text x="800" y="548">租户权限 / 审批 / 持久去重</text><text x="800" y="576">上游密钥 / 临时身份 / 审计</text><text x="800" y="649" font-weight="bold">外部服务</text><text x="800" y="681">MCP / HTTP API / 本机 stdio</text><text x="800" y="711">最终业务权限由服务端检查</text><text x="50" y="806" font-weight="bold">统一结果层 · internal/outputs + internal/resultstore</text><text x="50" y="837">JSON envelope → RFC6901 筛选 → stdout；可显式原子导出文件或保存私有、限时、限额结果句柄</text><text x="50" y="867">保留业务错误、调用确认与恢复 ID；输出失败不触发重新调用</text><text x="50" y="955" font-weight="bold">持久化 · 无 SQLite / 无磁盘 BM25 索引</text><text x="50" y="984">settings / 导入规范 / 身份目录缓存 / 可选结果存储</text><text x="610" y="955" font-weight="bold">系统凭据库与诊断</text><text x="610" y="984">密钥与 OAuth 会话由 OS 管理；日志和统计省略秘密</text></g><g stroke="#52798b" stroke-width="2.5" fill="none" marker-end="url(#skill-cli-execution-modules-a)"><path d="M580 145v28M205 270v42M580 270v42M955 270v42M205 410v37M580 410v37M955 410v37M755 575h22M740 646v-9M955 590v27M30 575H15V825H28M580 735v37M955 735v37M300 885v37M850 885v37"/></g></g></svg><button class="zoom" type="button">放大图示</button></figure>
 <p>Runtime 是本机协议执行的编排器，发现、凭据与协议适配为其提供服务；它不是命令前端、任务队列或结果存储的总称。CLI 根据选定来源选择三条路径：直接调用 Runtime，通过回环 RPC 调用同类常驻 Runtime，或通过 internal/catalog 调用独立生产网关。远端目录模式不把下载的 skill 当成本地 ProviderConfig 执行。</p>
-<h3 id="_8">可独立部署的真实服务参考网关</h3>
+<h3 id="_12">可独立部署的真实服务参考网关</h3>
 <p><a href="../examples/service-gateway/README.md">examples/service-gateway</a> 是独立 Go module，使用 chi 与标准库，不依赖本仓库的 internal 包，也不链接进 CLI 二进制。它把三个 <code>/api/v1/skills</code> 接口映射到可信主机 <code>skill-cli serve</code> 的 <code>/v1/invoke</code>。这是单身份集成参考；生产服务的多租户授权、审计、审批、凭据签发和持久幂等仍由独立项目实现。</p>
 <pre><code class="language-text">Agent CLI（仅前端令牌）
   │ GET /api/v1/skills?q=github           摘要搜索，无上游连接

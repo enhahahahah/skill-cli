@@ -89,7 +89,7 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 	root.PersistentFlags().StringVar(&o.catalogURL, "catalog", "", "Remote skill collection URL, e.g. https://gateway.example.com/api/v1/skills")
 	root.PersistentFlags().StringVar(&o.catalogTokenEnv, "catalog-token-env", "", "Environment variable containing a temporary gateway token; exclusive with catalog-credential")
 	root.PersistentFlags().StringVar(&o.catalogCredential, "catalog-credential", "", "OS keyring alias for the gateway bearer token")
-	root.PersistentFlags().StringVar(&o.config, "config", "skill-cli.json", "Local/HTTPS provider configuration; overrides the saved source")
+	root.PersistentFlags().StringVar(&o.config, "config", "skill-cli.json", "Local/HTTP(S) provider configuration; overrides the saved source")
 	root.PersistentFlags().StringVar(&o.proxy, "proxy", "", "HTTP(S) proxy override; credentials in the URL are not accepted")
 	root.PersistentFlags().StringVar(&o.noProxy, "no-proxy", "", "Comma-separated proxy bypass hosts/domains/IP ranges")
 	root.PersistentFlags().BoolVar(&o.trace, "trace", false, "Emit a bounded invocation trace on stderr, without arguments or credentials")

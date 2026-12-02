@@ -7,6 +7,7 @@
 | 7 个真实服务，逐个直接调用 | [real-services/](real-services/README.md)：每个服务一个 JSON，另有 [all.json](real-services/all.json) | 安装依赖、准备凭据、发现/检查/调用；无需启动插件网关 |
 | 真实服务经三个目录接口调用 | [service-gateway/runtime.json](service-gateway/runtime.json)、[gateway.json](service-gateway/gateway.json) | [chi 网关部署与 Bash / PowerShell 调用](service-gateway/README.md) |
 | 无凭据本地 MCP / SSE / OpenAPI / HTTP | [demo.json](demo.json) | [完整手册](../docs/usage.zh-CN.md)，服务端 `go run ./examples/demo-server --listen 127.0.0.1:8080` |
+| OpenAPI 快照 / 引用 / 单独改地址 | [openapi-import/pets.json](openapi-import/pets.json)、[reference.json](openapi-import/reference.json) | [省略 --url、--reference、--clear-url 的完整步骤](openapi-import/README.md) |
 | 异步任务与持续等待 | [async-tasks.json](async-tasks.json) | [提交、wait --follow、超时恢复与取消](async-tasks/README.md) |
 | 原始文件、multipart 上传与流式下载 | [http-files/config.json](http-files/config.json) | [完整双 shell 示例](http-files/README.md) |
 | 目录 OAuth、短期令牌、撤销 | [catalog-oauth.json](catalog-oauth.json) | [配置模板与无账号本地认证演示](catalog-oauth/README.md) |

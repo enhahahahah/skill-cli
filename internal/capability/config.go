@@ -33,6 +33,7 @@ type ProviderConfig struct {
 	Command           []string                  `json:"command,omitempty"`
 	URL               string                    `json:"url,omitempty"`
 	Spec              string                    `json:"spec,omitempty"`
+	SpecBaseURL       string                    `json:"spec_base_url,omitempty"`
 	Headers           map[string]string         `json:"headers,omitempty"`
 	Env               map[string]string         `json:"env,omitempty"`
 	Allow             []string                  `json:"allow,omitempty"`
@@ -112,6 +113,11 @@ func LoadConfigContext(ctx context.Context, path string) (c Config, err error) {
 	}
 	for name, p := range c.Providers {
 		p.sourceAccess = hostutil.SourceAccessFromContext(ctx)
+		if p.SpecBaseURL != "" {
+			if e := hostutil.RemoteURL(p.SpecBaseURL); e != nil {
+				return c, e
+			}
+		}
 		if err := validatePaginationConfig(p); err != nil {
 			return c, fmt.Errorf("%s: %w", name, err)
 		}

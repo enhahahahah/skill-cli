@@ -31,17 +31,30 @@ func publicIP(ip net.IP) bool {
 	}
 	return true
 }
+
+// An explicitly chosen source authorizes its exact origin, including private
+// addresses. Other document-directed destinations retain public-IP checks.
+func sourceOriginMatches(raw, source string) bool {
+	u, e := url.Parse(raw)
+	if e != nil {
+		return false
+	}
+	u.RawQuery = ""
+	a, ea := SourceOrigin(u.String())
+	b, eb := SourceOrigin(source)
+	return ea == nil && eb == nil && a == b
+}
 func CatalogDestination(raw, source string) error {
 	u, e := url.Parse(raw)
 	if e != nil || u.Host == "" || u.User != nil || u.Fragment != "" {
 		return errors.New("invalid catalog destination")
 	}
-	local := loopbackSource(source) && net.ParseIP(u.Hostname()).IsLoopback()
-	if u.Scheme != "https" && !(u.Scheme == "http" && local) {
-		return errors.New("catalog destinations require HTTPS; loopback-only test catalogs may use HTTP")
+	local := sourceOriginMatches(raw, source) || loopbackSource(source) && net.ParseIP(u.Hostname()).IsLoopback()
+	if u.Scheme != "https" && u.Scheme != "http" {
+		return errors.New("catalog destinations require HTTP or HTTPS")
 	}
 	ip := net.ParseIP(u.Hostname())
-	if (ip != nil && !publicIP(ip) && !local) || strings.EqualFold(u.Hostname(), "localhost") || strings.HasSuffix(strings.ToLower(u.Hostname()), ".localhost") {
+	if !local && ((ip != nil && !publicIP(ip)) || strings.EqualFold(u.Hostname(), "localhost") || strings.HasSuffix(strings.ToLower(u.Hostname()), ".localhost")) {
 		return errors.New("private catalog destination refused")
 	}
 	return nil
@@ -63,8 +76,21 @@ func CatalogTransport(source string) *http.Transport {
 		if e != nil || len(ips) == 0 {
 			return nil, errors.New("catalog destination resolution failed")
 		}
+		sourceURL, _ := url.Parse(source)
+		sourcePort := ""
+		if sourceURL != nil {
+			sourcePort = sourceURL.Port()
+			if sourcePort == "" {
+				if sourceURL.Scheme == "https" {
+					sourcePort = "443"
+				} else {
+					sourcePort = "80"
+				}
+			}
+		}
+		explicitHost := sourceURL != nil && strings.EqualFold(sourceURL.Hostname(), host) && port == sourcePort
 		for _, a := range ips {
-			if !publicIP(a.IP) && !(loopbackSource(source) && a.IP.IsLoopback()) {
+			if !publicIP(a.IP) && !explicitHost && !(loopbackSource(source) && a.IP.IsLoopback()) {
 				return nil, errors.New("private catalog destination refused")
 			}
 		}

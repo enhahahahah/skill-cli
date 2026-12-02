@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -101,10 +100,10 @@ func validText(s string, max int) bool {
 func New(o Options) (*Client, error) {
 	u, e := url.Parse(o.BaseURL)
 	if e != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" || u.RawPath != "" || strings.TrimRight(u.Path, "/") != "/api/v1/skills" {
-		return nil, fault("CONFIG_ERROR", "catalog URL must identify /api/v1/skills", "Use an HTTPS gateway collection URL without credentials, query, or fragment.")
+		return nil, fault("CONFIG_ERROR", "catalog URL must identify /api/v1/skills", "Use an HTTP(S) gateway collection URL without credentials, query, or fragment.")
 	}
-	if u.Scheme != "https" && !(u.Scheme == "http" && net.ParseIP(u.Hostname()).IsLoopback()) {
-		return nil, fault("CONFIG_ERROR", "catalog requires HTTPS", "HTTP is allowed only for literal loopback IP test servers.")
+	if u.Scheme != "https" && u.Scheme != "http" {
+		return nil, fault("CONFIG_ERROR", "catalog requires HTTP or HTTPS", "Use the explicitly configured gateway address.")
 	}
 	if !validText(o.Token, 64<<10) {
 		return nil, fault("AUTH_REQUIRED", "gateway credential is unset or invalid", "Supply a nonempty single-line gateway token through a trusted credential source.")

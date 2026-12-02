@@ -46,7 +46,7 @@ func SourceOrigin(raw string) (string, error) {
 func ValidateSourceBinding(origin string, b SourceBinding) error {
 	u, err := url.Parse(origin)
 	if _, e := SourceOrigin(origin); err != nil || e != nil || u == nil || (u.Path != "" && u.Path != "/") {
-		return errors.New("source binding requires an HTTPS origin without path, query or credentials")
+		return errors.New("source binding requires an HTTP(S) origin without path, query or credentials")
 	}
 	if (b.Keyring == "") == (b.Env == "") || (b.Keyring != "" && !credentials.ValidName(b.Keyring)) || (b.Env != "" && !credentials.ValidEnv(b.Env)) {
 		return errors.New("source binding requires exactly one keyring or environment reference")

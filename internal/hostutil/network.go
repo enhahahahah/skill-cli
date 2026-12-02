@@ -78,13 +78,13 @@ func bypass(host, list string) bool {
 }
 func RemoteURL(raw string) error {
 	u, e := url.Parse(raw)
-	if e != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return errors.New("source must be HTTPS without user info, query or fragment")
+	if e != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" {
+		return errors.New("source must be HTTP(S) without user info, query or fragment")
 	}
-	if u.Scheme == "https" || (u.Scheme == "http" && net.ParseIP(u.Hostname()).IsLoopback()) {
+	if u.Scheme == "https" || u.Scheme == "http" {
 		return nil
 	}
-	return errors.New("source requires HTTPS; loopback IP HTTP is allowed for tests")
+	return errors.New("source requires HTTP or HTTPS")
 }
 func Fetch(ctx context.Context, raw string, limit int64) ([]byte, error) {
 	return FetchSource(ctx, raw, limit, "")

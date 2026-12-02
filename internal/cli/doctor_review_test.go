@@ -17,7 +17,7 @@ import (
 
 func TestReviewDoctorRejectsInvalidRemoteSetupWithoutNetwork(t *testing.T) {
 	t.Setenv("SKILL_CLI_HOME", t.TempDir())
-	for _, args := range [][]string{{"--catalog", "not-a-url", "doctor"}, {"--config", "http://public.example/config.json", "doctor"}, {"--config", "https://user:PRIVATE@public.example/config.json", "doctor"}} {
+	for _, args := range [][]string{{"--catalog", "not-a-url", "doctor"}, {"--config", "ftp://public.example/config.json", "doctor"}, {"--config", "https://user:PRIVATE@public.example/config.json", "doctor"}} {
 		cmd := newCommandWithStore(noCredentialReads{t})
 		var out bytes.Buffer
 		cmd.SetOut(&out)

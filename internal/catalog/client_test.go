@@ -200,7 +200,12 @@ func TestInvokePayloadAndRevisionFailureNeverRetries(t *testing.T) {
 }
 
 func TestRejectPathsRedirectsOversizeAndMalformedResponses(t *testing.T) {
-	for _, base := range []string{"http://example.com/api/v1/skills", "https://user:secret@example.com/api/v1/skills", "https://example.com/api/v1/skills?token=x"} {
+	for _, base := range []string{"http://gateway.internal:8080/api/v1/skills", "http://10.2.3.4:9080/api/v1/skills", "https://[::1]:9443/api/v1/skills"} {
+		if _, e := catalog.New(catalog.Options{BaseURL: base, Token: "x", CacheDir: t.TempDir()}); e != nil {
+			t.Fatal("explicit catalog address refused", e)
+		}
+	}
+	for _, base := range []string{"ftp://example.com/api/v1/skills", "https://user:secret@example.com/api/v1/skills", "https://example.com/api/v1/skills?token=x"} {
 		if _, e := catalog.New(catalog.Options{BaseURL: base, Token: "x", CacheDir: t.TempDir()}); e == nil {
 			t.Fatal("unsafe source accepted")
 		}

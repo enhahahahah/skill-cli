@@ -148,6 +148,22 @@ arrow(p,'M940 492V601')
 note(p,30,755,'同身份条件 GET 返回 304 时保持 ready；账号或 visibility 改变后使用另一缓存分区。')
 save(p,'gateway-cache-state.svg')
 
+# OpenAPI sources and business endpoints have separate lifecycles.
+p=begin('OpenAPI 导入与业务地址解析','来源验证后选择快照或引用；业务地址覆盖独立保存。',700)
+box(p,30,80,510,110,'定义来源 · --spec',['本地文件 / HTTP(S) URL','下载凭据只绑定来源 origin'])
+box(p,580,80,510,110,'业务地址 · --url / --clear-url',['传入：更新覆盖；省略：保留旧值','清除覆盖后跟随 servers'])
+arrow(p,'M285 190V230H420V250')
+arrow(p,'M835 190V230H700V250')
+box(p,180,250,760,100,'暂存候选配置 · 全部校验后发布',['--replace 仅确认替换定义；不调用业务 API','失败保留旧配置与旧地址'], '#edf7f4')
+arrow(p,'M420 350V380H285V400')
+arrow(p,'M700 350V380H835V400')
+box(p,30,400,510,105,'默认快照',['.skill-cli-specs/<SHA-256>.json','spec_base_url 保留远程相对地址基准'])
+box(p,580,400,510,105,'--reference 引用',['原始 URL / 绝对本地文件','下一次加载时读取当前定义'])
+arrow(p,'M285 505V540H420V565')
+arrow(p,'M835 505V540H700V565')
+box(p,30,565,1060,100,'Runtime · 解析业务 origin → 认证 → 执行一次',['优先 url 覆盖，否则选择可用 servers；业务凭据不用于下载','实际目标进入 plan 契约；servers 改变目标时拒绝旧契约'], '#edf4fc')
+save(p,'openapi-import-flow.svg')
+
 # Render the final design as one offline document, with all diagrams inline.
 source=(ROOT/'docs/technical-design.zh-CN.md').read_text(encoding='utf-8')
 body=markdown.markdown(source,extensions=['fenced_code','tables','toc'])

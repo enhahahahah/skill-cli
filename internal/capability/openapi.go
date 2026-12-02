@@ -31,6 +31,23 @@ type openAPIProvider struct {
 	jsonSchema2020 bool
 }
 
+func (r *Runtime) resolvedOpenAPIConfig(ctx context.Context, name string) (ProviderConfig, error) {
+	provider, err := r.provider(ctx, name)
+	if err != nil {
+		return ProviderConfig{}, err
+	}
+	raw, release, err := providerLease(provider)
+	if err != nil {
+		return ProviderConfig{}, err
+	}
+	defer release()
+	api, ok := raw.(*openAPIProvider)
+	if !ok {
+		return ProviderConfig{}, InvalidArgument("provider has no OpenAPI business address")
+	}
+	return api.cfg, nil
+}
+
 func newOpenAPI(ctx context.Context, c ProviderConfig, limit int64) (provider Provider, resultErr error) {
 	var data []byte
 	var err error
@@ -43,6 +60,9 @@ func newOpenAPI(ctx context.Context, c ProviderConfig, limit int64) (provider Pr
 	}
 	defer func() {
 		if resultErr != nil && privateSpec {
+			if code, _ := ErrorDetails(resultErr); code == "OPENAPI_URL_REQUIRED" {
+				return
+			}
 			resultErr = NewFault("CONFIG_ERROR", "private API specification download or validation failed", "Check the source binding and specification; private response details are omitted.", nil)
 		}
 	}()
@@ -74,21 +94,45 @@ func newOpenAPI(ctx context.Context, c ProviderConfig, limit int64) (provider Pr
 		return nil, errors.New("unsupported OpenAPI JSON Schema dialect")
 	}
 	if c.URL == "" {
-		if len(doc.Servers) == 0 || doc.Servers[0] == nil {
-			return nil, errors.New("set provider url or supply an OpenAPI servers entry")
-		}
-		u, err := url.Parse(doc.Servers[0].URL)
-		if err != nil {
-			return nil, err
-		}
-		if !u.IsAbs() {
-			if !isHTTP(c.Spec) {
-				return nil, errors.New("relative servers URL requires an explicit provider url")
+		for _, server := range doc.Servers {
+			if server == nil || strings.TrimSpace(server.URL) == "" {
+				continue
 			}
-			base, _ := url.Parse(c.Spec)
-			u = base.ResolveReference(u)
+			address := server.URL
+			for key, variable := range server.Variables {
+				if variable != nil {
+					address = strings.ReplaceAll(address, "{"+key+"}", variable.Default)
+				}
+			}
+			if strings.ContainsAny(address, "{}") {
+				continue
+			}
+			u, e := url.Parse(address)
+			if e != nil {
+				continue
+			}
+			if !u.IsAbs() {
+				baseURL := c.Spec
+				if !isHTTP(baseURL) {
+					baseURL = c.SpecBaseURL
+				}
+				if !isHTTP(baseURL) {
+					continue
+				}
+				base, e := url.Parse(baseURL)
+				if e != nil {
+					continue
+				}
+				u = base.ResolveReference(u)
+			}
+			if validateURL(u.String()) == nil {
+				c.URL = u.String()
+				break
+			}
 		}
-		c.URL = u.String()
+		if c.URL == "" {
+			return nil, NewFault("OPENAPI_URL_REQUIRED", "no usable servers entry", "Supply --url when importing, or set the provider url.", nil)
+		}
 	}
 	if err = validateURL(c.URL); err != nil {
 		return nil, err

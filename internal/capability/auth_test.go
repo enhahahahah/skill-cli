@@ -201,8 +201,8 @@ func TestConfigRejectsAmbiguousAndUnpinnedCredentials(t *testing.T) {
 	bad := []ProviderConfig{
 		{Type: "http", URL: "https://example.com", BearerCredential: "missing"},
 		{Type: "http", URL: "https://example.com", BearerCredential: "work", Headers: map[string]string{"Authorization": "Bearer ${TOKEN}"}},
-		{Type: "openapi", Spec: "api.json", BearerCredential: "work"},
-		{Type: "http", URL: "http://example.com", BearerCredential: "work"},
+		{Type: "http", BearerCredential: "work"},
+		{Type: "http", URL: "ftp://example.com", BearerCredential: "work"},
 		{Type: "http", URL: "https://example.com", HeaderCredentials: map[string]string{"Host": "work"}},
 		{Type: "http", URL: "https://example.com", BearerCredential: "work", Headers: map[string]string{"authorization": "${TOKEN}"}},
 		{Type: "http", URL: "https://example.com", HeaderCredentials: map[string]string{"x-api-key": "work"}, Headers: map[string]string{"X-API-Key": "${TOKEN}"}},
