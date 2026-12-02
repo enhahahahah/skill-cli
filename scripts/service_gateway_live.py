@@ -124,7 +124,7 @@ def main():
         with tempfile.TemporaryFile() as log:
             try:
                 for command in [
-                    [str(a.cli.resolve()), '--config', str(a.runtime_config.resolve()), '--timeout', '90s', 'serve', '--listen', f'127.0.0.1:{backend}'],
+                    [str(a.cli.resolve()), '--config', str(a.runtime_config.resolve()), '--timeout', '90s', '--provider-timeout', '30s', 'serve', '--listen', f'127.0.0.1:{backend}'],
                     [str(a.gateway_bin.resolve()), '--config', str(temp / 'gateway.json'), '--listen', f'127.0.0.1:{front}'],
                 ]:
                     children.append(subprocess.Popen(command, env=env, cwd=ROOT, stdout=log, stderr=log))

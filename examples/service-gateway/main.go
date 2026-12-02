@@ -257,6 +257,14 @@ func (g *gateway) describe(ctx context.Context, s registration) (document, error
 	for _, op := range s.Operations {
 		out, e := g.backend(ctx, map[string]any{"action": "describe", "target": op.Target})
 		if e != nil {
+			var f *fault
+			if errors.As(e, &f) && f.status == 422 {
+				status := http.StatusBadGateway
+				if f.code == "TIMEOUT" {
+					status = http.StatusGatewayTimeout
+				}
+				return doc, bad(status, f.code)
+			}
 			return doc, e
 		}
 		item, e := asOperation(op.ID, out.Data)
@@ -306,14 +314,18 @@ func sendError(w http.ResponseWriter, e error, data any) {
 	if data != nil {
 		out["data"] = data
 	}
-	// The catalog protocol carries logical tool/validation failures in a 200
-	// envelope so clients retain structured corrective details. Transport,
-	// authorization and revision failures remain HTTP errors.
-	if f.status == 422 {
-		send(w, 200, out)
+	send(w, f.status, out)
+}
+
+// Only invocation/validation failures use the logical business envelope.
+// Metadata failures must not masquerade as successful skill documents.
+func sendInvocationError(w http.ResponseWriter, e error, data any) {
+	var f *fault
+	if errors.As(e, &f) && f.status == 422 {
+		sendError(w, bad(http.StatusOK, f.code), data)
 		return
 	}
-	send(w, f.status, out)
+	sendError(w, e, data)
 }
 
 func (g *gateway) handler() http.Handler {
@@ -401,7 +413,7 @@ func (g *gateway) invoke(w http.ResponseWriter, req *http.Request) {
 	target := s.Operations[index].Target
 	plan, e := g.backend(req.Context(), map[string]any{"action": "plan", "target": target, "args": input.Arguments})
 	if e != nil {
-		sendError(w, e, g.redact(plan.Data))
+		sendInvocationError(w, e, g.redact(plan.Data))
 		return
 	}
 	p, ok := plan.Data.(map[string]any)
@@ -421,7 +433,7 @@ func (g *gateway) invoke(w http.ResponseWriter, req *http.Request) {
 		if errors.As(e, &f) && f.code == "CONTRACT_CHANGED" {
 			sendError(w, bad(409, "REVISION_CHANGED"), nil)
 		} else {
-			sendError(w, e, g.redact(out.Data))
+			sendInvocationError(w, e, g.redact(out.Data))
 		}
 		return
 	}

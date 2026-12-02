@@ -62,14 +62,14 @@ Remove-Item Env:\DINGTALK_APP_KEY, Env:\DINGTALK_APP_SECRET
 
 ```bash
 export SKILL_CLI_GATEWAY_TOKEN=local-runtime-demo-01234567890123456789
-skill-cli --config examples/service-gateway/runtime.json serve
+skill-cli --config examples/service-gateway/runtime.json --provider-timeout 30s serve
 ```
 
 **终端 A，PowerShell：**
 
 ```powershell
 $env:SKILL_CLI_GATEWAY_TOKEN = 'local-runtime-demo-01234567890123456789'
-skill-cli --config examples/service-gateway/runtime.json serve
+skill-cli --config examples/service-gateway/runtime.json --provider-timeout 30s serve
 ```
 
 **终端 B，Bash：**
@@ -91,6 +91,8 @@ go run . --config gateway.json
 ```
 
 两个服务分别只监听 `127.0.0.1:7331` 与 `127.0.0.1:8788`。端口占用时修改监听参数及 `gateway.json` 的 `backend_url`。结束时分别 Ctrl+C。
+
+`--provider-timeout 30s` 为官方 Node MCP 的冷启动和工具发现预留明确期限；不是自动重试。首次调用可能较慢，后续调用复用同一 Runtime 的连接。发现失败返回 HTTP 错误，不伪装成成功的 skill 定义。
 
 ## Agent 逐个发现、检查、调用
 
