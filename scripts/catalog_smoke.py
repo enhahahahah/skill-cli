@@ -105,7 +105,8 @@ def main():
             assert len(requests) == before, 'Configuration setup fetched a provider'
             run('search_summaries', base + ['search', 'add', '--limit', '5'])
             assert all(r[1] == '/api/v1/skills' for r in requests), 'Search eagerly loaded config'
-            run('describe_saved_catalog_first_get', ['describe', 'demo.add'])
+            run('saved_catalog_does_not_override_native', ['describe', 'demo.add'], error='PROVIDER_NOT_FOUND')
+            run('describe_selected_catalog_first_get', base + ['describe', 'demo.add'])
             run('describe_process_two_304', base + ['describe', 'demo.add'])
             assert requests[-1][2] == '"demo-r7"', 'No persistent ETag revalidation'
             before = count_posts()
