@@ -1,0 +1,126 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>skill-cli Skill 与配置 API 清单</title><style>
+:root{--ink:#233e50;--muted:#5b7180;--line:#dce5eb;--blue:#165ea8}*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:24px}body{margin:0;color:var(--ink);background:#fff;font:16px/1.85 system-ui,"Microsoft YaHei",sans-serif}a{color:var(--blue);text-underline-offset:3px}header{border-bottom:1px solid var(--line);background:#f5f8fb}.bar{max-width:1160px;margin:auto;padding:17px 30px;display:flex;gap:24px;align-items:center}.brand{font:700 21px Consolas,monospace;text-decoration:none;color:var(--ink)}.bar span{color:var(--muted);font-size:14px}.bar a:last-child{margin-left:auto;font-size:14px}.page{max-width:1160px;margin:auto;padding:28px 30px 70px}main{max-width:1040px}h1{font-size:34px;line-height:1.5;font-weight:650;margin:10px 0 20px}h2{font-size:26px;line-height:1.6;margin:0 0 18px;font-weight:650}h3{font-size:20px;margin:26px 0 12px}p{margin:12px 0 19px}section{padding:30px 0;border-bottom:1px solid var(--line)}section:first-child{padding-top:0}.intro{font-size:13px;color:var(--muted)}.tools{display:flex;gap:12px;margin:18px 0}.tools input{flex:1;min-width:0;padding:8px 12px;border:1px solid #aebec9;border-radius:5px;font:inherit}button{font:14px system-ui;cursor:pointer;background:white;border:1px solid #b6c7d4;border-radius:5px;padding:8px 12px;color:var(--ink)}details{border:1px solid var(--line);border-radius:6px;background:#f8fafc;padding:16px 20px;margin:22px 0}summary{cursor:pointer;font-weight:650}nav{display:grid;grid-template-columns:1fr 1fr;gap:6px 22px;margin-top:13px}nav a{font-size:14px;text-decoration:none}pre{position:relative;overflow:auto;padding:42px 18px 18px;margin:20px 0 26px;border:1px solid var(--line);border-radius:6px;background:#f5f7fa;font:14px/1.7 Consolas,monospace}code{background:#eff3f6;padding:2px 4px;font:0.9em Consolas,monospace;border-radius:3px}pre code{font:inherit;background:none;padding:0}.copy{position:absolute;right:9px;top:7px;font-size:12px;padding:3px 10px}.table-wrap{overflow:auto}table{border-collapse:collapse;width:100%;font-size:14px;margin:18px 0 25px}th,td{border:1px solid var(--line);text-align:left;vertical-align:top;padding:10px 12px}th{background:#f4f7fa}.diagram{margin:24px 0;border:1px solid var(--line);border-radius:8px;padding:12px;overflow:auto;background:white}.diagram svg{display:block;width:100%;height:auto;min-width:680px}.zoom{display:block;margin:10px 0 0 auto;font-size:12px}li{margin:7px 0}dialog{width:min(1500px,96vw);max-height:94vh;padding:18px;border:1px solid var(--line);border-radius:9px}dialog::backdrop{background:#1a304bb8}dialog img{display:block;width:100%;height:auto}dialog .close{position:sticky;top:0;display:block;margin-left:auto;background:white;z-index:1}#empty{padding:15px;background:#fff5db}footer{color:var(--muted);font-size:13px;padding-top:25px}button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #81b4ef;outline-offset:3px}#notice{position:fixed;right:20px;bottom:20px;background:#243d50;color:#fff;border-radius:5px;padding:8px 15px}#notice:empty{display:none}@media(max-width:650px){.page,.bar{padding-left:17px;padding-right:17px}.bar{flex-wrap:wrap;gap:12px}nav{grid-template-columns:1fr}h1{font-size:28px}h2{font-size:23px}.tools{flex-wrap:wrap}.tools input{flex-basis:100%}pre{font-size:12px}.diagram{padding:6px}}@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}@media print{header,.tools,details,.copy,.zoom,dialog,#notice{display:none}.page{padding:0}section[hidden]{display:block!important}.diagram svg{min-width:0}.diagram{break-inside:avoid;border:0;padding:0}h2,h3{break-after:avoid}pre{white-space:pre-wrap;padding:12px}a{color:inherit}section{padding:20px 0}}
+</style></head><body><header><div class="bar"><a class="brand" href="expert-guide.html">skill-cli</a><span>Skill 配置目录 API</span><a href="architecture.html">技术设计</a></div></header><div class="page"><main><h1 id="skill-api">Skill 与配置 API：完整清单及当前实现</h1>
+<h2 id="1-api">1. 五条业务 API 的实现边界</h2>
+<table>
+<thead>
+<tr>
+<th>路由</th>
+<th>状态</th>
+<th>职责</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GET /api/v1/skills?q=...&amp;limit=...&amp;cursor=...</td>
+<td>未来规划，未实现</td>
+<td>浏览/搜索真实 Skill 摘要</td>
+</tr>
+<tr>
+<td>GET /api/v1/skills/{name}</td>
+<td>未来规划，未实现</td>
+<td>Skill 元数据及 instructions_url、package_url、config.url</td>
+</tr>
+<tr>
+<td>GET /api/v1/skill-configs?q=...&amp;limit=...&amp;cursor=...</td>
+<td>未来规划，未实现</td>
+<td>浏览/搜索配置摘要</td>
+</tr>
+<tr>
+<td>GET /api/v1/skill-configs/{name}</td>
+<td>当前实现</td>
+<td>按已知 Skill 名读取同名配置与 providers</td>
+</tr>
+<tr>
+<td>GET /api/v1/skill-configs/{name}/providers/{provider}/openapi</td>
+<td>当前实现</td>
+<td>指定 Provider 的完整 JSON/YAML OpenAPI</td>
+</tr>
+</tbody>
+</table>
+<p>当前只实现最后两条 GET。Skill/配置集合浏览 API 尚未实现；使用已知名称加载配置，或直接导入已知规范 URL。--config URL 下的原生 list/search 只查当前配置中的 Provider/工具，不请求集合 API。没有新业务 POST/invoke，也没有要求额外增加 SKILL.md 或包下载 API：未来 artifacts 通过 instructions_url/package_url 指向静态存储。</p>
+<p>目录发布可复用的 Skill 配置：一个有名称、版本和说明的配置包可以包含一个或多个 Provider。Provider 名称是 providers 对象的稳定键；Capability 是这些 Provider 解析出来的工具操作，不是目录里的业务参数。</p>
+<p>本机文件和 HTTP URL 使用同一个原生配置模型；--config 直接加载，不安装到注册表。配置服务只按名分发，不代理业务或转换参数。配置名可以是 weekly-report，内部 Provider 名分别为 github、feishu；工具目标仍是 github.getUser 等 Provider.operation。</p>
+<h2 id="2-skill">2. 未来 Skill 元数据与同名配置</h2>
+<p>以下是规划示例，不是当前服务可调用的响应：</p>
+<pre><code class="language-json">{
+  &quot;name&quot;:&quot;weekly-report&quot;,
+  &quot;revision&quot;:2,
+  &quot;description&quot;:&quot;GitHub and Feishu weekly report&quot;,
+  &quot;instructions_url&quot;:&quot;https://static.example.com/skills/weekly-report/SKILL.md&quot;,
+  &quot;package_url&quot;:&quot;https://static.example.com/skills/weekly-report.zip&quot;,
+  &quot;config&quot;:{&quot;url&quot;:&quot;https://directory.example.com/api/v1/skill-configs/weekly-report&quot;}
+}
+</code></pre>
+<p>Skill 与配置共享名称 weekly-report，config 对象只保留 url。Skill revision=2 与下例配置 revision=3 可以独立维护，均为正整数；ETag 另校验响应表示。</p>
+<p>未来集合分页的 cursor 是上一页最后一个 Skill 名，不是页号或权限标识；先授权过滤，再按查询与名称分页。集合接口和这些游标行为尚未实现，不用于当前 describe/spec 路径。</p>
+<p>当前配置详情与规范每次先重新验证身份/授权，再判断 If-None-Match；未授权不能因为知道 ETag 就获得304。没有 schema_version、visibility_id 或公开 sources 数组。</p>
+<h2 id="3-provider">3. 多 Provider 详情</h2>
+<pre><code class="language-http">GET /api/v1/skill-configs/weekly-report
+Authorization: Bearer &lt;目录访问令牌&gt;
+</code></pre>
+<pre><code class="language-json">{
+  &quot;name&quot;:&quot;weekly-report&quot;,
+  &quot;revision&quot;:3,
+  &quot;description&quot;:&quot;GitHub and Feishu weekly report&quot;,
+  &quot;providers&quot;: {
+    &quot;github&quot;: {
+      &quot;type&quot;:&quot;openapi&quot;,
+      &quot;spec&quot;:&quot;https://directory.example.com/api/v1/skill-configs/weekly-report/providers/github/openapi&quot;,
+      &quot;url&quot;:&quot;https://api.github.com&quot;
+    },
+    &quot;feishu&quot;: {&quot;type&quot;:&quot;http&quot;,&quot;url&quot;:&quot;https://open.feishu.cn/open-apis&quot;}
+  }
+}
+</code></pre>
+<p>providers 的每个键都是独立的 Provider 注册名，对应一个 ProviderConfig；单 Provider 配置仍使用同样的对象结构。MCP 配置用 type:mcp、transport:http/sse 与 url；HTTP 用 type:http 和 url；OpenAPI 的 spec 指向完整规范 endpoint，可另用 url 覆盖业务 servers。</p>
+<p>定义不包含供应商 token、本机 Keyring/env/命令引用、stdio 程序或任意安装脚本。读取配置不等于取得 GitHub/飞书权限；下载来源与供应商业务认证独立。</p>
+<h2 id="4-endpoint">4. 完整规范 endpoint</h2>
+<pre><code class="language-http">GET /api/v1/skill-configs/weekly-report/providers/github/openapi
+Authorization: Bearer &lt;目录访问令牌&gt;
+</code></pre>
+<p>响应直接返回完整 JSON 或 YAML OpenAPI 文档。例如 YAML：</p>
+<pre><code class="language-yaml">openapi: 3.0.3
+info:
+  title: GitHub API
+  version: '1'
+servers:
+  - url: https://api.github.com
+paths:
+  /user:
+    get:
+      operationId: getUser
+      responses:
+        '200':
+          description: Current user
+</code></pre>
+<p>JSON 部署可以返回等价的完整对象：</p>
+<pre><code class="language-json">{&quot;openapi&quot;:&quot;3.0.3&quot;,&quot;info&quot;:{&quot;title&quot;:&quot;GitHub API&quot;,&quot;version&quot;:&quot;1&quot;},&quot;servers&quot;:[{&quot;url&quot;:&quot;https://api.github.com&quot;}],&quot;paths&quot;:{&quot;/user&quot;:{&quot;get&quot;:{&quot;operationId&quot;:&quot;getUser&quot;,&quot;responses&quot;:{&quot;200&quot;:{&quot;description&quot;:&quot;Current user&quot;}}}}}}
+</code></pre>
+<p>参考实现按受信任规范文件的格式返回固定 Content-Type（JSON/YAML），不按 Accept 协商。它只读取配置指定的规范文件，禁止外部引用，不按请求打开任意路径。public_url 由部署者固定，不能信任 Host/X-Forwarded-* 来构造规范来源。规范与详情各自使用 ETag。</p>
+<h2 id="5-config-file-url">5. 一个配置模型：--config FILE 或 URL</h2>
+<p>配置对象与本机 JSON 使用相同格式。name/revision/description 是可选元数据；普通 {"providers":{...}} 保持可用。使用元数据时一并提供合法 name 与正整数 revision，description 可为空。配置可含一个或多个 Provider。</p>
+<p>下面命令在 Bash 与 PowerShell 中相同。私有配置和同源规范下载先建立可信本地来源绑定；公开来源无需该步骤：</p>
+<pre><code class="language-bash">skill-cli auth set skill-source --from-env SKILL_SOURCE_TOKEN
+skill-cli config source-auth set https://directory.example.com --keyring skill-source --header Authorization
+skill-cli --config https://directory.example.com/api/v1/skill-configs/weekly-report describe
+skill-cli --config https://directory.example.com/api/v1/skill-configs/weekly-report describe github
+skill-cli --config https://directory.example.com/api/v1/skill-configs/weekly-report describe github.getUser
+skill-cli --config https://directory.example.com/api/v1/skill-configs/weekly-report call github.getUser
+</code></pre>
+<p>无目标 describe 返回配置的安全摘要；Provider describe 返回简要投影；完整工具 schema 只在 Provider.operation describe 时获取。摘要不会解析秘密，也不保证打印完整原配置：命令、文件与模板等敏感值不作为原样回显。安全摘要示例只包含元数据与存在性/计数提示：</p>
+<pre><code class="language-json">{&quot;name&quot;:&quot;weekly-report&quot;,&quot;revision&quot;:3,&quot;providers&quot;:{&quot;github&quot;:{&quot;name&quot;:&quot;github&quot;,&quot;type&quot;:&quot;openapi&quot;,&quot;has_url&quot;:true,&quot;has_spec&quot;:true,&quot;local_process&quot;:false,&quot;auth_configured&quot;:false,&quot;allowlist_count&quot;:0},&quot;feishu&quot;:{&quot;name&quot;:&quot;feishu&quot;,&quot;type&quot;:&quot;http&quot;,&quot;has_url&quot;:true,&quot;has_spec&quot;:false,&quot;local_process&quot;:false,&quot;auth_configured&quot;:false,&quot;allowlist_count&quot;:0}}}
+</code></pre>
+<p>需要完整规范化配置时明确导出到自行管理的私有目录文件：</p>
+<pre><code class="language-bash">skill-cli --config https://directory.example.com/api/v1/skill-configs/weekly-report --out ./weekly-report.json
+skill-cli --config ./weekly-report.json describe
+</code></pre>
+<p>导出文件可能包含配置中的敏感字面值或引用，应按私有文件管理，不能把安全摘要当成完整快照。导出不等于安装。</p>
+<p>call 直接使用已加载的完整 ProviderConfig；allow、headers、OAuth、pagination 不经来源建议转换，不静默丢失。远端配置仍受原生信任校验，不能指定本机环境/Keyring/命令来源或启动 stdio；不符合规则时明确拒绝。业务 token 与配置/spec 下载 token 是不同绑定，不自动转发到业务或其他来源。</p>
+<p>每条命令独立加载远端配置，当前原生加载器发完整 GET，没有 CLI 条件缓存；服务端仍支持 API 条件 GET/ETag，且先重新授权再304。提供方 schema 检查和业务调用的网络请求另计。普通 --config 不写注册表，默认注册表也不与它合并。</p>
+<p>已知完整 spec URL 时可独立安装单个 OpenAPI，仍只取规范一次，无需先请求配置：</p>
+<pre><code class="language-bash">skill-cli import https://directory.example.com/api/v1/skill-configs/weekly-report/providers/github/openapi --name github --type openapi
+</code></pre>
+<p>单个规范导入与完整配置加载各自独立；使用整套 allow/headers/OAuth/pagination 时直接选择完整 --config 文件或 URL。</p>
+<h2 id="6">6. 独立的高级执行协议</h2>
+<p>v0.3 的 /api/v1/skills 高级执行协议已经占用规划中的 Skill 路由，并具有 operation/revision/invoke、旧版 sources 和可见性字段。它与未来真实 Skill 元数据语义冲突：启用未来 Skill API 前必须迁移旧实现或采用新的协议版本/路径，不能在同一路由混合解释。当前配置示例不启用未来 Skill 路由；旧执行协议不属于上表的五条新规划 API。</p></main><footer><a href="skill-config-directory.zh-CN.md">Markdown 原文</a> · 离线可读 / 可打印</footer></div></body></html>

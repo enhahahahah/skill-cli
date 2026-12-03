@@ -1,0 +1,35 @@
+{
+  "public_url": "http://127.0.0.1:8788",
+  "skill_configs": [
+    {
+      "name": "feishu",
+      "revision": 1,
+      "description": "Feishu HTTP API connection definition",
+      "providers": {
+        "feishu": {"type": "http", "url": "https://open.feishu.cn/open-apis"}
+      }
+    },
+    {
+      "name": "github",
+      "revision": 1,
+      "description": "GitHub repository API and repository documentation",
+      "providers": {
+        "github": {
+          "type": "openapi", "url": "https://api.github.com",
+          "openapi_file": "fixtures/github.yaml"
+        },
+        "github_docs": {
+          "type": "mcp", "transport": "http", "url": "https://mcp.deepwiki.com/mcp"
+        }
+      }
+    },
+    {
+      "name": "notion",
+      "revision": 1,
+      "description": "Notion MCP connection definition; account authorization is separate",
+      "providers": {
+        "notion": {"type": "mcp", "transport": "http", "url": "https://mcp.notion.com/mcp"}
+      }
+    }
+  ]
+}

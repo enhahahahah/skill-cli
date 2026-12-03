@@ -93,10 +93,10 @@ envelope on stdout: {"ok":true,"data":...} or {"ok":false,"error":...}.
 Failures exit 1, including MCP isError results. Help and version are plain text.
 Calls are never automatically replayed. A timeout may have an unknown outcome.`
 	root.PersistentFlags().StringVar(&o.profile, "profile", "", "Use a named profile instead of the saved active profile")
-	root.PersistentFlags().StringVar(&o.catalogURL, "catalog", "", "Remote skill collection URL, e.g. https://gateway.example.com/api/v1/skills")
+	root.PersistentFlags().StringVar(&o.catalogURL, "catalog", "", "Advanced skill invocation service, e.g. https://gateway.example.com/api/v1/skills")
 	root.PersistentFlags().StringVar(&o.catalogTokenEnv, "catalog-token-env", "", "Environment variable containing a temporary gateway token; exclusive with catalog-credential")
 	root.PersistentFlags().StringVar(&o.catalogCredential, "catalog-credential", "", "OS keyring alias for the gateway bearer token")
-	root.PersistentFlags().StringVar(&o.config, "config", "skill-cli.json", "Local/HTTP(S) provider configuration; overrides the saved source")
+	root.PersistentFlags().StringVar(&o.config, "config", "skill-cli.json", "Read a local file or complete HTTP(S) configuration URL instead of the installed provider registry")
 	root.PersistentFlags().StringVar(&o.proxy, "proxy", "", "HTTP(S) proxy override; credentials in the URL are not accepted")
 	root.PersistentFlags().StringVar(&o.noProxy, "no-proxy", "", "Comma-separated proxy bypass hosts/domains/IP ranges")
 	root.PersistentFlags().BoolVar(&o.trace, "trace", false, "Emit a bounded invocation trace on stderr, without arguments or credentials")
@@ -237,8 +237,18 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 		return execute(c, o, capability.Request{Action: "search", Target: provider, Query: a[0], Limit: limit, Match: match, Full: full, BestEffort: bestEffort, ProvidersOnly: providersOnly, Refresh: searchRefresh})
 	}
 	var describeRefresh bool
-	describe := &cobra.Command{Use: "describe <provider.operation>", Short: "Load the input/output schema for one operation", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, a []string) error {
-		return execute(c, o, capability.Request{Action: "describe", Target: a[0], Refresh: describeRefresh})
+	describe := &cobra.Command{Use: "describe [provider[.operation]]", Short: "Inspect safe configuration metadata, a provider brief or one operation schema", Args: cobra.MaximumNArgs(1), RunE: func(c *cobra.Command, a []string) error {
+		target := ""
+		if len(a) > 0 {
+			target = a[0]
+		}
+		if o.catalogURL == "" && o.gateway == "" && !strings.Contains(target, ".") {
+			return describeConfiguration(c, o, target, describeRefresh)
+		}
+		if target == "" {
+			return capability.InvalidArgument("advanced gateway/catalog describe requires a provider or operation target")
+		}
+		return execute(c, o, capability.Request{Action: "describe", Target: target, Refresh: describeRefresh})
 	}}
 	describe.Flags().BoolVar(&describeRefresh, "refresh", false, "Bypass catalog cache; reload an OpenAPI spec")
 	call := unifiedCallCommand(o)

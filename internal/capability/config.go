@@ -21,11 +21,17 @@ import (
 )
 
 type Config struct {
+	Name          string                            `json:"name,omitempty"`
+	Revision      int64                             `json:"revision,omitempty"`
+	Description   string                            `json:"description,omitempty"`
 	SchemaVersion int                               `json:"schema_version,omitempty"`
 	Providers     map[string]ProviderConfig         `json:"providers"`
 	Credentials   map[string]credentials.Definition `json:"credentials,omitempty"`
 	SearchAliases map[string][]string               `json:"search_aliases,omitempty"`
 }
+
+var configMetadataName = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
+
 type ProviderConfig struct {
 	Pagination        map[string]PaginationRule `json:"pagination,omitempty"`
 	Type              string                    `json:"type"`
@@ -104,6 +110,21 @@ func ParseConfigContext(ctx context.Context, b []byte, path string) (c Config, e
 	}
 	if decoder.Decode(new(any)) != io.EOF || c.Providers == nil {
 		return c, NewFault("CONFIG_ERROR", "config must be one JSON object containing providers", "Use the documented providers configuration format.", nil)
+	}
+	var metadata map[string]json.RawMessage
+	if err = json.Unmarshal(b, &metadata); err != nil {
+		return c, NewFault("CONFIG_ERROR", "invalid configuration object", "Use a JSON object containing providers.", nil)
+	}
+	_, hasName := metadata["name"]
+	_, hasRevision := metadata["revision"]
+	_, hasDescription := metadata["description"]
+	if hasName || hasRevision || hasDescription {
+		if !configMetadataName.MatchString(c.Name) || c.Revision <= 0 {
+			return c, NewFault("CONFIG_ERROR", "configuration metadata requires a valid name and positive integer revision", "Use name with 1-128 ASCII letters, digits, underscores or hyphens, and revision greater than zero; plain providers configurations may omit all metadata.", nil)
+		}
+		if len(c.Description) > 8192 || strings.IndexFunc(c.Description, func(r rune) bool { return r < 32 && r != '\n' && r != '\r' && r != '\t' }) >= 0 {
+			return c, NewFault("CONFIG_ERROR", "configuration description is invalid or too large", "Use a description of at most 8192 bytes without control characters.", nil)
+		}
 	}
 	if c.SchemaVersion < 0 || c.SchemaVersion > 1 {
 		return c, fmt.Errorf("unsupported config schema_version; this CLI supports 1 (or omitted legacy format)")

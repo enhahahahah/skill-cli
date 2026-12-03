@@ -2,7 +2,7 @@
 
 A Go CLI that gives agents one way to discover, inspect, and invoke MCP tools and HTTP APIs. Import a service once, search its local capability catalog, inspect one operation, then call it. Tool schemas stay out of the model context until needed.
 
-[中文使用手册](docs/usage.zh-CN.md) · [离线 HTML 手册](docs/expert-guide.html) · [技术设计](docs/technical-design.zh-CN.md) · [架构与交互图](docs/architecture.html)
+[中文使用手册](docs/usage.zh-CN.md) · [离线 HTML 手册](docs/expert-guide.html) · [技术设计](docs/technical-design.zh-CN.md) · [Skill 配置目录 API](docs/skill-config-directory.zh-CN.md) · [架构与交互图](docs/architecture.html)
 
 ## Start with a service
 
@@ -55,7 +55,7 @@ Operational stdout is one JSON envelope; failures exit nonzero. `--pretty` is fo
 - Guarded `call --dry-run` contracts, structured errors, bounded result projection, private JSON exports and expiring result handles.
 - Explicit bounded raw/multipart upload and streaming download with private atomic publication, no overwrite by default and SHA-256 receipts.
 - Optional authenticated local `serve` for session reuse and explicit memory-backed tasks; observe an existing task with `task wait ID --follow`.
-- Optional remote `/api/v1/skills` collection for gateway discovery/invocation. Provider secrets remain at the gateway; this is separate from native installation.
+- One configuration model: `--config FILE_OR_URL` loads optional name/revision/description and full Provider definitions directly, preserving allow/headers/OAuth/pagination without installation. Targetless describe returns a safe summary. GET `/api/v1/skill-configs/{name}` serves that object; GET `/{name}/providers/{provider}/openapi` returns a full JSON/YAML spec. No global configuration-browsing API or directory business invocation; native list/search can inspect the selected complete config. Future Skill/list APIs are planning only; legacy v0.3 `/skills` routes need migration/versioning before those semantics can be enabled.
 - Proxy configuration, version inspection, verified executable upgrade, local diagnostics and bounded traces.
 
 ## Credentials

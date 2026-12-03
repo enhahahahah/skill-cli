@@ -81,6 +81,18 @@ box(p,30,580,1060,100,'结果与错误',['一条 JSON 信封 / 非零失败；�
 note(p,30,745,'超时、断连、取消、输出失败可能已有上游效果：保留任务 / 调用 ID，不能自动重放 mutation。')
 save(p,'native-call-flow.svg')
 
+# Local and remote configuration share the native loader and execution path.
+p=begin('一个 Config：本机文件或完整 URL','当前两条 GET：配置与完整规范；原生加载不安装、不转换策略。',825)
+box(p,30,80,1060,95,'--config FILE 或 /api/v1/skill-configs/weekly-report',['同一对象：可选 name / 正整数 revision / description + providers'])
+arrow(p,'M560 175V215')
+box(p,30,215,1060,110,'describe：安全配置 / Provider 摘要',['仅安全元数据和存在性提示；不取秘密，不打印 Header / env / command 值','Provider.operation describe 才获取完整操作 schema；摘要不是原配置快照'])
+arrow(p,'M560 325V365')
+box(p,30,365,1060,115,'原生 Runtime：完整配置直接执行',['allow / headers / OAuth / pagination 保留；远端信任规则仍执行','OpenAPI：GET /{name}/providers/{provider}/openapi 完整 JSON/YAML'])
+arrow(p,'M560 480V520')
+box(p,30,520,1060,110,'native call · 不写注册表、不丢失策略',['下载来源鉴权与业务鉴权独立，不跨来源自动转发','显式 --out 导出完整规范化配置到私有文件，不等于安全摘要'], '#edf7f4')
+box(p,30,670,1060,105,'每命令完整配置 GET；当前 CLI 不做 ETag 缓存',['服务端仍先重新授权再304；已知规范 URL 可一次 GET 导入','未来 Skill / 配置列表尚未实现；旧 --catalog /skills 需独立迁移'])
+save(p,'skill-config-directory-flow.svg')
+
 # Render the final design as one offline document, with all diagrams inline.
 source=(ROOT/'docs/technical-design.zh-CN.md').read_text(encoding='utf-8')
 body=markdown.markdown(source,extensions=['fenced_code','tables','toc'])
@@ -110,3 +122,12 @@ html='''<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name
 html=html.replace('<details open><summary>文档目录', f'<details open><summary>图示索引（{body.count("<figure ")} 张）</summary><nav>'+figure_index+'</nav></details><details><summary>文档目录',1)
 (ROOT/'docs/architecture.html').write_text(html,encoding='utf-8')
 print(f'Rendered architecture.html: {len(headings)} chapters, {html.count("<svg ")} inline figures')
+
+# A focused, printable API reference shares the same offline stylesheet.
+api_source=ROOT/'docs/skill-config-directory.zh-CN.md'
+if api_source.exists():
+    api_body=markdown.markdown(api_source.read_text(encoding='utf-8'),extensions=['fenced_code','tables','toc'])
+    api_body=re.sub(r'<p><img[^>]+src="assets/([a-z-]+\.svg)"[^>]*/?></p>',inline,api_body)
+    api_html='<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>skill-cli Skill 与配置 API 清单</title><style>'+css+'</style></head><body><header><div class="bar"><a class="brand" href="expert-guide.html">skill-cli</a><span>Skill 配置目录 API</span><a href="architecture.html">技术设计</a></div></header><div class="page"><main>'+api_body+'</main><footer><a href="skill-config-directory.zh-CN.md">Markdown 原文</a> · 离线可读 / 可打印</footer></div></body></html>'
+    (ROOT/'docs/skill-config-directory.html').write_text(api_html,encoding='utf-8')
+    print('Rendered skill-config-directory.html')

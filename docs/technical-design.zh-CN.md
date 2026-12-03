@@ -130,15 +130,35 @@ Unix 私有文件用 0600/目录 0700，Windows 输出暂存设置当前用户�
 
 ## 8. 可选目录与网关
 
-### 来源发现目录：设计边界
+### Skill 与配置 API：当前两条，未来三条
 
-中心目录在原生架构中应负责查找来源：搜索返回 Provider/Skill 摘要与 MCP 入口或 OpenAPI source URL，用户明确 import 选中来源后，本机安装并直接调用。它不应成为缺失提供方的隐式回源，不应把所有 native call 改为网关 invoke。
+Skill 的说明/包与可执行 Provider 配置分开，但共享同一个 Skill 名。weekly-report 的元数据将通过 config.url 指向 /api/v1/skill-configs/weekly-report；config 对象只保留 url。一个配置含一个或多个具名 Provider，每个 Provider 有多个 Capability；Skill 与配置的正整数 revision 可独立维护。
 
-这条“搜索来源 → 明确导入”的目录适配与原生注册表是不同层。当前保留的高级远端执行目录属于下面的独立模式，不能把它的操作 JSON 或 invoke 接口当作已完成的来源发现目录。来源型 skill 可包含 sources：type 为 mcp/openapi/http，url 为无凭据、query 或 fragment 的绝对 HTTP(S) 来源。显式 --catalog describe 返回来源与导入建议，用户明确 import 后使用本机能力；不自动安装或 invoke 来源型 skill。
+![按名读取配置与原生导入](assets/skill-config-directory-flow.svg)
+
+| API | 状态 | 内容 |
+|---|---|---|
+| GET /api/v1/skills?q=...&limit=...&cursor=... | 未来，未实现 | Skill 摘要列表/搜索 |
+| GET /api/v1/skills/{name} | 未来，未实现 | instructions_url / package_url / config:{url:同名配置地址} |
+| GET /api/v1/skill-configs?q=...&limit=...&cursor=... | 未来，未实现 | 配置摘要列表/搜索 |
+| GET /api/v1/skill-configs/{name} | 当前实现 | name / 正整数 revision / description / providers |
+| GET /api/v1/skill-configs/{name}/providers/{provider}/openapi | 当前实现 | 一个 Provider 的完整 JSON/YAML 规范 |
+
+当前只有最后两条 GET：已知名称 describe，或直接导入已知完整规范 URL。集合浏览 API 尚未实现；--config URL 的原生 list/search 仍可检查已加载配置内的 Provider/工具，不请求集合。未来 cursor 是上页最后一个 Skill 名，属于未来集合接口，不用于当前读取；Skill instructions/package 通过未来 URL 指向静态存储，不要求另增下载 API。响应没有 schema_version、visibility_id 或公开 sources。
+
+当前详情与规范先重新鉴权/授权，再比较 If-None-Match，未授权不返回304。规范是真实完整 JSON/YAML，不是操作摘要或本机路径。public_url 固定，不相信 Host/X-Forwarded-*；只读配置指定的自包含规范文件，格式不按 Accept 协商。
+
+本机文件和远端完整配置使用同一 Config：可选 name/revision/description 加 providers。普通 providers-only 配置仍兼容；提供元数据时带合法 name 和正整数 revision。--config FILE/URL 直接加载且隔离于默认注册表，不自动安装。
+
+无目标 describe 给安全配置摘要，describe Provider 给简要投影，describe Provider.operation 获取 schema。安全投影不解析秘密，不原样打印命令、文件或模板等敏感值，也不保证是完整配置快照；完整规范化导出使用 --config URL --out 私有文件。call 使用完整 ProviderConfig，保留 allow/headers/OAuth/pagination，不经过来源转换或逐项导入建议。
+
+Config/spec 都走原生下载来源绑定和远端信任校验，禁止本机秘密来源/stdio 等远端指令。私有同源配置和规范可共享一个明确 source-auth origin 引用；业务凭据独立，不自动跨源转发。原生 URL 加载每命令完整 GET，不实现 CLI ETag 缓存；服务端条件 GET 仍先重新授权。已知完整规范 URL 可独立 import 一次 GET，但不等同于加载整套策略。--catalog 仅保留已发布旧执行协议，不用于这条配置读取路径。
+
+完整清单与例子见 [Skill 与配置 API](skill-config-directory.zh-CN.md) · [HTML](skill-config-directory.html)。
 
 ### 既有远端执行目录：独立显式模式
 
-现有 /api/v1/skills 客户端使用三个接口，与原生路径隔离：
+v0.3 /api/v1/skills 高级执行客户端具有以下旧接口，与未来 Skill 元数据的同名路径冲突。启用未来 Skill API 前必须迁移或另用版本/路径，不能混合解释；下表不是当前两条配置 GET 或五条新规划 API 的组成：
 
 | 接口 | 作用 |
 |---|---|
@@ -162,4 +182,4 @@ MCP 使用官方 Go SDK：stdio、Streamable HTTP、旧 SSE 的工具发现/调�
 
 重要验证包括：隔离配置与 profile 不串源，导入失败不破坏旧定义，离线公共目录不连接，敏感来源不持久化，名称建议不代执行，schema ID 不降级，完整 URL 不继承秘密，dry-run 零业务调用，输入/契约失败零执行，实际断连单次请求，文件预算/权限/原子覆盖与错误完整性。
 
-基准需区分发现召回/排序精度、业务参数/结果正确率、总模型 token 和实际调用次数。字段选择只有不再展示完整原文才节约上下文；本机索引不是业务成功证明。
+基准需区分发现召回/排序精度、业务参数/结果正确率、总模型 token 和实际调用次数。字段选择只将选中内容交给模型时才节约上下文；本机索引不是业务成功证明。

@@ -1,0 +1,30 @@
+openapi: 3.0.3
+info:
+  title: GitHub public repository API
+  version: '1'
+servers:
+  - url: https://api.github.com
+paths:
+  /repos/{owner}/{repo}:
+    get:
+      operationId: getRepository
+      summary: Read public repository metadata
+      parameters:
+        - name: owner
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: repo
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Repository metadata
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
