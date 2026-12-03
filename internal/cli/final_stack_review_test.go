@@ -18,7 +18,7 @@ func TestReviewFinalStackPreservesCommandsAndFlagsWithoutSettings(t *testing.T) 
 		path            []string
 		commands, flags []string
 	}{
-		{commands: []string{"capabilities", "doctor", "task", "result", "catalog", "config", "call", "request", "serve", "version", "upgrade"}},
+		{commands: []string{"capabilities", "doctor", "task", "result", "catalog", "config", "call", "serve", "version", "upgrade"}},
 		{path: []string{"config", "profiles"}, commands: []string{"create", "list", "use", "delete"}},
 		{path: []string{"config", "source-auth"}, commands: []string{"set", "list", "delete"}},
 		{path: []string{"catalog", "use"}, flags: []string{"credential", "token-env", "profile"}},

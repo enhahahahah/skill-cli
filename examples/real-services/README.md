@@ -96,14 +96,15 @@ skill-cli --config examples/real-services/apisguru.json describe apisguru.getMet
 skill-cli --config examples/real-services/apisguru.json call apisguru.getMetrics
 ```
 
-后续希望简化调用时，显式保存所需配置，便可省略每次的 `--config`：
+可信本地 stdio 身份配置继续显式选择；公开 MCP 可导入本机注册表后省略 config：
 
 ```bash
-skill-cli config use examples/real-services/dingtalk.json
-skill-cli call dingtalk.getDepartmentDetail dept_id=1
+skill-cli --config examples/real-services/dingtalk.json call dingtalk.getDepartmentDetail dept_id=1
+skill-cli import https://mcp.deepwiki.com/mcp --name deepwiki
+skill-cli search "repository documentation" --provider deepwiki --limit 3
 ```
 
-此操作会更改当前 profile 的默认来源。汇总使用 `config use examples/real-services/all.json`；只想浏览摘要时用 `list` 或 `search --providers`，不要为了调用一个工具就枚举所有服务器。
+显式 config 仅隔离本次调用，不改变当前 profile。汇总查看使用 `skill-cli --config examples/real-services/all.json list`；只想浏览摘要时用 `list` 或 `search --providers`，不要为了调用一个工具就枚举所有服务器。
 
 ## 判断结果
 

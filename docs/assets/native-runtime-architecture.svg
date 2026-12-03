@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 1080" role="img" aria-labelledby="title desc">
+<title id="title">skill-cli 原生架构与内部模块</title><desc id="desc">Runtime 协调本机定义、渐进发现、凭据和协议执行；远端目录和网关为显式可选模式。</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10" fill="#527589"/></marker></defs>
+<style>text{font-family:system-ui,'Microsoft YaHei','PingFang SC',sans-serif;fill:#203c4e}.title{font-size:25px;font-weight:700}.heading{font-size:20px;font-weight:650}.detail{font-size:17px}.note{font-size:16px;fill:#506d7e}.line{fill:none;stroke:#527589;stroke-width:2;marker-end:url(#arrow)}rect{stroke:#9bb3c3;stroke-width:1.3}</style>
+<rect x="1" y="1" width="1118" height="1078" rx="12" fill="white"/>
+<text x="30" y="42" class="title">skill-cli 原生架构与内部模块</text>
+<rect x="30" y="80" width="1060" height="85" rx="8" fill="#f4f8fb"/>
+<text x="47" y="111" class="heading">Agent / 脚本 / 终端</text>
+<text x="47" y="140" class="detail">import SOURCE → list / search → describe → call</text>
+<path d="M560 165V205" class="line"/>
+<rect x="30" y="205" width="1060" height="90" rx="8" fill="#f4f8fb"/>
+<text x="47" y="236" class="heading">命令与导入 · internal/cli</text>
+<text x="47" y="265" class="detail">Cobra · 自动格式识别 · schema 参数 / raw HTTP curl 风格参数</text>
+<path d="M560 295V340" class="line"/>
+<rect x="30" y="340" width="1060" height="100" rx="8" fill="#edf7f4"/>
+<text x="47" y="371" class="heading">Capability Runtime · 协调调用生命周期</text>
+<text x="47" y="400" class="detail">选择明确来源 → 白名单 / 输入 / 契约检查 → 解析凭据 → 执行一次 → JSON</text>
+<path d="M200 440V490" class="line"/>
+<path d="M560 440V490" class="line"/>
+<path d="M920 440V490" class="line"/>
+<rect x="30" y="490" width="330" height="125" rx="8" fill="#f4f8fb"/>
+<text x="47" y="521" class="heading">发现与检索</text>
+<text x="47" y="550" class="detail">本机 Capability / 有界候选</text>
+<text x="47" y="575" class="detail">自写 Go BM25 · 中文片段</text>
+<text x="47" y="600" class="detail">无检索库 / SQLite / 向量服务</text>
+<rect x="395" y="490" width="330" height="125" rx="8" fill="#f4f8fb"/>
+<text x="412" y="521" class="heading">凭据与 OAuth</text>
+<text x="412" y="550" class="detail">go-keyring / env / 可信命令</text>
+<text x="412" y="575" class="detail">OS 凭据库 · PKCE / 设备授权</text>
+<text x="412" y="600" class="detail">请求前刷新，不重放 401</text>
+<rect x="760" y="490" width="330" height="125" rx="8" fill="#f4f8fb"/>
+<text x="777" y="521" class="heading">协议适配与执行</text>
+<text x="777" y="550" class="detail">MCP 官方 Go SDK</text>
+<text x="777" y="575" class="detail">OpenAPI kin-openapi</text>
+<text x="777" y="600" class="detail">HTTP net/http · 单次传输</text>
+<path d="M200 615V665" class="line"/>
+<path d="M560 615V665" class="line"/>
+<path d="M920 615V665" class="line"/>
+<rect x="30" y="665" width="1060" height="105" rx="8" fill="#edf7f4"/>
+<text x="47" y="696" class="heading">Runtime 内存状态</text>
+<text x="47" y="725" class="detail">提供方实例 / MCP 活动会话；进程退出关闭</text>
+<text x="47" y="750" class="detail">索引按需在内存构建；持久化记录不持有连接</text>
+<rect x="30" y="815" width="330" height="165" rx="8" fill="#f4f8fb"/>
+<text x="47" y="846" class="heading">本机注册表 / 规范快照</text>
+<text x="47" y="875" class="detail">profiles/&lt;ID&gt;/providers/</text>
+<text x="47" y="900" class="detail">记录含定义、来源和 Capability</text>
+<text x="47" y="925" class="detail">同 profile 的 specs/&lt;hash&gt;.json</text>
+<text x="47" y="950" class="detail">公共元数据；私有来源实时发现</text>
+<rect x="395" y="815" width="330" height="165" rx="8" fill="#f4f8fb"/>
+<text x="412" y="846" class="heading">系统凭据与协调锁</text>
+<text x="412" y="875" class="detail">Windows / macOS / Linux</text>
+<text x="412" y="900" class="detail">token 与 OAuth 会话在 OS 库</text>
+<text x="412" y="925" class="detail">oauth-locks 只保存锁</text>
+<text x="412" y="950" class="detail">同 OS 用户不是隔离边界</text>
+<rect x="760" y="815" width="330" height="165" rx="8" fill="#f4f8fb"/>
+<text x="777" y="846" class="heading">显式文件与结果</text>
+<text x="777" y="875" class="detail">JSON 结果库：明文、TTL/配额</text>
+<text x="777" y="900" class="detail">下载：私有暂存、SHA-256</text>
+<text x="777" y="925" class="detail">原子发布、不默认覆盖</text>
+<text x="777" y="950" class="detail">不把路径交给网关打开</text>
+<text x="30" y="1035" class="note">可选：serve 复用 Runtime；远端执行目录只在显式 --catalog 下工作，不是原生回源。</text>
+</svg>

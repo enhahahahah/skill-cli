@@ -55,7 +55,13 @@ type SearchResult struct {
 	Items         []Summary `json:"items"`
 	NextCursor    *string   `json:"next_cursor"`
 }
+type Source struct {
+	Type string `json:"type"`
+	URL  string `json:"url"`
+}
+
 type Skill struct {
+	Sources       []Source    `json:"sources,omitempty"`
 	SchemaVersion int         `json:"schema_version"`
 	VisibilityID  string      `json:"visibility_id"`
 	ID            string      `json:"id"`
@@ -291,8 +297,16 @@ func (c *Client) Search(ctx context.Context, query string, limit int, cursor str
 }
 
 func validateSkill(s Skill, id string) error {
-	if s.SchemaVersion != 1 || s.ID != id || !skillID.MatchString(s.ID) || !validText(s.VisibilityID, 256) || !validText(s.Revision, 256) || s.Operations == nil {
+	if s.SchemaVersion != 1 || s.ID != id || !skillID.MatchString(s.ID) || !validText(s.VisibilityID, 256) || !validText(s.Revision, 256) || (s.Operations == nil && len(s.Sources) == 0) || len(s.Sources) > 32 {
 		return invalidResponse()
+	}
+	for _, source := range s.Sources {
+		if source.Type != "mcp" && source.Type != "openapi" && source.Type != "http" {
+			return invalidResponse()
+		}
+		if len(source.URL) > 8192 || hostutil.RemoteURL(source.URL) != nil {
+			return invalidResponse()
+		}
 	}
 	seen := map[string]bool{}
 	for _, o := range s.Operations {

@@ -25,7 +25,7 @@ func absoluteSource(s string) (string, error) {
 	return filepath.Abs(s)
 }
 func configCommand(o *options) *cobra.Command {
-	root := &cobra.Command{Use: "config", Short: "Manage settings, configuration sources and provider imports"}
+	root := &cobra.Command{Use: "config", Short: "Manage settings and configuration exports", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error { return c.Help() }}
 	root.AddCommand(sourceAuthCommand(o))
 	root.AddCommand(profilesCommand(o))
 	root.AddCommand(&cobra.Command{Use: "get <property>", Aliases: []string{"get-value"}, Short: "Read one saved client setting", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, a []string) error {
@@ -47,19 +47,11 @@ func configCommand(o *options) *cobra.Command {
 		return printResult(c, o, map[string]string{"property": a[0], "value": value}, nil)
 	}})
 	root.AddCommand(&cobra.Command{Use: "list", Short: "Show client settings (not provider credentials)", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error { s, e := o.readSettings(); return printResult(c, o, s, e) }})
-	root.AddCommand(&cobra.Command{Use: "set <property> <value>", Short: "Set config_source, proxy or no_proxy", Args: cobra.ExactArgs(2), RunE: func(c *cobra.Command, a []string) error {
+	root.AddCommand(&cobra.Command{Use: "set <property> <value>", Short: "Set proxy or no_proxy", Args: cobra.ExactArgs(2), RunE: func(c *cobra.Command, a []string) error {
 		e := o.editSettings(func(s *settings) error {
 			switch a[0] {
 			case "config_source":
-				v, e := absoluteSource(a[1])
-				if e != nil {
-					return e
-				}
-				s.ConfigSource = v
-				s.CatalogSource = ""
-				s.CatalogCredential = ""
-				s.CatalogTokenEnv = ""
-				s.CatalogOAuth = nil
+				return capability.InvalidArgument("config_source no longer selects default providers; import a source or use explicit --config")
 			case "proxy":
 				if e := hostutil.ValidateProxy(a[1]); e != nil {
 					return e
@@ -68,7 +60,7 @@ func configCommand(o *options) *cobra.Command {
 			case "no_proxy":
 				s.NoProxy = a[1]
 			default:
-				return capability.InvalidArgument("unknown property; use config_source, proxy or no_proxy")
+				return capability.InvalidArgument("unknown property; use proxy or no_proxy")
 			}
 			return nil
 		})
@@ -95,33 +87,36 @@ func configCommand(o *options) *cobra.Command {
 		if len(a) > 0 {
 			source = a[0]
 		}
-		cfg, e := capability.LoadConfigContext(c.Context(), source)
+		var cfg capability.Config
+		var e error
+		if len(a) > 0 {
+			cfg, e = capability.LoadConfigContext(c.Context(), source)
+		} else {
+			cfg, e = loadSelectedConfig(c.Context(), o)
+		}
 		return printResult(c, o, map[string]any{"valid": e == nil, "providers": len(cfg.Providers)}, e)
 	}})
-	root.AddCommand(&cobra.Command{Use: "use <source>", Short: "Validate and save the default local/HTTP(S) configuration source", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, a []string) error {
-		source, e := absoluteSource(a[0])
-		if e != nil {
-			return e
+
+	oldMCP, oldAPI := importCommand(o, false), importCommand(o, true)
+	oldMCP.Hidden = true
+	oldAPI.Hidden = true
+	root.AddCommand(unifiedImportCommand(o), oldMCP, oldAPI)
+	return root
+}
+
+// configSnapshot exports the selected configuration, without loading provider specs.
+func configSnapshot(o *options, out, digest *string) func(*cobra.Command, []string) error {
+	return func(c *cobra.Command, _ []string) error {
+		if *out == "" && *digest == "" {
+			return c.Help()
 		}
-		if _, e = capability.LoadConfigContext(c.Context(), source); e != nil {
-			return printResult(c, o, nil, e)
+		if o.catalogURL != "" || o.gateway != "" {
+			return capability.InvalidArgument("configuration export requires native --config, not --catalog or --gateway")
 		}
-		e = o.editSettings(func(s *settings) error {
-			s.ConfigSource = source
-			s.CatalogSource = ""
-			s.CatalogCredential = ""
-			s.CatalogTokenEnv = ""
-			s.CatalogOAuth = nil
-			return nil
-		})
-		return printResult(c, o, map[string]string{"config_source": source}, e)
-	}})
-	var out, digest string
-	sync := &cobra.Command{Use: "sync <source>", Short: "Validate and atomically save a normalized local snapshot", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, a []string) error {
-		if out == "" {
-			return capability.InvalidArgument("config sync requires --out FILE")
+		if *out == "" {
+			return capability.InvalidArgument("--sha256 requires --out FILE")
 		}
-		cfg, e := capability.LoadConfigContext(c.Context(), a[0])
+		cfg, e := loadSelectedConfig(c.Context(), o)
 		if e != nil {
 			return printResult(c, o, nil, e)
 		}
@@ -132,25 +127,18 @@ func configCommand(o *options) *cobra.Command {
 		}
 		sum := sha256.Sum256(b)
 		actual := hex.EncodeToString(sum[:])
-		if digest != "" && !strings.EqualFold(digest, actual) {
+		if *digest != "" && !strings.EqualFold(*digest, actual) {
 			return printResult(c, o, nil, capability.NewFault("CHECKSUM_MISMATCH", "normalized config digest differs", "Validate the publisher's expected snapshot checksum; the destination was not modified.", nil))
 		}
-		if e = localOutput(out); e != nil {
+		if e = localOutput(*out); e != nil {
 			return e
 		}
-		e = hostutil.AtomicWrite(out, b, 0600)
-		return printResult(c, o, map[string]any{"path": out, "sha256": actual, "providers": len(cfg.Providers), "state": "saved"}, e)
-	}}
-	sync.Flags().StringVar(&out, "out", "", "Local snapshot destination")
-	sync.Flags().StringVar(&digest, "sha256", "", "Expected SHA-256 of normalized snapshot JSON (optional)")
-	oldMCP, oldAPI := importCommand(o, false), importCommand(o, true)
-	oldMCP.Hidden = true
-	oldAPI.Hidden = true
-	root.AddCommand(sync, unifiedImportCommand(o), oldMCP, oldAPI)
-	return root
+		e = hostutil.AtomicWrite(*out, b, 0600)
+		return printResult(c, o, map[string]any{"path": *out, "sha256": actual, "providers": len(cfg.Providers), "state": "saved"}, e)
+	}
 }
 
-func unifiedImportCommand(o *options) *cobra.Command {
+func legacyUnifiedImportCommand(o *options) *cobra.Command {
 	var kind, spec, endpoint, transport, out string
 	var replace, reference, clearURL bool
 	cmd := &cobra.Command{Use: "import <name> --type=mcp|openapi", Short: "Inspect an MCP/OpenAPI provider and save its configuration", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, a []string) error {
@@ -292,7 +280,10 @@ func importCommand(o *options, openapi bool) *cobra.Command {
 			return e
 		}
 		e = hostutil.AtomicWrite(out, b, 0600)
-		return printResult(c, o, map[string]any{"path": out, "provider": a[0], "operations": ops, "state": "saved"}, e)
+		caps, _ := ops.([]capability.Capability)
+		receipt := importReceipt(a[0], "mcp", len(caps), "exported", caps)
+		withExportDestination(receipt, out)
+		return printResult(c, o, receipt, e)
 	}}
 	cmd.Flags().StringVar(&endpoint, "url", "", "Pinned MCP/API endpoint")
 	cmd.Flags().StringVar(&out, "out", "", "Local configuration file to create/update")

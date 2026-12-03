@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 690" role="img" aria-labelledby="title desc">
+<title id="title">渐进发现：先摘要，再一个 schema</title><desc id="desc">索引读取元数据与向模型输出完整内容分开。</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10" fill="#527589"/></marker></defs>
+<style>text{font-family:system-ui,'Microsoft YaHei','PingFang SC',sans-serif;fill:#203c4e}.title{font-size:25px;font-weight:700}.heading{font-size:20px;font-weight:650}.detail{font-size:17px}.note{font-size:16px;fill:#506d7e}.line{fill:none;stroke:#527589;stroke-width:2;marker-end:url(#arrow)}rect{stroke:#9bb3c3;stroke-width:1.3}</style>
+<rect x="1" y="1" width="1118" height="688" rx="12" fill="white"/>
+<text x="30" y="42" class="title">渐进发现：先摘要，再一个 schema</text>
+<rect x="30" y="85" width="1060" height="85" rx="8" fill="#f4f8fb"/>
+<text x="47" y="116" class="heading">本机注册表</text>
+<text x="47" y="145" class="detail">Provider 定义 + 可持久化 Capability；私有来源实时发现</text>
+<path d="M560 170V210" class="line"/>
+<rect x="30" y="210" width="1060" height="90" rx="8" fill="#f4f8fb"/>
+<text x="47" y="241" class="heading">search：少量候选</text>
+<text x="47" y="270" class="detail">BM25 / 标识符拆分 / 有界中文片段 / 显式术语别名</text>
+<path d="M560 300V340" class="line"/>
+<rect x="30" y="340" width="1060" height="85" rx="8" fill="#f4f8fb"/>
+<text x="47" y="371" class="heading">describe provider 或 provider.operation</text>
+<text x="47" y="400" class="detail">查看服务，或只输出一个操作的完整 schema</text>
+<path d="M560 425V465" class="line"/>
+<rect x="30" y="465" width="1060" height="90" rx="8" fill="#edf7f4"/>
+<text x="47" y="496" class="heading">call：明确目标，校验后执行</text>
+<text x="47" y="525" class="detail">名称建议不会自动执行；拼错操作不降级为 HTTP</text>
+<text x="30" y="620" class="note">没有匹配 ≠ 服务失败；本地说明 ≠ 在线 / 授权 / 业务成功；refresh 失败不能伪装成功。</text>
+</svg>

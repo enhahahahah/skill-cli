@@ -404,6 +404,17 @@ func (r *Runtime) Execute(ctx context.Context, req Request) (data any, err error
 		}
 		return out, nil
 	case "describe", "call", "validate", "plan":
+		if req.Action == "describe" && !strings.Contains(req.Target, ".") {
+			cfg, ok := r.config.Providers[req.Target]
+			if !ok {
+				return nil, NewFault("NOT_FOUND", "unknown provider", "Run list to discover configured providers.", nil)
+			}
+			ops, err := r.Execute(ctx, Request{Action: "list", Target: req.Target, Limit: req.Limit, Full: req.Full, Refresh: req.Refresh})
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"name": req.Target, "type": cfg.Type, "description": cfg.Description, "operations": ops}, nil
+		}
 		name, op, err := splitID(req.Target)
 		if err != nil {
 			return nil, err
@@ -461,7 +472,7 @@ func (r *Runtime) Execute(ctx context.Context, req Request) (data any, err error
 					return nil, err
 				}
 				if digest != req.ExpectedContract {
-					return nil, NewFault("CONTRACT_CHANGED", "operation contract changed since planning", "Run plan again and review the new operation contract before invoking. No operation was sent.", nil)
+					return nil, NewFault("CONTRACT_CHANGED", "operation contract changed since planning", "Run call --dry-run again and review the new operation contract before invoking. No operation was sent.", nil)
 				}
 				if err := validateContract(metadataCtx, p, op, cap, req.Args); err != nil {
 					return nil, err

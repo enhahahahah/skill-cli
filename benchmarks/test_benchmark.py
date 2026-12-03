@@ -73,7 +73,7 @@ class ReplayAndRunnerTest(unittest.TestCase):
     def test_plan_validates_without_call_and_returns_guard(self):
         metrics=ReplayMetrics()
         with tempfile.TemporaryDirectory() as tmp,replay(self.snapshot,tmp,metrics=metrics) as cfg:
-            result=cli(cfg,['plan','fixture.echo','--args','-'],stdin='{"message":"hello"}')['response']
+            result=cli(cfg,['call','--dry-run','fixture.echo','--args','-'],stdin='{"message":"hello"}')['response']
             self.assertTrue(result['ok']);self.assertFalse(result['data']['invoked']);self.assertTrue(result['data']['valid']);self.assertTrue(result['data']['contractHash'].startswith('sha256:'))
             self.assertNotIn('tools/call',metrics.snapshot()['methods'])
     def test_expanded_corpus_and_public_server_count(self):

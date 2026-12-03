@@ -82,7 +82,7 @@ func doctorCommand(o *options) *cobra.Command {
 					checks = append(checks, doctorCheck{Name: "remote_configuration", State: "not_checked"})
 				}
 			} else {
-				cfg, e := capability.LoadConfigContext(ctx, o.config)
+				cfg, e := loadSelectedConfig(ctx, o)
 				add("configuration", e)
 				final = e
 				if e == nil {

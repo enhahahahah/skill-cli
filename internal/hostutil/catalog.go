@@ -61,7 +61,7 @@ func CatalogDestination(raw, source string) error {
 }
 
 // Catalog-directed connections are direct and dial only verified IP addresses.
-// This provenance survives config sync, preventing cached catalogs from silently
+// This provenance survives configuration snapshot export, preventing cached catalogs from silently
 // becoming trusted local destinations or secret bindings.
 func CatalogTransport(source string) *http.Transport {
 	t := http.DefaultTransport.(*http.Transport).Clone()

@@ -48,9 +48,16 @@ func TestGatewayReloadAtomicSwapDrainsOldRequest(t *testing.T) {
 		}
 	}
 	write(a.URL)
-	o := &options{timeout: time.Second * 3, maxBytes: 1 << 20}
+	o := &options{configExplicit: true, timeout: time.Second * 3, maxBytes: 1 << 20}
 	holder := newGatewayRuntime(newRuntime(config(a.URL), o))
 	defer holder.Close()
+	defer func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	}()
 	old := holder.current
 	handler := reloadableGatewayHandler(holder, o, reloadTestToken, reloadTestAdmin, "127.0.0.1:7331", path)
 	done := make(chan error, 1)
@@ -94,7 +101,7 @@ func TestGatewayReloadAtomicSwapDrainsOldRequest(t *testing.T) {
 }
 
 func TestGatewayReloadAuthenticationAndSourceBoundary(t *testing.T) {
-	o := &options{timeout: time.Second, maxBytes: 1 << 20}
+	o := &options{configExplicit: true, timeout: time.Second, maxBytes: 1 << 20}
 	holder := newGatewayRuntime(newRuntime(capability.Config{}, o))
 	defer holder.Close()
 	// A nonexistent pinned source proves all request validation precedes loading.

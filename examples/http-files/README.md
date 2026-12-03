@@ -32,21 +32,21 @@ echo 'hello skill-cli' > attachment.txt
 
 ```bash
 # 原始字节上传，响应 body 给出收到的字节数和 SHA-256
-skill-cli --config examples/http-files/config.json request rest POST /files/raw --upload-file attachment.txt --content-type application/octet-stream
+skill-cli --config examples/http-files/config.json call rest /files/raw -X POST -T attachment.txt -H 'Content-Type:application/octet-stream'
 
 # multipart：一个文件和一个普通文本字段
-skill-cli --config examples/http-files/config.json request rest POST /files/multipart --file attachment=@attachment.txt --form title=demo
+skill-cli --config examples/http-files/config.json call rest /files/multipart -X POST -F attachment=@attachment.txt -F title=demo
 
 # 原始响应下载到本地；JSON 信封中返回 bytes、sha256、saved
-skill-cli --config examples/http-files/config.json request rest GET /files/download --download download.bin
+skill-cli --config examples/http-files/config.json call rest /files/download -X GET -o download.bin
 
 # 同名文件默认拒绝覆盖；只有明确需要时使用 --overwrite
-skill-cli --config examples/http-files/config.json request rest GET /files/download --download download.bin --overwrite
+skill-cli --config examples/http-files/config.json call rest /files/download -X GET -o download.bin --overwrite
 
 # 超出 1 字节限制会失败，不发布半成品 too-small.bin
-skill-cli --config examples/http-files/config.json request rest GET /files/download --download too-small.bin --transfer-max-bytes 1
+skill-cli --config examples/http-files/config.json call rest /files/download -X GET -o too-small.bin --transfer-max-bytes 1
 ```
 
-默认传输上限为 64 MiB。`--max-bytes` 管 JSON 输入/结果，`--transfer-max-bytes` 管文件传输。`--output-file` 保存 JSON 信封，`--download` 保存原始响应字节，不能混用这两个输出目标。下载采用私有临时文件与原子发布，默认不覆盖。
+默认传输上限为 64 MiB。`--max-bytes` 管 JSON 输入/结果，`--transfer-max-bytes` 管文件传输。`--output-file` 保存 JSON 信封，`-o` 保存原始响应字节，不能混用这两个输出目标。下载采用私有临时文件与原子发布，默认不覆盖。
 
-这是原生 `request` 的显式文件接口，不是 schema 驱动的 `call` 文件绑定。Gateway/catalog、任务及分页不接受此文件模式。本地文件路径不发给远端执行网关；上传中断或执行后本地输出失败时，不自动重放请求，应先核对上游状态。
+这是原生 `call provider /path` 的显式文件接口，不是 schema 驱动的二进制参数绑定。Gateway/catalog、任务及分页不接受此文件模式。本地文件路径不发给远端执行网关；上传中断或执行后本地输出失败时，不自动重放请求，应先核对上游状态。

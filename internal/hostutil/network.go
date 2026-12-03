@@ -120,7 +120,7 @@ func FetchSource(ctx context.Context, raw string, limit int64, source string) ([
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		return nil, errors.New("source did not return HTTP 200")
+		return nil, &SourceHTTPError{Status: resp.StatusCode}
 	}
 	b, e := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if e != nil || int64(len(b)) > limit {
@@ -128,3 +128,8 @@ func FetchSource(ctx context.Context, raw string, limit int64, source string) ([
 	}
 	return b, nil
 }
+
+// SourceHTTPError exposes only status for safe protocol detection, never a response body.
+type SourceHTTPError struct{ Status int }
+
+func (e *SourceHTTPError) Error() string { return "source did not return HTTP 200" }

@@ -41,7 +41,7 @@ func TestCLIHTTPOptionsAndIsolatedHome(t *testing.T) {
 		cmd.SetOut(&output)
 		cmd.SetErr(io.Discard)
 		cmd.SetIn(strings.NewReader(body))
-		cmd.SetArgs([]string{"--config", cfg, "request", "api", "POST", "/echo", "--body", "-", "--query", "tag=a b", "--query", "tag=x&y", "--header", "X-Mode=safe"})
+		cmd.SetArgs([]string{"--config", cfg, "call", "api", "/echo?tag=a+b&tag=x%26y", "-X", "POST", "--json", "@-", "--header", "X-Mode:safe"})
 		if err := cmd.Execute(); err != nil {
 			t.Fatal(err)
 		}
@@ -67,11 +67,11 @@ func TestCLIHTTPOptionsAndIsolatedHome(t *testing.T) {
 	if string(b) != "unchanged" {
 		t.Fatal("CLI wrote home/cache state")
 	}
-	for _, flags := range [][]string{{"--args", "{}", "--body", "[]"}, {"--query", "invalid"}, {"--header", "X-Mode=a", "--header", "x-mode=b"}} {
+	for _, flags := range [][]string{{"--json", "{}", "--data", "x=1"}, {"--data-urlencode", "invalid"}, {"--header", "X-Mode:a", "--header", "x-mode:b"}} {
 		cmd := NewCommand()
 		cmd.SetOut(io.Discard)
 		cmd.SetErr(io.Discard)
-		cmd.SetArgs(append([]string{"--config", cfg, "request", "api", "POST", "/echo"}, flags...))
+		cmd.SetArgs(append([]string{"--config", cfg, "call", "api", "/echo", "-X", "POST"}, flags...))
 		if err := cmd.Execute(); err == nil {
 			t.Fatal("invalid request options accepted", flags)
 		}

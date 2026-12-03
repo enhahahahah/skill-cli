@@ -27,6 +27,8 @@ import (
 var Version = "0.1.0-dev"
 
 type options struct {
+	providerSource                   string
+	configExplicit                   bool
 	catalogOAuth                     *oauthclient.Config
 	transfer                         *transferFlags
 	catalogTokenEnv                  string
@@ -79,6 +81,11 @@ func NewCommand() *cobra.Command {
 func newCommandWithStore(store credentials.Store) *cobra.Command {
 	o := &options{credentialStore: store}
 	root := &cobra.Command{Use: "skill-cli", Short: "Discover, inspect and invoke MCP tools and HTTP APIs", Version: effectiveVersion(), SilenceUsage: true, SilenceErrors: true}
+	var configOut, configDigest string
+	root.Args = cobra.NoArgs
+	root.RunE = configSnapshot(o, &configOut, &configDigest)
+	root.Flags().StringVar(&configOut, "out", "", "Atomically save the selected provider configuration to a local file (without a subcommand)")
+	root.Flags().StringVar(&configDigest, "sha256", "", "Expected SHA-256 of normalized configuration snapshot; requires --out")
 	root.Long = `One CLI for progressive capability discovery and JSON invocation.
 
 Start with list, search, describe, then call. Operational results are one JSON
@@ -104,11 +111,11 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 	root.PersistentFlags().IntVar(&o.discoveryConcurrency, "discovery-concurrency", 4, "Maximum parallel provider discovery operations, 1-32")
 	root.PersistentFlags().DurationVar(&o.providerTimeout, "provider-timeout", 10*time.Second, "Per-provider metadata deadline; 0 uses only the overall request deadline")
 	root.PersistentPreRunE = func(c *cobra.Command, _ []string) error {
+		if c != root && (root.Flags().Changed("out") || root.Flags().Changed("sha256")) {
+			return capability.InvalidArgument("configuration --out/--sha256 must be used without a subcommand")
+		}
 		o.taskRecoveryID = ""
 		o.invocationAttempted = false
-		if err := validateTransferMode(c, o); err != nil {
-			return err
-		}
 		if c.Name() == "capabilities" {
 			if o.outputFile != "" || o.storeResult {
 				return capability.InvalidArgument("capabilities does not persist output; use shell redirection for this public command contract")
@@ -145,11 +152,12 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 		}
 		o.sourceAccess = access
 		c.SetContext(hostutil.WithSourceAccess(c.Context(), access))
-		if !c.Flags().Changed("config") && s.ConfigSource != "" {
-			o.config = s.ConfigSource
-		}
-		if !c.Flags().Changed("catalog") && !c.Flags().Changed("config") && o.gateway == "" {
-			o.catalogURL = s.CatalogSource
+		o.configExplicit = c.Flags().Changed("config")
+		for parent := c; parent != nil; parent = parent.Parent() {
+			if parent.Name() == "catalog" && !c.Flags().Changed("catalog") && !o.configExplicit && o.gateway == "" {
+				o.catalogURL = s.CatalogSource
+				break
+			}
 		}
 		if !c.Flags().Changed("catalog-credential") && !c.Flags().Changed("catalog-token-env") && o.catalogURL != "" && strings.TrimRight(o.catalogURL, "/") == strings.TrimRight(s.CatalogSource, "/") {
 			o.catalogCredential = s.CatalogCredential
@@ -158,9 +166,6 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 		}
 		if o.catalogTokenEnv != "" && (o.catalogCredential != "" || !credentials.ValidEnv(o.catalogTokenEnv)) {
 			return capability.InvalidArgument("choose exactly one catalog-credential or valid catalog-token-env")
-		}
-		if err := validateTransferMode(c, o); err != nil {
-			return err
 		}
 		if o.catalogURL != "" && (o.gateway != "" || c.Flags().Changed("config")) {
 			return capability.InvalidArgument("--catalog cannot combine with --gateway or explicit --config")
@@ -236,97 +241,7 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 		return execute(c, o, capability.Request{Action: "describe", Target: a[0], Refresh: describeRefresh})
 	}}
 	describe.Flags().BoolVar(&describeRefresh, "refresh", false, "Bypass catalog cache; reload an OpenAPI spec")
-	call := &cobra.Command{Use: "call <provider.operation> [key=value ...]", Short: "Invoke once with simple key=value or JSON arguments", Example: "  skill-cli call demo.add a=2 b=3\n  skill-cli call docs.search query=login limit=2\n  skill-cli call demo.number_string --string value=1234\n  skill-cli call docs.search --args @args.json", Args: cobra.MinimumNArgs(1)}
-	call.Flags().StringVar(&o.invocationID, "invocation-id", "", "Remote catalog invocation ID (inv_ plus32 hex); reuse only for an identical explicit retry")
-	call.Flags().StringVar(&o.approvalCredential, "approval-credential", "", "OS keyring alias for an externally issued gateway approval token")
-	callPagination := addPaginationFlags(call)
-
-	var argText string
-	var callStrings []string
-	var dryRun bool
-	var expectedContract string
-	call.Flags().StringVar(&argText, "args", "{}", "JSON object, @file, or - for stdin")
-	call.Flags().StringArrayVar(&callStrings, "string", nil, "String key=value without JSON type inference; repeat for multiple fields")
-	call.Flags().BoolVar(&dryRun, "dry-run", false, "Validate arguments using server/spec metadata without sending tools/call or the API operation")
-	call.Flags().StringVar(&expectedContract, "expect-contract", "", "Require the fresh contract digest returned by plan before invoking")
-	call.MarkFlagsMutuallyExclusive("dry-run", "expect-contract")
-	call.RunE = func(c *cobra.Command, a []string) error {
-		args, err := invocationArgs(c, a[1:], callStrings, argText, o.maxBytes)
-		if err != nil {
-			return err
-		}
-		action := "call"
-		if dryRun {
-			action = "validate"
-		}
-		return executePagination(c, o, callPagination, capability.Request{Action: action, Target: a[0], Args: args, ExpectedContract: expectedContract})
-	}
-	var planPagination *paginationFlags
-	var planArgs string
-	var planStrings []string
-	plan := &cobra.Command{Use: "plan <provider.operation> [key=value ...]", Short: "Validate arguments and inspect a fresh contract without invoking", Args: cobra.MinimumNArgs(1), RunE: func(c *cobra.Command, a []string) error {
-		args, err := invocationArgs(c, a[1:], planStrings, planArgs, o.maxBytes)
-		if err != nil {
-			return err
-		}
-		return executePagination(c, o, planPagination, capability.Request{Action: "plan", Target: a[0], Args: args})
-	}}
-	planPagination = addPaginationFlags(plan)
-	plan.Flags().StringVar(&planArgs, "args", "{}", "JSON object, @file, or - for stdin")
-	plan.Flags().StringArrayVar(&planStrings, "string", nil, "String key=value without JSON type inference; repeat for multiple fields")
-	request := &cobra.Command{Use: "request <provider> <method> </path>", Short: "Make an HTTP request against a configured base URL", Args: cobra.ExactArgs(3)}
-	requestPagination := addPaginationFlags(request)
-	addTransferFlags(request, o)
-	var bodyText string
-	request.Flags().StringVar(&bodyText, "args", "", "Optional JSON object body, @file, or - for stdin")
-	var rawBody string
-	var queries, headers []string
-	request.Flags().StringVar(&rawBody, "body", "", "JSON body of any type, @file, or - for stdin")
-	request.Flags().StringArrayVar(&queries, "query", nil, "Query key=value; repeat for multiple values")
-	request.Flags().StringArrayVar(&headers, "header", nil, "Non-credential header Name=value; repeat as needed")
-	request.MarkFlagsMutuallyExclusive("args", "body")
-	request.RunE = func(c *cobra.Command, a []string) error {
-		var body map[string]any
-		var err error
-		if bodyText != "" {
-			body, err = readArgs(bodyText, c.InOrStdin(), o.maxBytes)
-			if err != nil {
-				return err
-			}
-		}
-		var raw json.RawMessage
-		if c.Flags().Changed("body") {
-			raw, err = readJSON(rawBody, c.InOrStdin(), o.maxBytes)
-			if err != nil {
-				return err
-			}
-		}
-		query := map[string][]string{}
-		for _, item := range queries {
-			key, value, ok := strings.Cut(item, "=")
-			if !ok || key == "" {
-				return capability.InvalidArgument("query must use key=value")
-			}
-			query[key] = append(query[key], value)
-		}
-		header := map[string]string{}
-		for _, item := range headers {
-			key, value, ok := strings.Cut(item, "=")
-			if !ok || key == "" {
-				return capability.InvalidArgument("header must use Name=value")
-			}
-			key = http.CanonicalHeaderKey(key)
-			if _, exists := header[key]; exists {
-				return capability.InvalidArgument("duplicate header; combine its values explicitly")
-			}
-			header[key] = value
-		}
-		req := capability.Request{Action: "request", Target: a[0], Method: a[1], Path: a[2], Args: body, Body: raw, HTTPQuery: query, Headers: header}
-		if transferActive(c, o) {
-			return executeTransfer(c, o, req)
-		}
-		return executePagination(c, o, requestPagination, req)
-	}
+	call := unifiedCallCommand(o)
 	serve := &cobra.Command{Use: "serve", Short: "Run a loopback gateway retaining MCP sessions (single principal)", Args: cobra.NoArgs}
 	var listen string
 	serve.Flags().StringVar(&listen, "listen", "127.0.0.1:7331", "Loopback listening address; token environment variable is required")
@@ -338,7 +253,7 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 		}
 		return serveGateway(c.Context(), o, listen, c.ErrOrStderr())
 	}
-	root.AddCommand(doctorCommand(o), capabilitiesCommand(o), gatewayCommand(o), catalogCommand(o), list, search, describe, call, plan, request, serve, authCommand(o), configCommand(o), proxyCommand(o), upgradeCommand(o), unifiedImportCommand(o))
+	root.AddCommand(doctorCommand(o), capabilitiesCommand(o), gatewayCommand(o), catalogCommand(o), list, search, describe, call, serve, authCommand(o), configCommand(o), proxyCommand(o), upgradeCommand(o), unifiedImportCommand(o))
 	root.AddCommand(&cobra.Command{Use: "version", Short: "Print CLI version and platform as JSON", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error { return printResult(c, o, versionInfo(), nil) }})
 	root.AddCommand(resultCommand(o))
 	root.AddCommand(taskCommand(o))
@@ -403,13 +318,7 @@ func execute(c *cobra.Command, o *options, req capability.Request) (result error
 	} else if o.gateway != "" {
 		data, err = remote(ctx, o, req)
 	} else {
-		var cfg capability.Config
-		cfg, err = capability.LoadConfigContext(ctx, o.config)
-		if err == nil {
-			r := newRuntime(cfg, o)
-			defer r.Close()
-			data, err = r.Execute(ctx, req)
-		}
+		data, err = executeLocal(ctx, o, req)
 	}
 	return printResult(c, o, data, err)
 }
@@ -505,7 +414,7 @@ func serveGateway(ctx context.Context, o *options, listen string, logs io.Writer
 	if len(token) < 24 {
 		return errors.New("set the gateway token environment variable to at least 24 random characters")
 	}
-	cfg, err := capability.LoadConfigContext(ctx, o.config)
+	cfg, err := loadSelectedConfig(ctx, o)
 	if err != nil {
 		return err
 	}

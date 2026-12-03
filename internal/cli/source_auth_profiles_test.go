@@ -49,13 +49,13 @@ func TestSourceAuthBindingsFollowPinnedSelectedProfile(t *testing.T) {
 			environment = "PROFILE_SOURCE_B"
 		}
 		run(true, "--profile", name, "config", "source-auth", "set", server.URL, "--env", environment)
-		run(true, "--profile", name, "config", "use", server.URL+"/config")
+		run(true, "--profile", name, "--config", server.URL+"/config", "config", "validate")
 	}
 	run(true, "config", "profiles", "use", "beta")
-	if output := run(true, "--profile", "alpha", "list"); !strings.Contains(output, `"name":"alpha"`) || strings.Contains(output, `"name":"beta"`) {
+	if output := run(true, "--profile", "alpha", "--config", server.URL+"/config", "list"); !strings.Contains(output, `"name":"alpha"`) || strings.Contains(output, `"name":"beta"`) {
 		t.Fatal("explicit profile lost to active selection", output)
 	}
-	if output := run(true, "list"); !strings.Contains(output, `"name":"beta"`) {
+	if output := run(true, "--config", server.URL+"/config", "list"); !strings.Contains(output, `"name":"beta"`) {
 		t.Fatal("active source binding lost", output)
 	}
 	if output := run(true, "--profile", "alpha", "config", "source-auth", "list"); !strings.Contains(output, "PROFILE_SOURCE_A") || strings.Contains(output, "PROFILE_SOURCE_B") {
@@ -65,8 +65,8 @@ func TestSourceAuthBindingsFollowPinnedSelectedProfile(t *testing.T) {
 	if output := run(true, "--profile", "beta", "config", "source-auth", "list"); !strings.Contains(output, "PROFILE_SOURCE_B") {
 		t.Fatal("deleting alpha removed beta binding", output)
 	}
-	run(false, "--profile", "alpha", "list")
-	if output := run(true, "--profile", "beta", "list"); !strings.Contains(output, `"name":"beta"`) {
+	run(false, "--profile", "alpha", "--config", server.URL+"/config", "list")
+	if output := run(true, "--profile", "beta", "--config", server.URL+"/config", "list"); !strings.Contains(output, `"name":"beta"`) {
 		t.Fatal("other profile auth changed", output)
 	}
 }

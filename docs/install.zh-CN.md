@@ -2,7 +2,7 @@
 
 发行包提供 Windows、Linux、macOS 的 amd64 和 arm64 独立程序，不需要安装 Go、Node 或 Python。提供方自身若是 stdio 程序，仍需要它自己的运行环境。
 
-版本与文件从 [GitHub Releases](https://github.com/wolvever/skill-cli/releases) 获取。以下以 `v0.2.0` 为例：
+版本与文件从 [GitHub Releases](https://github.com/wolvever/skill-cli/releases) 获取。以下以 `v0.3.0` 为例：
 
 | 系统 | 架构 | 文件 |
 |---|---|---|
@@ -20,7 +20,7 @@
 选择表中适合本机的文件名。以下命令以 Linux amd64 为例，安装到当前用户目录，不需要 sudo；macOS 只需将 asset 改为对应的 darwin 文件名。
 
 ```bash
-version=v0.2.0
+version=v0.3.0
 asset=skill-cli_linux_amd64
 download_dir=$(mktemp -d)
 base="https://github.com/wolvever/skill-cli/releases/download/$version"
@@ -45,7 +45,7 @@ PATH 设置只影响当前终端；需要持久生效时，将对应的 export �
 以下命令以 Windows x64 为例；ARM64 改用 `skill-cli_windows_arm64.exe`。
 
 ```powershell
-$releaseVersion = 'v0.2.0'
+$releaseVersion = 'v0.3.0'
 $assetName = 'skill-cli_windows_amd64.exe'
 $downloadDir = Join-Path $env:TEMP ('skill-cli-' + [guid]::NewGuid().ToString('N'))
 $installDir = Join-Path $env:LOCALAPPDATA 'Programs\skill-cli'
@@ -74,7 +74,7 @@ skill-cli upgrade
 skill-cli version
 ```
 
-两种 shell 的命令相同。也可指定稳定版本，例如 `skill-cli upgrade 0.2.0`。相同版本不会重装，低版本不会覆盖高版本；`update` 是 `upgrade` 的别名。GitHub 草稿和预发布不会进入稳定升级通道。
+两种 shell 的命令相同。也可指定稳定版本，例如 `skill-cli upgrade 0.3.0`。相同版本不会重装，低版本不会覆盖高版本；`update` 是 `upgrade` 的别名。GitHub 草稿和预发布不会进入稳定升级通道。
 
 升级器校验固定仓库和版本、SHA-256、可执行文件平台及架构，执行受限的 version 启动检查，再替换当前程序。旧文件保留为备份，安装后校验失败会尝试回滚。升级成功后，新启动的进程使用新版本；已有 serve 进程需要在合适时间重启。
 

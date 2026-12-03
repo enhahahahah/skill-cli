@@ -21,7 +21,7 @@ func oauthCommands(o *options) []*cobra.Command {
 		if o.gateway != "" {
 			return nil, capability.InvalidArgument("auth commands run on the trusted host; omit --gateway")
 		}
-		cfg, e := capability.LoadConfigContext(ctx, o.config)
+		cfg, e := loadSelectedConfig(ctx, o)
 		if e != nil {
 			return nil, e
 		}
@@ -67,7 +67,7 @@ func oauthCommands(o *options) []*cobra.Command {
 			s, e := m.Status(ctx)
 			return printResult(c, o, map[string]any{"provider": a[0], "oauth": s}, capability.CredentialFault(e))
 		}
-		cfg, e := capability.LoadConfigContext(c.Context(), o.config)
+		cfg, e := loadSelectedConfig(c.Context(), o)
 		if e != nil {
 			return e
 		}

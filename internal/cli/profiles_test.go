@@ -59,7 +59,7 @@ func TestProfilesPreserveLegacyDefaultAndExplicitOverrides(t *testing.T) {
 	if err != nil || fresh.ConfigSource != "" || fresh.CatalogCredential != "" {
 		t.Fatal("new profile copied previous settings", fresh, err)
 	}
-	mustProfile(t, "--profile", "work", "config", "use", personal)
+	mustProfile(t, "--profile", "work", "--config", personal, "config", "validate")
 	mustProfile(t, "--profile", "work", "catalog", "use", "https://gateway.example.com/api/v1/skills", "--credential", "work-token")
 	mustProfile(t, "--profile", "work", "proxy", "set", "http://127.0.0.1:7890")
 	mustProfile(t, "config", "profiles", "use", "work")
@@ -67,7 +67,7 @@ func TestProfilesPreserveLegacyDefaultAndExplicitOverrides(t *testing.T) {
 	if err != nil || sel.Name != "work" || selected.Proxy == "" || selected.CatalogSource == "" {
 		t.Fatal(selected, sel, err)
 	}
-	out := mustProfile(t, "--profile", "default", "list")
+	out := mustProfile(t, "--profile", "default", "--config", legacy, "list")
 	if !bytes.Contains(out, []byte(`"legacy"`)) {
 		t.Fatal(string(out))
 	}
