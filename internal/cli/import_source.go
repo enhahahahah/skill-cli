@@ -96,10 +96,7 @@ func unifiedImportCommand(o *options) *cobra.Command {
 			} `yaml:"info"`
 		}
 		remote := strings.HasPrefix(source, "https://") || strings.HasPrefix(source, "http://")
-		u, _ := url.Parse(source)
-		if kind == "" && remote && (strings.HasSuffix(u.Path, "/mcp") || strings.HasSuffix(u.Path, "/sse")) {
-			kind = "mcp"
-		}
+
 		if kind == "" || kind == "openapi" {
 			if remote {
 				data, err = hostutil.Fetch(ctx, source, o.maxBytes)
@@ -121,6 +118,12 @@ func unifiedImportCommand(o *options) *cobra.Command {
 				return capability.InvalidArgument("spec exceeds max-bytes")
 			}
 			if err == nil {
+				if kind == "" {
+					var object map[string]json.RawMessage
+					if json.Unmarshal(data, &object) == nil && object["providers"] != nil && object["openapi"] == nil && object["swagger"] == nil {
+						return capability.InvalidArgument("source is a provider configuration; use skill-cli --config SOURCE describe instead of import")
+					}
+				}
 				err = yaml.Unmarshal(data, &meta)
 				if err != nil {
 					return capability.InvalidArgument("invalid source document; specify --type mcp only for a confirmed MCP endpoint")

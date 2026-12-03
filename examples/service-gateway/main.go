@@ -46,8 +46,10 @@ type registration struct {
 	Operations  []mapping `json:"operations"`
 }
 type config struct {
-	BackendURL string         `json:"backend_url"`
-	Skills     []registration `json:"skills"`
+	PublicURL    string                    `json:"public_url,omitempty"`
+	SkillConfigs []skillConfigRegistration `json:"skill_configs,omitempty"`
+	BackendURL   string                    `json:"backend_url"`
+	Skills       []registration            `json:"skills"`
 }
 type operation struct {
 	ID           string `json:"id"`
@@ -74,6 +76,7 @@ type gateway struct {
 	cfg                         config
 	front, back, view, registry string
 	client                      *http.Client
+	skillConfigs                map[string]skillConfigSnapshot
 }
 type fault struct {
 	status int
@@ -89,7 +92,7 @@ func digest(v any) string {
 }
 
 func main() {
-	file := flag.String("config", "gateway.json", "Trusted local skill-to-runtime operation registry")
+	file := flag.String("config", "gateway.json", "Trusted local provider directory and optional legacy runtime registry")
 	listen := flag.String("listen", "127.0.0.1:8788", "Loopback listener; deploy behind a trusted TLS/auth boundary")
 	flag.Parse()
 	host, _, e := net.SplitHostPort(*listen)
@@ -106,6 +109,9 @@ func main() {
 	if e != nil || len(raw) > 1<<20 || decode(strings.NewReader(string(raw)), &cfg) != nil {
 		log.Fatal("invalid gateway configuration")
 	}
+	if e = resolveProviderFiles(&cfg, *file); e != nil {
+		log.Fatal("invalid provider spec file configuration")
+	}
 	g, e := newGateway(cfg, os.Getenv("PLUGIN_GATEWAY_TOKEN"), os.Getenv("SKILL_CLI_GATEWAY_TOKEN"))
 	if e != nil {
 		log.Fatal(e)
@@ -116,20 +122,20 @@ func main() {
 }
 
 func newGateway(cfg config, front, back string) (*gateway, error) {
-	for _, v := range []string{front, back} {
-		if len(v) < 24 || len(v) > 64<<10 || strings.IndexFunc(v, func(r rune) bool { return r < 33 || r == 127 }) >= 0 {
-			return nil, errors.New("set two single-line gateway tokens of at least 24 bytes")
+	if !validGatewayToken(front) {
+		return nil, errors.New("set a single-line frontend gateway token of at least24 bytes")
+	}
+	if len(cfg.Skills) > 0 {
+		if !validGatewayToken(back) || front == back {
+			return nil, errors.New("set a distinct single-line backend gateway token of at least24 bytes")
+		}
+		u, e := url.Parse(cfg.BackendURL)
+		if e != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" || (u.Path != "" && u.Path != "/") || (u.Scheme != "https" && !(u.Scheme == "http" && net.ParseIP(u.Hostname()).IsLoopback())) {
+			return nil, errors.New("backend must be a trusted HTTPS origin or literal loopback HTTP origin")
 		}
 	}
-	if front == back {
-		return nil, errors.New("frontend and backend gateway tokens must differ")
-	}
-	u, e := url.Parse(cfg.BackendURL)
-	if e != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" || (u.Path != "" && u.Path != "/") || (u.Scheme != "https" && !(u.Scheme == "http" && net.ParseIP(u.Hostname()).IsLoopback())) {
-		return nil, errors.New("backend must be a trusted HTTPS origin or literal loopback HTTP origin")
-	}
-	if len(cfg.Skills) == 0 || len(cfg.Skills) > 1000 {
-		return nil, errors.New("registry must contain 1-1000 skills")
+	if len(cfg.Skills) > 1000 || len(cfg.SkillConfigs) > 1000 || len(cfg.Skills) == 0 && len(cfg.SkillConfigs) == 0 {
+		return nil, errors.New("configure1-1000 providers or legacy skills")
 	}
 	seen := map[string]bool{}
 	for _, s := range cfg.Skills {
@@ -149,6 +155,9 @@ func newGateway(cfg config, front, back string) (*gateway, error) {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = nil
 	g := &gateway{cfg: cfg, front: front, back: back, view: digest([]string{front, back, cfg.BackendURL}), registry: digest(cfg), client: &http.Client{Transport: transport, Timeout: 45 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("backend redirects refused") }}}
+	if e := g.loadSkillConfigs(); e != nil {
+		return nil, e
+	}
 	return g, nil
 }
 
@@ -167,6 +176,9 @@ func decode(r io.Reader, v any) error {
 func (g *gateway) hasSecret(v any) bool {
 	b, _ := json.Marshal(v)
 	for _, s := range []string{g.front, g.back} {
+		if s == "" {
+			continue
+		}
 		quoted, _ := json.Marshal(s)
 		if strings.Contains(string(b), string(quoted[1:len(quoted)-1])) {
 			return true
@@ -178,6 +190,9 @@ func (g *gateway) redact(v any) any {
 	switch x := v.(type) {
 	case string:
 		for _, s := range []string{g.front, g.back} {
+			if s == "" {
+				continue
+			}
 			x = strings.ReplaceAll(x, s, "[REDACTED]")
 		}
 		return x
@@ -345,6 +360,7 @@ func (g *gateway) handler() http.Handler {
 	})
 	r.NotFound(func(w http.ResponseWriter, _ *http.Request) { sendError(w, bad(404, "NOT_FOUND"), nil) })
 	r.MethodNotAllowed(func(w http.ResponseWriter, _ *http.Request) { sendError(w, bad(405, "INVALID_ARGUMENT"), nil) })
+	g.skillConfigRoutes(r)
 	r.Get("/api/v1/skills", g.search)
 	r.Get("/api/v1/skills/{skill_id}", func(w http.ResponseWriter, req *http.Request) {
 		s, ok := g.find(chi.URLParam(req, "skill_id"))

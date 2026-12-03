@@ -1,4 +1,81 @@
-# 用三个目录接口调用真实服务
+# 配置目录与原生调用
+
+这是一个可独立复制的 Go + chi 模块，支持静态配置目录和可选的 Runtime 执行网关。配置目录提供与本机文件相同的完整 Config：Agent 通过 --config URL 原生加载并直接调用，不安装或转换配置。目录不生成统一操作参数、不代替本机调用，也不签发服务商凭据。
+
+## 两个配置读取接口
+
+| 请求 | 内容 |
+|---|---|
+| `GET /api/v1/skill-configs/{name}` | 返回 `{name, revision, description, providers}`；一个配置可以包含多个 Provider |
+| `GET /api/v1/skill-configs/{skill}/providers/{provider}/openapi` | 下载该 OpenAPI Provider 的完整原始 JSON/YAML 规范 |
+
+`revision` 是大于零的 JSON 整数，由维护者在整个配置或规范改变时递增。详情里的 `providers` 是按本地提供方名称索引的映射；GitHub 示例包含 `github` 和 `github_docs` 两个 Provider。目录响应不包含 `schema_version` 或 `visibility_id`。MCP/HTTP Provider 使用其真实服务 URL，OpenAPI 的 `spec` 指向规范下载接口。这个接口提供当前快照，不声明不可变版本地址或跨两个请求的版本锁定。
+
+本目录的 `skill-configs.json` 和 `fixtures/github.yaml` 可以直接启动。规范文件路径相对配置文件解析。启动时读取并验证规范：支持自包含 OpenAPI 3.0/3.1 JSON/YAML，拒绝外部引用；单规范上限 16 MiB，规范快照合计 64 MiB，每个配置最多 32 个 Provider，最多 1,000 个配置。请求中不能选择本机文件路径。文件在进程运行期间改变不会跳过验证；修改文件和 revision 后重启服务。
+
+## 启动配置目录
+
+无需启动 Runtime，也无需提供后端令牌。以下前端值仅用于本机演示。生产环境使用随机令牌和 HTTPS。
+
+Bash：
+
+```bash
+cd examples/service-gateway
+export PLUGIN_GATEWAY_TOKEN=local-directory-demo-01234567890123456789
+go run . --config skill-configs.json
+```
+
+PowerShell：
+
+```powershell
+Set-Location examples/service-gateway
+$env:PLUGIN_GATEWAY_TOKEN = 'local-directory-demo-01234567890123456789'
+go run . --config skill-configs.json
+```
+
+在另一个终端设置相同 PLUGIN_GATEWAY_TOKEN 环境变量，然后为该来源配置下载认证；Bash 和 PowerShell 命令相同：
+
+```bash
+skill-cli config source-auth set http://127.0.0.1:8788 --env PLUGIN_GATEWAY_TOKEN --header Authorization
+skill-cli --config http://127.0.0.1:8788/api/v1/skill-configs/github describe
+skill-cli --config http://127.0.0.1:8788/api/v1/skill-configs/github describe github
+skill-cli --config http://127.0.0.1:8788/api/v1/skill-configs/github list
+skill-cli --config http://127.0.0.1:8788/api/v1/skill-configs/github describe github.getRepository
+skill-cli --config http://127.0.0.1:8788/api/v1/skill-configs/github call github.getRepository owner=cli repo=cli
+```
+
+第一条 describe 返回配置的安全摘要；第二条给 Provider 简要投影，均不获取 schema/spec 或解析业务秘密。完整操作 describe 才加载规范。call 原生使用完整配置，保留白名单、Header、OAuth、分页等设置，不经过来源建议/参数转换；不会写入默认注册表。
+
+每条命令重新完整 GET 配置，当前 CLI 无条件缓存；schema 和业务请求另计。来源下载 token 只用于配置/同源规范，不能自动发送给 GitHub 业务 API。最后一步读取公开仓库，受上游限流约束；Notion 等仍需独立的业务账户授权。
+
+需要完整规范化配置时显式保存私有文件，再按同一 --config 模型加载；不要从安全摘要重建配置：
+
+```bash
+skill-cli --config http://127.0.0.1:8788/api/v1/skill-configs/github --out ./github-config.json
+skill-cli --config ./github-config.json describe
+```
+
+仅想安装单个规范时可直接导入已知 spec URL；它只 GET 规范一次，不额外读取配置：
+
+```bash
+skill-cli import http://127.0.0.1:8788/api/v1/skill-configs/github/providers/github/openapi --type openapi --name github
+```
+
+当前只按已知名称读取配置和规范，GET /api/v1/skill-configs 集合返回404；Skill 元数据与列表均为未来规划。
+
+## 认证、缓存与代理边界
+
+所有目录接口都先验证前端 Bearer Token，再处理详情、规范或条件请求。详情和规范支持标准 `ETag` / `If-None-Match`；无令牌的条件请求仍返回 401，不能用旧 ETag 绕过认证。响应使用 `Cache-Control: private, no-cache`；规范保留原始字节和对应 JSON/YAML Content-Type，不按 Accept 转换格式。
+
+`public_url` 必须由可信本地配置明确指定，控制响应中的绝对规范地址；服务不信任请求的 Host、Forwarded 或 X-Forwarded-* 来生成链接。放在反向代理后时，把它设置为客户端实际访问的 HTTP(S) 来源，并在代理中保留 `/api/v1/skill-configs` 路径。默认服务只监听回环 IP，代理负责 TLS 和部署边界。目录接口不会访问服务 URL、下载远端规范或连接 Runtime；静态 `openapi_file` 只在启动时读取。
+
+这是一个前端令牌对应全部已配置条目的单身份示例。生产多身份服务必须逐次验证配置与规范的访问权限；示例没有实现租户身份、细粒度授权或临时凭据签发。公开定义的结构不支持 command、env、本机密钥引用或自定义客户端凭据，避免把主机执行配置下发给 Agent。
+
+以下章节是独立的 Runtime 执行网关用法，对应 `/api/v1/skills`。它需要另一份 `gateway.json`、Runtime 和不同的后端令牌；与上面的配置目录流程分别使用。
+
+---
+
+# 通过 Runtime 网关执行
 
 此示例是一个可独立复制的 Go + chi 模块。它把三个插件目录接口连接到已运行的 `skill-cli serve`，复用后者的 MCP 会话、OpenAPI 解析和凭据管理。`../plugin-gateway` 是内置加法工具的最小示例；这里连接实际服务。
 
@@ -108,22 +185,22 @@ export PLUGIN_GATEWAY_TOKEN=local-frontend-demo-01234567890123456789
 $env:PLUGIN_GATEWAY_TOKEN = 'local-frontend-demo-01234567890123456789'
 ```
 
-以下命令在 Bash / PowerShell 相同。`catalog use` 保存当前 profile 的选择；可先用 `profiles create service-demo`、`profiles use service-demo` 创建独立配置，结束后切回原 profile。
+以下命令在 Bash / PowerShell 相同。`catalog use` 保存当前 profile 的目录鉴权设置；每条发现与调用命令仍通过 `--catalog` 显式选择旧版高级执行服务。可先用 `profiles create service-demo`、`profiles use service-demo` 创建独立配置，结束后切回原 profile。
 
 ```bash
 skill-cli catalog use http://127.0.0.1:8788/api/v1/skills --token-env PLUGIN_GATEWAY_TOKEN
-skill-cli search github
-skill-cli list github
-skill-cli describe github.search_repositories
-skill-cli call github.search_repositories query=repo:wolvever/skill-cli perPage=1
-skill-cli call github.get_me
-skill-cli call feishu_app.tenant_v2_tenant_query
-skill-cli describe dingtalk.getDepartmentDetail
-skill-cli call dingtalk.getDepartmentDetail dept_id=1
-skill-cli call deepwiki.read_wiki_structure repoName=facebook/react
-skill-cli call mslearn.microsoft_docs_search 'query=Azure Functions timeout limits'
-skill-cli call cloudflare.search_cloudflare_documentation 'query=Workers KV get text value'
-skill-cli call apisguru.getMetrics
+skill-cli --catalog http://127.0.0.1:8788/api/v1/skills search github
+skill-cli --catalog http://127.0.0.1:8788/api/v1/skills list github
+skill-cli --catalog http://127.0.0.1:8788/api/v1/skills describe github.search_repositories
+skill-cli --catalog http://127.0.0.1:8788/api/v1/skills call github.search_repositories query=repo:wolvever/skill-cli perPage=1
+skill-cli --catalog http://127.0.0.1:8788/api/v1/skills call github.get_me
+skill-cli --catalog http://127.0.0.1:8788/api/v1/skills call feishu_app.tenant_v2_tenant_query
+skill-cli --catalog http://127.0.0.1:8788/api/v1/skills describe dingtalk.getDepartmentDetail
+skill-cli --catalog http://127.0.0.1:8788/api/v1/skills call dingtalk.getDepartmentDetail dept_id=1
+skill-cli --catalog http://127.0.0.1:8788/api/v1/skills call deepwiki.read_wiki_structure repoName=facebook/react
+skill-cli --catalog http://127.0.0.1:8788/api/v1/skills call mslearn.microsoft_docs_search 'query=Azure Functions timeout limits'
+skill-cli --catalog http://127.0.0.1:8788/api/v1/skills call cloudflare.search_cloudflare_documentation 'query=Workers KV get text value'
+skill-cli --catalog http://127.0.0.1:8788/api/v1/skills call apisguru.getMetrics
 skill-cli catalog clear
 ```
 

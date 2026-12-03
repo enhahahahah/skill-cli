@@ -1,4 +1,4 @@
-// Package catalog implements the authenticated three-interface skill gateway.
+// Package catalog implements the authenticated advanced skill gateway.
 // It never interprets a downloaded skill as executable local configuration.
 package catalog
 
@@ -88,7 +88,7 @@ var errorCode = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
 
 func fault(code, message, hint string) error { return capability.NewFault(code, message, hint, nil) }
 func invalidResponse() error {
-	return fault("CATALOG_INVALID_RESPONSE", "invalid skill gateway response", "Check the gateway schema, IDs, revision and visibility fields; cached content was not used as a fallback.")
+	return fault("CATALOG_INVALID_RESPONSE", "invalid catalog response", "Check the catalog response schema, names, content revisions and cache contract; cached content was not used as a fallback.")
 }
 func hash(s string) string { v := sha256.Sum256([]byte(s)); return hex.EncodeToString(v[:]) }
 func validText(s string, max int) bool {
@@ -105,8 +105,8 @@ func validText(s string, max int) bool {
 
 func New(o Options) (*Client, error) {
 	u, e := url.Parse(o.BaseURL)
-	if e != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" || u.RawPath != "" || strings.TrimRight(u.Path, "/") != "/api/v1/skills" {
-		return nil, fault("CONFIG_ERROR", "catalog URL must identify /api/v1/skills", "Use an HTTP(S) gateway collection URL without credentials, query, or fragment.")
+	if e != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.Opaque != "" || u.RawPath != "" || strings.TrimRight(u.Path, "/") != "/api/v1/skills" {
+		return nil, fault("CONFIG_ERROR", "catalog URL must identify the advanced /api/v1/skills service", "Use an HTTP(S) gateway collection URL without credentials, query, or fragment.")
 	}
 	if u.Scheme != "https" && u.Scheme != "http" {
 		return nil, fault("CONFIG_ERROR", "catalog requires HTTP or HTTPS", "Use the explicitly configured gateway address.")

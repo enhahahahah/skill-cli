@@ -392,43 +392,35 @@ skill-cli doctor --connect
 
 trace 在 stderr 输出有界编号、动作、耗时、代码，不记录业务参数/正文；stdout 保持 JSON。doctor 默认离线；connect 明确探测元数据，可能启动 stdio，不调用业务。
 
-## 8. 可选远端目录
+## 8. 本机与远端使用同一配置
 
-中心发布/统一鉴权使用独立 `/api/v1/skills` 服务，不是注册表的隐式后备。
+--config 接受本机文件或完整 HTTP URL，使用同一原生 Config。对象可含可选 name/revision/description 和一个或多个 providers；普通 providers-only 文件保持可用。提供元数据时配合法 name 与正整数 revision。Skill 与配置同名，revision 可独立维护；未来 Skill 元数据的 config 只保留指向同名配置的 url。
 
-来源型目录的流程是明确搜索、查看来源、再导入到本机；以下域名由目录部署方提供：
-
-```bash
-skill-cli --catalog https://directory.example.com/api/v1/skills search "image API" --limit 3
-skill-cli --catalog https://directory.example.com/api/v1/skills describe image
-skill-cli import https://api.example.com/openapi.json --name image
-```
-
-describe 返回 sources 与导入建议，不自动安装，也不对来源型 skill 发 invoke。下面是独立的高级操作执行目录示例，不是普通 native call 的代理：
+私有配置和同源规范先配置来源下载绑定；公开来源无需认证：
 
 ```bash
-skill-cli catalog use https://gateway.example.com/api/v1/skills --credential work-gateway
-skill-cli --catalog https://gateway.example.com/api/v1/skills search "search repository issues" --limit 5
-skill-cli --catalog https://gateway.example.com/api/v1/skills list github
-skill-cli --catalog https://gateway.example.com/api/v1/skills describe github.search_issues
-skill-cli --catalog https://gateway.example.com/api/v1/skills call github.search_issues query=login
-skill-cli catalog status
-skill-cli catalog clear
+skill-cli auth set skill-source --from-env SKILL_SOURCE_TOKEN
+skill-cli config source-auth set https://directory.example.com --keyring skill-source --header Authorization
+skill-cli --config https://directory.example.com/api/v1/skill-configs/weekly-report describe
+skill-cli --config https://directory.example.com/api/v1/skill-configs/weekly-report describe github
+skill-cli --config https://directory.example.com/api/v1/skill-configs/weekly-report describe github.getUser
+skill-cli --config https://directory.example.com/api/v1/skill-configs/weekly-report call github.getUser
 ```
 
-普通命令必须显式 --catalog URL；catalog use 只保存该来源的认证，不改变原生命令。来源型目录返回 sources，describe 一个 skill 后明确 import 选中的 URL，不自动安装或代理调用。已有操作型执行目录是独立高级模式：搜索摘要、获取一个 skill、调用操作三个接口。按身份缓存并 ETag 重验证，失败不用旧数据；revision 冲突更新定义但不重放。提供方密钥在网关，网关实时授权。
-
-目录身份可用 Keyring、临时 token 环境引用或 OAuth 本地快照，三者互斥：
+无目标 describe 是安全配置摘要；Provider describe 是简要投影；Provider.operation describe 才取得操作 schema。摘要不解析凭据，不保证输出完整原配置，命令/文件/模板等敏感值不原样打印。需要完整规范化配置时导出受保护文件，再按私有配置管理：
 
 ```bash
-skill-cli catalog use https://gateway.example.com/api/v1/skills --oauth-config ./catalog-oauth.json
-skill-cli catalog auth discover
-skill-cli catalog auth login --browser
-skill-cli catalog auth status
-skill-cli catalog auth logout --revoke
+skill-cli --config https://directory.example.com/api/v1/skill-configs/weekly-report --out ./weekly-report.json
+skill-cli --config ./weekly-report.json describe
 ```
 
-每次目录操作先解析/刷新 token 并固定身份；401 不自动刷新重放。clear 只清选择，logout 删本地副本，revoke 先远端撤销。meta.gateway 调用编号用于关联；not_confirmed 不保证持久去重，retry-after 不授权重试。审批凭证由外部签发，agent 不自行批准。见[技术设计](technical-design.zh-CN.md)和[参考网关](../examples/service-gateway/README.md)。
+call 直接使用完整 ProviderConfig，保留 allow、headers、OAuth、pagination，不经逐项来源导入。远端信任规则仍有效：不能选择本机 Keyring/env/命令或启动 stdio。配置/spec 的来源鉴权与业务鉴权独立，不自动把来源 token 发给业务或其他 origin。
+
+每条命令独立完整 GET 配置，原生 CLI 无条件缓存；服务器支持 ETag API 条件请求，但每次先重新授权。schema 检查/业务网络请求另计。--config 不安装、不与默认注册表合并，当前新配置读取不使用 --catalog。
+
+当前只实现 GET /api/v1/skill-configs/{name} 和 GET /api/v1/skill-configs/{name}/providers/{provider}/openapi。--config URL list/search 是在已加载配置内检查 Provider/工具，不是浏览配置集合。已知规范 URL 可独立 import，只取规范一次；整套策略使用完整 --config。未来 Skill 列表、Skill 元数据、配置列表尚未实现，cursor 只属于未来列表；说明/包可通过静态 URL 提供。完整五条规划和当前状态见 [API 清单](skill-config-directory.zh-CN.md) · [HTML](skill-config-directory.html)。
+
+已发布 v0.3 /api/v1/skills 的 --catalog 高级执行协议与未来真实 Skill 元数据路由冲突，启用未来 API 前需要迁移或另用版本/路径。其 OAuth、operation/revision/invoke 不是当前配置对象的读取模型。
 
 ## 9. 存储、升级和支持范围
 

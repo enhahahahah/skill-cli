@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 825" role="img" aria-labelledby="title desc">
+<title id="title">一个 Config：本机文件或完整 URL</title><desc id="desc">当前两条 GET：配置与完整规范；原生加载不安装、不转换策略。</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10" fill="#527589"/></marker></defs>
+<style>text{font-family:system-ui,'Microsoft YaHei','PingFang SC',sans-serif;fill:#203c4e}.title{font-size:25px;font-weight:700}.heading{font-size:20px;font-weight:650}.detail{font-size:17px}.note{font-size:16px;fill:#506d7e}.line{fill:none;stroke:#527589;stroke-width:2;marker-end:url(#arrow)}rect{stroke:#9bb3c3;stroke-width:1.3}</style>
+<rect x="1" y="1" width="1118" height="823" rx="12" fill="white"/>
+<text x="30" y="42" class="title">一个 Config：本机文件或完整 URL</text>
+<rect x="30" y="80" width="1060" height="95" rx="8" fill="#f4f8fb"/>
+<text x="47" y="111" class="heading">--config FILE 或 /api/v1/skill-configs/weekly-report</text>
+<text x="47" y="140" class="detail">同一对象：可选 name / 正整数 revision / description + providers</text>
+<path d="M560 175V215" class="line"/>
+<rect x="30" y="215" width="1060" height="110" rx="8" fill="#f4f8fb"/>
+<text x="47" y="246" class="heading">describe：安全配置 / Provider 摘要</text>
+<text x="47" y="275" class="detail">仅安全元数据和存在性提示；不取秘密，不打印 Header / env / command 值</text>
+<text x="47" y="300" class="detail">Provider.operation describe 才获取完整操作 schema；摘要不是原配置快照</text>
+<path d="M560 325V365" class="line"/>
+<rect x="30" y="365" width="1060" height="115" rx="8" fill="#f4f8fb"/>
+<text x="47" y="396" class="heading">原生 Runtime：完整配置直接执行</text>
+<text x="47" y="425" class="detail">allow / headers / OAuth / pagination 保留；远端信任规则仍执行</text>
+<text x="47" y="450" class="detail">OpenAPI：GET /{name}/providers/{provider}/openapi 完整 JSON/YAML</text>
+<path d="M560 480V520" class="line"/>
+<rect x="30" y="520" width="1060" height="110" rx="8" fill="#edf7f4"/>
+<text x="47" y="551" class="heading">native call · 不写注册表、不丢失策略</text>
+<text x="47" y="580" class="detail">下载来源鉴权与业务鉴权独立，不跨来源自动转发</text>
+<text x="47" y="605" class="detail">显式 --out 导出完整规范化配置到私有文件，不等于安全摘要</text>
+<rect x="30" y="670" width="1060" height="105" rx="8" fill="#f4f8fb"/>
+<text x="47" y="701" class="heading">每命令完整配置 GET；当前 CLI 不做 ETag 缓存</text>
+<text x="47" y="730" class="detail">服务端仍先重新授权再304；已知规范 URL 可一次 GET 导入</text>
+<text x="47" y="755" class="detail">未来 Skill / 配置列表尚未实现；旧 --catalog /skills 需独立迁移</text>
+</svg>

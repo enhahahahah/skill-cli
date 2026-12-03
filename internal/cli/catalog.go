@@ -21,7 +21,7 @@ import (
 )
 
 func catalogCommand(o *options) *cobra.Command {
-	root := &cobra.Command{Use: "catalog", Short: "Configure an authenticated remote skill catalog"}
+	root := &cobra.Command{Use: "catalog", Short: "Configure an authenticated advanced skill invocation service"}
 	var credential, tokenEnv, oauthFile string
 	use := &cobra.Command{Use: "use <collection-url>", Args: cobra.ExactArgs(1), Short: "Save the remote catalog without fetching plugins", RunE: func(c *cobra.Command, a []string) error {
 		if _, err := catalog.New(catalog.Options{BaseURL: a[0], Token: "configuration-validation", MaxBytes: o.maxBytes}); err != nil {
