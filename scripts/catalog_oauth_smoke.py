@@ -91,12 +91,12 @@ def main():
             run("catalog", "auth", "discover")
             run("catalog", "auth", "status")
             run("catalog", "auth", "login", "--device", "--login-timeout", "10s")
-            run("search", "math", "--limit", "1")
-            run("describe", "demo.add")
-            run("call", "demo.add")
+            run("--catalog", resource, "search", "math", "--limit", "1")
+            run("--catalog", resource, "describe", "demo.add")
+            run("--catalog", resource, "call", "demo.add")
             assert state["refreshes"] == 1 and state["posts"] == 1
             state["reject"] = True
-            run("call", "demo.add", ok=False)
+            run("--catalog", resource, "call", "demo.add", ok=False)
             assert state["refreshes"] == 1 and state["posts"] == 2, "401 replayed/refreshed mutation"
             run("catalog", "auth", "logout", "--revoke")
             assert state["revokes"] == 2
