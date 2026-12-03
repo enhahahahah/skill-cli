@@ -89,7 +89,7 @@ func TestCatalogCLIRoutingValidationAndConflict(t *testing.T) {
 	if calls != 0 {
 		t.Fatal("invalid args invoked")
 	}
-	plan, err := run("plan", "demo.add", "a=2")
+	plan, err := run("call", "demo.add", "--dry-run", "a=2")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,16 +160,9 @@ func TestCatalogSettingsAndCredentialOriginBinding(t *testing.T) {
 	if err := nativeCmd.Execute(); err != nil {
 		t.Fatal("explicit config did not override saved catalog", err)
 	}
-	switchCmd := newCommandWithStore(testStore{})
-	switchCmd.SetOut(&out)
-	switchCmd.SetErr(&out)
-	switchCmd.SetArgs([]string{"config", "use", native})
-	if err := switchCmd.Execute(); err != nil {
-		t.Fatal(err)
-	}
 	saved, err := readSettings()
-	if err != nil || saved.CatalogSource != "" || saved.ConfigSource == "" {
-		t.Fatal("config use did not clear catalog", saved, err)
+	if err != nil || saved.CatalogSource == "" {
+		t.Fatal("explicit config should not change saved catalog", saved, err)
 	}
 
 }
@@ -195,7 +188,7 @@ func TestCatalogAuthManagementDoesNotLoadNativeConfig(t *testing.T) {
 		var out bytes.Buffer
 		cmd.SetOut(&out)
 		cmd.SetErr(&out)
-		cmd.SetArgs(args)
+		cmd.SetArgs(append([]string{"--catalog", "https://catalog.example/api/v1/skills"}, args...))
 		err := cmd.Execute()
 		return out.String(), err
 	}

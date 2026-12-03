@@ -57,7 +57,7 @@ func TestPrivateSourceAuthCLIConfigAndSpec(t *testing.T) {
 		t.Fatal("config/spec were not fetched", calls.Load())
 	}
 	saved := filepath.Join(t.TempDir(), "saved.json")
-	run(true, "config", "sync", srv.URL+"/config", "--out", saved)
+	run(true, "--config", srv.URL+"/config", "--out", saved)
 	raw, err := os.ReadFile(saved)
 	if err != nil || bytes.Contains(raw, []byte("private-source-sentinel")) {
 		t.Fatal(err)
@@ -68,6 +68,10 @@ func TestPrivateSourceAuthCLIConfigAndSpec(t *testing.T) {
 		t.Fatal("sync lost provenance")
 	}
 	run(true, "--config", saved, "list", "api")
+	empty := filepath.Join(t.TempDir(), "empty.json")
+	os.WriteFile(empty, []byte(`{"providers":{}}`), 0600)
+	run(false, "config", "set", "provider_source", srv.URL+"/config")
+	run(false, "--config", empty, "describe", "api.find")
 	mode.Store("invalid")
 	run(false, "--config", srv.URL+"/config", "list")
 	run(true, "config", "source-auth", "delete", srv.URL)

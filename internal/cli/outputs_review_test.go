@@ -100,7 +100,7 @@ func TestReviewKnownOutputStorageErrorsPreventBusinessCall(t *testing.T) {
 			case "tiny_budget":
 				args = append(args, "--max-bytes", "128")
 			}
-			args = append(args, "request", "rest", "POST", "/mutate")
+			args = append(args, "call", "rest", "/mutate", "-X", "POST")
 			cmd := NewCommand()
 			var out bytes.Buffer
 			cmd.SetOut(&out)
@@ -129,7 +129,7 @@ func TestReviewMissingSelectAfterBusinessSuccessNeverReplays(t *testing.T) {
 	cmd := NewCommand()
 	var out bytes.Buffer
 	cmd.SetOut(&out)
-	cmd.SetArgs([]string{"--config", cfg, "--select", "/absent", "request", "rest", "POST", "/mutate"})
+	cmd.SetArgs([]string{"--config", cfg, "--select", "/absent", "call", "rest", "/mutate", "-X", "POST"})
 	err := cmd.Execute()
 	var envelope struct {
 		OK   bool   `json:"ok"`

@@ -33,7 +33,7 @@ Then:
 
 ```sh
 skill-cli --config providers.json auth status github-work --check
-skill-cli --config providers.json request github GET /user
+skill-cli --config providers.json call github /user -X GET
 ```
 
 `auth status` reports local source readiness, not whether the upstream accepts the token, its permissions, or its expiry. The second command actually contacts GitHub. A source being ready does not grant permission to perform arbitrary provider operations. MCP HTTP status 401, 403 and 429 are surfaced as `AUTH_FAILED`, `PERMISSION_DENIED` and `RATE_LIMITED`, without exposing those response bodies or automatically retrying the operation.
@@ -56,7 +56,7 @@ After `skill-cli auth set github-work --from-env GITHUB_TOKEN`, use this provide
 }
 ```
 
-`github-work` names one item in the current OS user's `skill-cli` service namespace. `auth status github-work --check`, `auth set ... --replace` and `auth delete github-work` inspect readiness, rotate and remove that item without displaying its value. Keyring header references use the resolved business HTTP(S) origin. An explicit provider URL pins that recipient; omitting it for OpenAPI follows the selected spec servers. Remote catalogs cannot reference host environment variables or keyring items, including after config sync.
+`github-work` names one item in the current OS user's `skill-cli` service namespace. `auth status github-work --check`, `auth set ... --replace` and `auth delete github-work` inspect readiness, rotate and remove that item without displaying its value. Keyring header references use the resolved business HTTP(S) origin. An explicit provider URL pins that recipient; omitting it for OpenAPI follows the selected spec servers. Remote catalogs cannot reference host environment variables or keyring items, including after configuration snapshot export.
 
 ## Sources and destination bindings
 

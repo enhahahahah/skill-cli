@@ -31,7 +31,7 @@ func TestCLIPaginationFlagsPartialStatusAndGateway(t *testing.T) {
 	}
 	for _, flag := range []string{"--max-pages", "--max-items"} {
 		cmd := NewCommand()
-		cmd.SetArgs([]string{"--config", file, "request", "api", "GET", "/records", flag, "2"})
+		cmd.SetArgs([]string{"--config", file, "call", "api", "/records", "-X", "GET", flag, "2"})
 		if err := cmd.Execute(); err == nil || calls.Load() != 0 {
 			t.Fatal("budget without paginate invoked", err, calls.Load())
 		}
@@ -39,7 +39,7 @@ func TestCLIPaginationFlagsPartialStatusAndGateway(t *testing.T) {
 	cmd := NewCommand()
 	var out bytes.Buffer
 	cmd.SetOut(&out)
-	cmd.SetArgs([]string{"--config", file, "request", "api", "GET", "/records", "--paginate", "--max-pages", "1"})
+	cmd.SetArgs([]string{"--config", file, "call", "api", "/records", "-X", "GET", "--paginate", "--max-pages", "1"})
 	if err := cmd.Execute(); err == nil {
 		t.Fatal("partial result returned success")
 	}
@@ -67,7 +67,7 @@ func TestCLIPaginationFlagsPartialStatusAndGateway(t *testing.T) {
 	cmd = NewCommand()
 	out.Reset()
 	cmd.SetOut(&out)
-	cmd.SetArgs([]string{"--gateway", gateway.URL, "request", "api", "GET", "/records", "--paginate", "--max-pages", "1"})
+	cmd.SetArgs([]string{"--gateway", gateway.URL, "call", "api", "/records", "-X", "GET", "--paginate", "--max-pages", "1"})
 	if err := cmd.Execute(); err == nil || !bytes.Contains(out.Bytes(), []byte(`"PAGINATION_LIMIT"`)) {
 		t.Fatal("gateway pagination lost partial error", out.String(), err)
 	}

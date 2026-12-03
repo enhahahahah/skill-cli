@@ -87,16 +87,16 @@ func TestTransfersBinaryMultipartAndAtomicDownload(t *testing.T) {
 		e := cmd.Execute()
 		return out.String(), e
 	}
-	out, e := run("request", "api", "POST", "/raw", "--upload-file", input, "--content-type", "application/octet-stream")
+	out, e := run("call", "api", "/raw", "-X", "POST", "--upload-file", input, "--header", "Content-Type: application/octet-stream")
 	if e != nil || !strings.Contains(out, `"upload":{"bytes":7`) {
 		t.Fatal(out, e)
 	}
-	out, e = run("request", "api", "POST", "/multi", "--file", "attachment=@"+input, "--form", "title=报告")
+	out, e = run("call", "api", "/multi", "-X", "POST", "--form", "attachment=@"+input, "--form", "title=报告")
 	if e != nil {
 		t.Fatal(out, e)
 	}
 	target := filepath.Join(dir, "result.bin")
-	out, e = run("request", "api", "GET", "/download", "--download", target)
+	out, e = run("call", "api", "/download", "-X", "GET", "--output", target)
 	if e != nil || !strings.Contains(out, `"saved":true`) {
 		t.Fatal(out, e)
 	}
@@ -106,23 +106,23 @@ func TestTransfersBinaryMultipartAndAtomicDownload(t *testing.T) {
 		t.Fatal("bad downloaded bytes/receipt", out)
 	}
 	n := calls.Load()
-	_, e = run("request", "api", "GET", "/download", "--download", target)
+	_, e = run("call", "api", "/download", "-X", "GET", "--output", target)
 	if e == nil || calls.Load() != n {
 		t.Fatal("existing target should fail before request")
 	}
-	out, e = run("request", "api", "GET", "/download", "--download", target, "--overwrite")
+	out, e = run("call", "api", "/download", "-X", "GET", "--output", target, "--overwrite")
 	if e != nil {
 		t.Fatal(out, e)
 	}
 	oversized := filepath.Join(dir, "large.bin")
-	out, e = run("request", "api", "GET", "/large", "--download", oversized, "--transfer-max-bytes", "100")
+	out, e = run("call", "api", "/large", "-X", "GET", "--output", oversized, "--transfer-max-bytes", "100")
 	if e == nil {
 		t.Fatal(out)
 	}
 	if _, e = os.Stat(oversized); !os.IsNotExist(e) {
 		t.Fatal("partial file published")
 	}
-	out, e = run("request", "api", "GET", "/error", "--download", filepath.Join(dir, "error.bin"))
+	out, e = run("call", "api", "/error", "-X", "GET", "--output", filepath.Join(dir, "error.bin"))
 	if e == nil || strings.Contains(out, "secret-fixture-only") {
 		t.Fatal("error body leaked", out, e)
 	}
@@ -143,13 +143,13 @@ func TestTransferPreflightNoMutation(t *testing.T) {
 	file := filepath.Join(dir, "in.bin")
 	os.WriteFile(file, []byte("12345"), 0600)
 	cases := [][]string{
-		{"request", "api", "POST", "/", "--upload-file", file},
-		{"request", "api", "POST", "/", "--upload-file", file, "--content-type", "application/octet-stream", "--body", "@nonexistent"},
-		{"request", "api", "POST", "/", "--file", "f=@" + file, "--transfer-max-bytes", "5"},
-		{"request", "api", "GET", "/", "--download", filepath.Join(dir, "out"), "--output-file", filepath.Join(dir, "json")},
-		{"request", "api", "GET", "/", "--download", filepath.Join(dir, "out"), "--paginate"},
-		{"--gateway", server.URL, "request", "api", "POST", "/", "--upload-file", file, "--content-type", "application/octet-stream"},
-		{"--catalog", server.URL + "/api/v1/skills", "request", "api", "POST", "/", "--upload-file", file, "--content-type", "application/octet-stream"},
+		{"call", "api", "/", "-X", "POST", "--upload-file", ""},
+		{"call", "api", "/", "-X", "POST", "--upload-file", file, "--header", "Content-Type: application/octet-stream", "--json", "@nonexistent"},
+		{"call", "api", "/", "-X", "POST", "--form", "f=@" + file, "--transfer-max-bytes", "5"},
+		{"call", "api", "/", "-X", "GET", "--output", filepath.Join(dir, "out"), "--output-file", filepath.Join(dir, "json")},
+		{"call", "api", "/", "-X", "GET", "--output", filepath.Join(dir, "out"), "--paginate"},
+		{"--gateway", server.URL, "call", "api", "/", "-X", "POST", "--upload-file", file, "--header", "Content-Type: application/octet-stream"},
+		{"--catalog", server.URL + "/api/v1/skills", "call", "api", "/", "-X", "POST", "--upload-file", file, "--header", "Content-Type: application/octet-stream"},
 	}
 	for _, args := range cases {
 		cmd := NewCommand()

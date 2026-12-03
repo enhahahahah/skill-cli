@@ -37,7 +37,7 @@ func TestReviewTransferTruncatedMutationNeverPublishesOrReplays(t *testing.T) {
 	var out bytes.Buffer
 	cmd.SetOut(&out)
 	cmd.SetErr(&bytes.Buffer{})
-	cmd.SetArgs([]string{"--config", cfg, "request", "api", "POST", "/mutation", "--download", target})
+	cmd.SetArgs([]string{"--config", cfg, "call", "api", "/mutation", "-X", "POST", "--output", target})
 	err := cmd.Execute()
 	if err == nil || calls.Load() != 1 || !strings.Contains(out.String(), "TRANSFER_OUTCOME_UNKNOWN") {
 		t.Fatal("mutation replayed or truncation ignored", out.String(), err, calls.Load())
@@ -70,7 +70,7 @@ func TestReviewTransferRacedTargetPreservedAfterExecution(t *testing.T) {
 	var out bytes.Buffer
 	cmd.SetOut(&out)
 	cmd.SetErr(&bytes.Buffer{})
-	cmd.SetArgs([]string{"--config", cfg, "request", "api", "GET", "/file", "--download", target})
+	cmd.SetArgs([]string{"--config", cfg, "call", "api", "/file", "-X", "GET", "--output", target})
 	err := cmd.Execute()
 	b, _ := os.ReadFile(target)
 	if err == nil || calls.Load() != 1 || string(b) != "keep" || !strings.Contains(out.String(), "TRANSFER_PUBLISH_FAILED") {
@@ -87,7 +87,7 @@ func TestReviewTransferPathRejectionBeforeKeyringAccess(t *testing.T) {
 	var out bytes.Buffer
 	cmd.SetOut(&out)
 	cmd.SetErr(&bytes.Buffer{})
-	cmd.SetArgs([]string{"--config", cfg, "request", "api", "POST", "https://foreign.example/upload", "--download", filepath.Join(dir, "file.bin")})
+	cmd.SetArgs([]string{"--config", cfg, "call", "api", "https://foreign.example/upload", "-X", "POST", "--output", filepath.Join(dir, "file.bin")})
 	if err := cmd.Execute(); err == nil {
 		t.Fatal("foreign path accepted", out.String())
 	}

@@ -182,7 +182,22 @@ func executeCatalog(ctx context.Context, o *options, req capability.Request) (an
 		return caps, nil
 	}
 	if req.Action != "describe" && req.Action != "call" && req.Action != "validate" && req.Action != "plan" {
-		return nil, capability.InvalidArgument("remote catalogs support list/search/describe/plan/call; raw request is not exposed")
+		return nil, capability.InvalidArgument("remote catalogs support list/search/describe/call; raw HTTP is not exposed")
+	}
+	if req.Action == "describe" && !strings.Contains(req.Target, ".") {
+		skill, err := client.Get(ctx, req.Target)
+		if err != nil {
+			return nil, err
+		}
+		imports := []map[string]any{}
+		for i, source := range skill.Sources {
+			name := skill.ID
+			if len(skill.Sources) > 1 {
+				name = fmt.Sprintf("%s-%d", skill.ID, i+1)
+			}
+			imports = append(imports, map[string]any{"type": source.Type, "url": source.URL, "argv": []string{"skill-cli", "import", source.URL, "--name", name, "--type", source.Type}})
+		}
+		return map[string]any{"id": skill.ID, "name": skill.Name, "description": skill.Description, "revision": skill.Revision, "sources": skill.Sources, "suggested_imports": imports, "imported": false}, nil
 	}
 	skillID, opID, ok := strings.Cut(req.Target, ".")
 	if !ok || skillID == "" || opID == "" {
@@ -223,7 +238,7 @@ func executeCatalog(ctx context.Context, o *options, req capability.Request) (an
 		return map[string]any{"target": req.Target, "args": req.Args, "valid": true, "invoked": false, "revision": skill.Revision, "contractHash": hash, "contract": cap}, nil
 	}
 	if req.ExpectedContract != "" && req.ExpectedContract != hash {
-		return nil, capability.NewFault("CONTRACT_CHANGED", "remote operation contract changed", "Run plan again and review the new contract before invoking.", nil)
+		return nil, capability.NewFault("CONTRACT_CHANGED", "remote operation contract changed", "Run call --dry-run again and review the new contract before invoking.", nil)
 	}
 	approval := ""
 	if o.approvalCredential != "" {

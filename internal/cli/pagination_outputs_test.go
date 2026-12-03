@@ -21,7 +21,7 @@ func TestPaginationPartialOutputRetainsFailureAndProfileScopedHandle(t *testing.
 	if err := os.WriteFile(config, []byte(`{"providers":{"api":{"type":"http","url":"`+server.URL+`","pagination":{"GET /records":{"mode":"cursor","items_pointer":"/items","cursor_pointer":"/next","parameter":"cursor"}}}}}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	raw, err := profileRun(t, testStore{}, "--profile", "work", "--config", config, "--select", "/items", "--store-result", "--max-output-bytes", "256", "request", "api", "GET", "/records", "--paginate", "--max-pages", "1")
+	raw, err := profileRun(t, testStore{}, "--profile", "work", "--config", config, "--select", "/items", "--store-result", "--max-output-bytes", "256", "call", "api", "/records", "-X", "GET", "--paginate", "--max-pages", "1")
 	var envelope struct {
 		OK   bool   `json:"ok"`
 		Code string `json:"code"`

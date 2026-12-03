@@ -36,10 +36,10 @@ func TestNextCombinedModesKeepCatalogOAuthOutOfNativeFilesAndLocalTasks(t *testi
 		t.Fatal(out, err)
 	}
 	target := filepath.Join(dir, "file.bin")
-	if out, err := run("request", "api", "GET", "/file", "--download", target); err == nil || calls.Load() != 0 {
+	if out, err := run("call", "api", "/file", "-X", "GET", "--output", target); err == nil || calls.Load() != 0 {
 		t.Fatal("persisted OAuth catalog escaped native-only file guard", out, err)
 	}
-	if out, err := run("--config", cfg, "request", "api", "GET", "/file", "--download", target); err != nil || calls.Load() != 1 {
+	if out, err := run("--config", cfg, "call", "api", "/file", "-X", "GET", "--output", target); err != nil || calls.Load() != 1 {
 		t.Fatal("explicit native config did not override catalog", out, err)
 	}
 	data, _ := os.ReadFile(target)

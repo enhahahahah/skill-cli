@@ -77,7 +77,7 @@ func authCommand(o *options) *cobra.Command {
 		cfg := capability.Config{}
 		var err error
 		if o.catalogURL == "" {
-			cfg, err = capability.LoadConfigContext(c.Context(), o.config)
+			cfg, err = loadSelectedConfig(c.Context(), o)
 			// A named OS item can be checked before the user creates a config. An
 			// explicitly supplied missing/invalid config is never silently ignored.
 			if err != nil {

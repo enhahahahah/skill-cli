@@ -28,141 +28,58 @@ def save(p,name):
     p.append('</svg>')
     (ASSETS/name).write_text('\n'.join(p),encoding='utf-8')
 
-p=begin('按需目录：先发现，再获取，再调用','Agent 通过 CLI 搜索网关上的少量摘要；CLI 仅获取选中 skill 的完整操作配置，网关持有供应商凭据并独立授权。',1190)
-box(p,30,78,1060,80,'Agent / 脚本',['search → describe → call；通用 skill 不携带上千个插件的配置'])
-p.append('<rect x="30" y="202" width="1060" height="306" rx="10" fill="#f2f7fb" stroke-dasharray="7 5"/>')
-p.append('<text x="50" y="236" class="heading">skill-cli / 可选的本机 serve · 单身份执行上下文</text>')
-box(p,52,264,320,124,'目录客户端【已实现】',['服务端搜索 top-k 摘要','按需 GET 一个 skill JSON','配置内包含操作 schema'],'white')
-box(p,400,264,320,124,'Runtime【现有 + 扩展】',['配置校验、allow、参数验证','固定 revision / 契约检查','MCP / OpenAPI / HTTP 适配'],'white')
-box(p,748,264,320,124,'缓存与凭据',['磁盘 skill JSON【已实现】','内存 BM25 / 会话【现有】','网关令牌：OS/可信宿主'],'white')
-note(p,53,431,'只获取访问过的内容；不拉取完整目录；本地不需要 SQLite / 向量数据库。')
-note(p,53,468,'再次使用时条件 GET：304 复用，200 更新；invoke 校验读取时的 revision。')
-arrow(p,'M560 158V194')
-box(p,30,551,1060,99,'统一 API：/api/v1/skills',['GET ?q=…  ·  GET /{id}  ·  POST /{id}/invoke','仅三个接口：搜索摘要、获取单个 skill 配置、调用插件中的操作'],'#eaf4fa')
-arrow(p,'M560 508V543')
-p.append('<rect x="30" y="694" width="1060" height="271" rx="10" fill="#f0f8f5" stroke-dasharray="7 5"/>')
-p.append('<text x="50" y="729" class="heading">远端插件网关【设计】· 所有目录读取与业务调用均验证身份</text>')
-box(p,52,758,320,129,'搜索与目录发布',['身份过滤 → 摘要检索','稳定 ID + 不可变 revision','搜索游标固定快照'],'white')
-box(p,400,758,320,129,'配置与版本服务',['单 skill JSON + operations','ETag 条件读取 / revision','撤权、下架与版本变更'],'white')
-box(p,748,758,320,129,'授权、路由与凭据',['tenant / principal / operation','供应商 token 留在网关','检查 revision 后解析执行计划'],'white')
-note(p,53,931,'目录搜索的结果不是授权；缓存、版本号和只读注解都不能替代网关的实时检查。')
-arrow(p,'M560 650V686')
-box(p,30,1010,1060,99,'外部供应商 MCP / API',['腾讯文档、GitHub、飞书等；分别执行供应商侧权限与资源范围检查','目录发布存储与服务端检索引擎由网关选择，不成为客户端部署依赖'])
-arrow(p,'M560 965V1002')
-note(p,30,1156,'客户端模块已实现；远端网关需另行按三个接口契约部署。')
-save(p,'gateway-lazy-architecture.svg')
+# Native installation, discovery, and execution are the default architecture.
+p=begin('skill-cli 原生架构与内部模块','Runtime 协调本机定义、渐进发现、凭据和协议执行；远端目录和网关为显式可选模式。',1080)
+box(p,30,80,1060,85,'Agent / 脚本 / 终端',['import SOURCE → list / search → describe → call'])
+arrow(p,'M560 165V205')
+box(p,30,205,1060,90,'命令与导入 · internal/cli',['Cobra · 自动格式识别 · schema 参数 / raw HTTP curl 风格参数'])
+arrow(p,'M560 295V340')
+box(p,30,340,1060,100,'Capability Runtime · 协调调用生命周期',['选择明确来源 → 白名单 / 输入 / 契约检查 → 解析凭据 → 执行一次 → JSON'], '#edf7f4')
+arrow(p,'M200 440V490');arrow(p,'M560 440V490');arrow(p,'M920 440V490')
+box(p,30,490,330,125,'发现与检索',['本机 Capability / 有界候选','自写 Go BM25 · 中文片段','无检索库 / SQLite / 向量服务'])
+box(p,395,490,330,125,'凭据与 OAuth',['go-keyring / env / 可信命令','OS 凭据库 · PKCE / 设备授权','请求前刷新，不重放 401'])
+box(p,760,490,330,125,'协议适配与执行',['MCP 官方 Go SDK','OpenAPI kin-openapi','HTTP net/http · 单次传输'])
+arrow(p,'M200 615V665');arrow(p,'M560 615V665');arrow(p,'M920 615V665')
+box(p,30,665,1060,105,'Runtime 内存状态',['提供方实例 / MCP 活动会话；进程退出关闭','索引按需在内存构建；持久化记录不持有连接'], '#edf7f4')
+box(p,30,815,330,165,'本机注册表 / 规范快照',['profiles/<ID>/providers/','记录含定义、来源和 Capability','同 profile 的 specs/<hash>.json','公共元数据；私有来源实时发现'])
+box(p,395,815,330,165,'系统凭据与协调锁',['Windows / macOS / Linux','token 与 OAuth 会话在 OS 库','oauth-locks 只保存锁','同 OS 用户不是隔离边界'])
+box(p,760,815,330,165,'显式文件与结果',['JSON 结果库：明文、TTL/配额','下载：私有暂存、SHA-256','原子发布、不默认覆盖','不把路径交给网关打开'])
+note(p,30,1035,'可选：serve 复用 Runtime；远端执行目录只在显式 --catalog 下工作，不是原生回源。')
+save(p,'native-runtime-architecture.svg')
 
-def sequence(name,title,actors,steps,foot):
-    height=195+len(steps)*88
-    p=begin(title,'从上到下表示时间；箭头为请求与响应，虚线为返回。',height)
-    xs=[140,420,700,980]
-    for x,actor in zip(xs,actors):
-        p.append(f'<rect x="{x-112}" y="74" width="224" height="52" rx="7" fill="#edf5fa"/>')
-        p.append(f'<text x="{x}" y="106" text-anchor="middle" class="heading">{escape(actor)}</text>')
-        p.append(f'<path d="M{x} 126V{height-75}" stroke="#bbcad4" stroke-dasharray="5 5"/>')
-    for i,(src,dst,lines,returned) in enumerate(steps):
-        y=177+i*88
-        a,b=xs[src],xs[dst]
-        for j,line in enumerate(lines):
-            p.append(f'<text x="{(a+b)/2}" y="{y-16-(len(lines)-1-j)*22}" text-anchor="middle" class="detail">{escape(line)}</text>')
-        dash=' stroke-dasharray="6 4"' if returned else ''
-        p.append(f'<path d="M{a} {y}H{b}" class="line"{dash}/>')
-    note(p,30,height-24,foot)
-    save(p,name)
+p=begin('导入服务：校验后安装','来源、业务目标和凭据绑定分别验证；失败保留现有定义。',735)
+box(p,30,85,1060,90,'明确来源 · import SOURCE',['MCP 入口 / OpenAPI、Swagger JSON-YAML；--name / --type 可明确指定'])
+arrow(p,'M560 175V220')
+box(p,30,220,1060,115,'检测与候选验证',['下载来源认证独立于业务认证；禁重定向、跨来源秘密转发','解析 schema / 白名单 / 目标；只探测元数据，不调用业务'], '#edf7f4')
+arrow(p,'M350 335V390');arrow(p,'M790 335V390')
+box(p,30,390,510,140,'默认安装当前 profile',['providers/<name>.json：定义 / 来源 / Capability','specs/<hash>.json：规范快照','重名需 --replace；失败保留旧记录'])
+box(p,580,390,510,140,'--out FILE 导出',['仅输出隔离配置，不改注册表','--config FILE 运行该隔离定义','不合并、不静默安装、不自动回源'])
+arrow(p,'M285 530V575H560V610')
+box(p,30,610,1060,80,'本机渐进发现',['公开可缓存目录离线读取；敏感来源实时探测；更新规范需明确重导入'])
+save(p,'native-install-flow.svg')
 
-sequence('gateway-search-sequence.svg','交互一：搜索摘要 → 选择一个 skill',
- ['Agent','skill-cli','插件网关','目录 / 检索索引'],[
- (0,1,['搜索：读取在线文档'],False),
- (1,2,['GET /api/v1/skills','?q=在线文档&limit=5'],False),
- (2,3,['按身份过滤，再检索排序'],False),
- (3,2,['5 个摘要 + 固定快照游标'],True),
- (2,1,['摘要，无完整配置和 schema'],True),
- (1,0,['展示少量候选'],True),
- (0,1,['选中 tencent-docs'],False),
- (1,2,['GET /api/v1/skills/{id}'],False),
- (2,1,['skill JSON：operations','+ revision + ETag'],True),
- ],'选择之前不下载单 skill 配置；读取配置之后也不连接其他插件。')
+p=begin('渐进发现：先摘要，再一个 schema','索引读取元数据与向模型输出完整内容分开。',690)
+box(p,30,85,1060,85,'本机注册表',['Provider 定义 + 可持久化 Capability；私有来源实时发现'])
+arrow(p,'M560 170V210')
+box(p,30,210,1060,90,'search：少量候选',['BM25 / 标识符拆分 / 有界中文片段 / 显式术语别名'])
+arrow(p,'M560 300V340')
+box(p,30,340,1060,85,'describe provider 或 provider.operation',['查看服务，或只输出一个操作的完整 schema'])
+arrow(p,'M560 425V465')
+box(p,30,465,1060,90,'call：明确目标，校验后执行',['名称建议不会自动执行；拼错操作不降级为 HTTP'], '#edf7f4')
+note(p,30,620,'没有匹配 ≠ 服务失败；本地说明 ≠ 在线 / 授权 / 业务成功；refresh 失败不能伪装成功。')
+save(p,'native-discovery-flow.svg')
 
-sequence('gateway-invoke-sequence.svg','交互二：describe 读配置，call 走统一 invoke',
- ['Agent','skill-cli / Runtime','插件网关','供应商 MCP / API'],[
- (0,1,['describe github.get_me'],False),
- (1,2,['GET /api/v1/skills/github','可带 If-None-Match'],False),
- (2,1,['304 / skill JSON + operations'],True),
- (1,0,['本地提取 get_me 的 schema'],True),
- (0,1,['call github.get_me','CLI 在本地验证参数'],False),
- (1,2,['POST /api/v1/skills/github/invoke','get_me + revision=3 + arguments'],False),
- (2,3,['授权并检查 revision=3','再转成 MCP / HTTP 调用'],False),
- (3,2,['业务结果 / 明确错误'],True),
- (2,1,['统一结果信封'],True),
- (1,0,['结构化结果；不自动重放失败'],True),
- ],'CLI 不直连供应商，也不调用独立工具/schema 接口；供应商令牌仅由网关使用。')
-
-sequence('gateway-revision-sequence.svg','交互五：读取后发生升级，拒绝旧版本调用',
- ['Agent','skill-cli / Runtime','插件网关','当前配置 / 版本'],[
- (0,1,['call 使用已读取的 revision=3'],False),
- (1,2,['POST /api/v1/skills/github/invoke','operation + revision=3 + arguments'],False),
- (2,3,['授权后读取当前执行配置'],False),
- (3,2,['当前 revision=4'],True),
- (2,1,['409 REVISION_CHANGED','未发起供应商业务调用'],True),
- (1,2,['GET /api/v1/skills/github'],False),
- (2,1,['新版配置 + revision=4'],True),
- (1,0,['返回变化信息，重新检查参数','不自动重放原业务操作'],True),
- ],'revision 仅放在 JSON 请求体中；不提供历史版本 URL，也不偷偷按新版执行旧请求。')
-
-sequence('gateway-delta-sequence.svg','交互三：使用时检查版本，不批量同步',
- ['Agent','skill-cli','插件网关','本地缓存'],[
- (0,1,['再次使用已缓存的 skill'],False),
- (1,3,['读取当前配置和 ETag'],False),
- (3,1,['已缓存 revision=7'],True),
- (1,2,['GET /api/v1/skills/{id}','If-None-Match: 原 ETag'],False),
- (2,1,['未变化：304；变化：200 + 新配置'],True),
- (1,3,['200 完整校验后原子写入','304 则复用完整缓存'],False),
- (1,0,['使用当前确认的版本继续'],True),
- ],'只检查正在使用的 skill；第一阶段没有批量 check、全局 delta 或历史版本接口。')
-
-sequence('gateway-auth-sequence.svg','交互四：撤权后，缓存和 ETag 不能放行',
- ['Agent / 账号','skill-cli','插件网关','身份 / 权限服务'],[
- (0,1,['选择一个已有缓存的 skill'],False),
- (1,2,['带网关身份的条件 GET','提交同分区 ETag'],False),
- (2,3,['先检查当前身份与可见范围'],False),
- (3,2,['已撤权 / 当前不可见'],True),
- (2,1,['404 SKILL_NOT_AVAILABLE','不返回 304，不泄露目录'],True),
- (1,0,['停止；不回退旧版本调用'],True),
- ],'切换账号先切换缓存分区；invoke 也独立授权，不能把目录检查当成永久许可。')
-
-p=begin('单 skill 缓存状态机','配置文件不可变保存，latest 指针与可用性可变化；失败不发布半份新配置。',785)
-box(p,30,95,300,106,'absent · 未获取',['首次选择某个 skill','没有本地配置'])
-box(p,410,95,300,106,'fetching · 获取中',['只下载选中的 skill','校验身份 / revision / 内容'])
-box(p,790,95,300,106,'ready · 可用缓存',['配置完整，版本固定','使用前仍确认可见性'])
-arrow(p,'M330 147H402'); note(p,338,132,'选择')
-arrow(p,'M710 147H782'); note(p,715,132,'200')
-box(p,30,361,300,131,'失败 · 不发布',['超时 / 内容无效 / 中断','保留旧不可变文件','本次请求明确失败'],'#fff8ed')
-box(p,790,361,300,131,'stale · 待更新',['invoke 返回版本变化','重新 GET 并校验配置','不自动重放原业务调用'],'#fff8ed')
-arrow(p,'M560 201V287H180V353'); note(p,260,276,'失败')
-arrow(p,'M940 201V353'); note(p,954,284,'版本变化')
-arrow(p,'M790 420H755V252H560V209'); note(p,585,242,'重新获取并验证')
-box(p,410,609,680,107,'unavailable · 停止使用',['404 / 当前不可见：不回退其他账号或旧版本','每次 invoke 均由网关实时检查权限和 revision'],'#fcefed')
-arrow(p,'M1090 160H1105V664H1098');
-note(p,455,571,'撤权 / 下架 / 不可见')
-arrow(p,'M940 492V601')
-note(p,30,755,'同身份条件 GET 返回 304 时保持 ready；账号或 visibility 改变后使用另一缓存分区。')
-save(p,'gateway-cache-state.svg')
-
-# OpenAPI sources and business endpoints have separate lifecycles.
-p=begin('OpenAPI 导入与业务地址解析','来源验证后选择快照或引用；业务地址覆盖独立保存。',700)
-box(p,30,80,510,110,'定义来源 · --spec',['本地文件 / HTTP(S) URL','下载凭据只绑定来源 origin'])
-box(p,580,80,510,110,'业务地址 · --url / --clear-url',['传入：更新覆盖；省略：保留旧值','清除覆盖后跟随 servers'])
-arrow(p,'M285 190V230H420V250')
-arrow(p,'M835 190V230H700V250')
-box(p,180,250,760,100,'暂存候选配置 · 全部校验后发布',['--replace 仅确认替换定义；不调用业务 API','失败保留旧配置与旧地址'], '#edf7f4')
-arrow(p,'M420 350V380H285V400')
-arrow(p,'M700 350V380H835V400')
-box(p,30,400,510,105,'默认快照',['.skill-cli-specs/<SHA-256>.json','spec_base_url 保留远程相对地址基准'])
-box(p,580,400,510,105,'--reference 引用',['原始 URL / 绝对本地文件','下一次加载时读取当前定义'])
-arrow(p,'M285 505V540H420V565')
-arrow(p,'M835 505V540H700V565')
-box(p,30,565,1060,100,'Runtime · 解析业务 origin → 认证 → 执行一次',['优先 url 覆盖，否则选择可用 servers；业务凭据不用于下载','实际目标进入 plan 契约；servers 改变目标时拒绝旧契约'], '#edf4fc')
-save(p,'openapi-import-flow.svg')
+p=begin('统一 call：检查与执行一次','schema 操作与 raw HTTP 共用边界，仍保留各自语义。',790)
+box(p,30,80,510,110,'provider.operation',['Schema 参数 / --args 文件','--dry-run 返回契约摘要'])
+box(p,580,80,510,110,'provider /path 或完整 URL',['raw curl 风格参数；无操作 schema','完整 URL 临时定义，无凭据继承'])
+arrow(p,'M285 190V240H560V275');arrow(p,'M835 190V240H560V275')
+box(p,30,275,1060,115,'Runtime：精确来源与执行前验证',['白名单 / 目的地址 / Header / 大小 / 输入 / expected contract','raw dry-run 不发 HTTP / 不发布文件；未知 schema ID 不降级'], '#edf7f4')
+arrow(p,'M560 390V440')
+box(p,30,440,1060,95,'适配器执行一次',['MCP tools/call 或 HTTP；凭据按固定目标解析；拒绝重定向'])
+arrow(p,'M560 535V580')
+box(p,30,580,1060,100,'结果与错误',['一条 JSON 信封 / 非零失败；检查服务商业务 code','字段选择 / 保存回执不改变原错误；下载私有原子发布'])
+note(p,30,745,'超时、断连、取消、输出失败可能已有上游效果：保留任务 / 调用 ID，不能自动重放 mutation。')
+save(p,'native-call-flow.svg')
 
 # Render the final design as one offline document, with all diagrams inline.
 source=(ROOT/'docs/technical-design.zh-CN.md').read_text(encoding='utf-8')
@@ -189,7 +106,7 @@ const modal=document.getElementById('zoom-dialog'),img=modal.querySelector('img'
 document.querySelectorAll('table').forEach(t=>{const d=document.createElement('div');d.className='table-wrap';t.before(d);d.append(t)});let timer;document.querySelectorAll('pre').forEach(p=>{const b=document.createElement('button');b.className='copy';b.textContent='复制';b.addEventListener('click',async()=>{const c=p.querySelector('code');try{await navigator.clipboard.writeText(c.textContent);document.getElementById('notice').textContent='已复制';clearTimeout(timer);timer=setTimeout(()=>document.getElementById('notice').textContent='',1600)}catch{const r=document.createRange();r.selectNodeContents(c);const s=getSelection();s.removeAllRanges();s.addRange(r)}});p.append(b)});
 document.getElementById('filter').addEventListener('input',e=>{const q=e.target.value.trim().toLowerCase();let n=0;document.querySelectorAll('main>section').forEach((s,i)=>{const show=i===0||!q||s.textContent.toLowerCase().includes(q);s.hidden=!show;if(show&&i>0)n++});document.getElementById('empty').hidden=n>0||!q});document.getElementById('print').addEventListener('click',()=>window.print());
 '''
-html='''<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="skill-cli 技术设计：按需插件目录、三个 /api/v1/skills 接口、条件版本检查、内部模块与凭据边界。"><title>skill-cli 技术设计 · 架构与交互图</title><style>'''+css+'''</style></head><body><header><div class="bar"><a class="brand" href="#design">skill-cli</a><span>技术设计 / 架构与交互图</span><a href="expert-guide.html">使用手册</a></div></header><div class="page"><p class="intro">技术设计文档 · 现有实现与拟新增协议分开说明 · 2026-12-01</p><div class="tools"><input id="filter" type="search" aria-label="搜索设计章节" placeholder="搜索：API、版本、缓存、撤权、BM25…"><button id="print" type="button">打印 / 保存 PDF</button></div><details open><summary>文档目录</summary><nav>'''+toc+'''</nav></details><p id="empty" hidden>没有找到匹配章节。</p><main id="design">'''+body+'''</main><footer>接口前缀：/api/v1/skills · <a href="technical-design.zh-CN.md">Markdown 原文</a> · 图示已内嵌，无外部字体、图片或脚本依赖，可离线阅读。</footer></div><dialog id="zoom-dialog" aria-label="放大图示"><button class="close" type="button">关闭 · Esc</button><img alt=""></dialog><div id="notice" role="status" aria-live="polite"></div><script>'''+js+'''</script></body></html>'''
+html='''<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="skill-cli 技术设计：本机注册表、渐进发现、统一调用、凭据与可选网关边界。"><title>skill-cli 技术设计 · 架构与交互图</title><style>'''+css+'''</style></head><body><header><div class="bar"><a class="brand" href="#design">skill-cli</a><span>技术设计 / 架构与交互图</span><a href="expert-guide.html">使用手册</a></div></header><div class="page"><p class="intro">技术设计文档 · 原生 CLI、本机安装与可选网关</p><div class="tools"><input id="filter" type="search" aria-label="搜索设计章节" placeholder="搜索：API、版本、缓存、撤权、BM25…"><button id="print" type="button">打印 / 保存 PDF</button></div><details open><summary>文档目录</summary><nav>'''+toc+'''</nav></details><p id="empty" hidden>没有找到匹配章节。</p><main id="design">'''+body+'''</main><footer>原生 CLI 与可选目录 · <a href="technical-design.zh-CN.md">Markdown 原文</a> · 图示已内嵌，无外部字体、图片或脚本依赖，可离线阅读。</footer></div><dialog id="zoom-dialog" aria-label="放大图示"><button class="close" type="button">关闭 · Esc</button><img alt=""></dialog><div id="notice" role="status" aria-live="polite"></div><script>'''+js+'''</script></body></html>'''
 html=html.replace('<details open><summary>文档目录', f'<details open><summary>图示索引（{body.count("<figure ")} 张）</summary><nav>'+figure_index+'</nav></details><details><summary>文档目录',1)
 (ROOT/'docs/architecture.html').write_text(html,encoding='utf-8')
 print(f'Rendered architecture.html: {len(headings)} chapters, {html.count("<svg ")} inline figures')

@@ -64,7 +64,9 @@ func openAPIImportCommand(o *options) *cobra.Command {
 			if e != nil {
 				return e
 			}
-			if strings.Contains(source, "://") {
+			if cached, ok := c.Context().Value(importSourceKey{}).(importSource); ok && cached.source == source {
+				data = cached.data
+			} else if strings.Contains(source, "://") {
 				data, e = hostutil.Fetch(c.Context(), source, o.maxBytes)
 			} else {
 				var f *os.File
@@ -165,7 +167,10 @@ func openAPIImportCommand(o *options) *cobra.Command {
 			return e
 		}
 		e = hostutil.AtomicWrite(out, b, 0600)
-		return printResult(c, o, map[string]any{"path": out, "provider": a[0], "operations": ops, "spec_source": source, "state": "saved"}, e)
+		caps, _ := ops.([]capability.Capability)
+		receipt := importReceipt(a[0], "openapi", len(caps), "exported", caps)
+		withExportDestination(receipt, out)
+		return printResult(c, o, receipt, e)
 	}
 	cmd.Flags().StringVar(&endpoint, "url", "", "Optional business URL override; omission preserves the existing override")
 	cmd.Flags().StringVar(&spec, "spec", "", "Local/HTTP(S) spec; required on first import")

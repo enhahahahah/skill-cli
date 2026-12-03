@@ -67,10 +67,6 @@ func (r *Runtime) transferRequest(ctx context.Context, request Request, hasUploa
 		if request.Args != nil || request.Body != nil {
 			return nil, cfg, InvalidArgument("upload files cannot combine with JSON body/args")
 		}
-		method := strings.ToUpper(request.Method)
-		if method != "POST" && method != "PUT" && method != "PATCH" {
-			return nil, cfg, InvalidArgument("upload-file and multipart require POST, PUT or PATCH")
-		}
 		for name := range request.Headers {
 			if strings.EqualFold(name, "Content-Type") {
 				return nil, cfg, InvalidArgument("use content-type for raw upload; multipart content type is generated")
@@ -202,7 +198,15 @@ func (r *Runtime) Transfer(ctx context.Context, request Request, o TransferOptio
 	req.Close = true
 	req.Header.Set("Accept-Encoding", "identity")
 	if o.Download != nil {
-		req.Header.Set("Accept", "*/*")
+		explicitAccept := false
+		for name := range request.Headers {
+			if strings.EqualFold(name, "Accept") {
+				explicitAccept = true
+			}
+		}
+		if !explicitAccept {
+			req.Header.Set("Accept", "*/*")
+		}
 	}
 	client, e := httpClientWithPolicy(cfg, r.maxBytes, true)
 	if e != nil {

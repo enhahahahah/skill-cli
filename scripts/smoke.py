@@ -61,13 +61,13 @@ def main():
             run('version_command',['version'])
             run('config_validate',['config','validate',str(path)])
             snapshot=tmp/'snapshot.json'
-            run('config_sync',['config','sync',str(path),'--out',str(snapshot)])
+            run('config_export',['--config',str(path),'--out',str(snapshot)])
             run('snapshot_list',['--config',str(snapshot),'list'])
             imported=tmp/'imported.json'
-            run('import_mcp',['import','live','-type=mcp','--url',base+'/mcp','--out',str(imported)])
+            run('import_mcp',['import',base+'/mcp','--type','mcp','--name','live','--out',str(imported)])
             simple=run('imported_mcp_call',['--config',str(imported),'call','live.add','a=2','b=3'])
             assert simple['data']['structuredContent']['sum']==5
-            run('import_openapi',['config','import','api','--type=openapi','--spec',str(ROOT/'examples/petstore.yaml'),'--url',base,'--out',str(imported)])
+            run('import_openapi',['import',str(ROOT/'examples/petstore.yaml'),'--name','api','--url',base,'--out',str(imported)])
             run('imported_openapi_call',['--config',str(imported),'call','api.getPet','--string','id=42'])
             run('discover',common+['list','demo'])
             all_tools=run('all_tools_pretty',common+['--pretty','list','--tools','--limit','0'])
@@ -81,14 +81,14 @@ def main():
             assert routed['data'][0]['name']=='demo' and 'id' not in routed['data'][0]
             run('list_refresh',common+['list','demo','--refresh'])
             run('describe_refresh',common+['describe','demo.add','--refresh'])
-            planned=run('mcp_plan',common+['plan','demo.add','--args',json.dumps({'a':2,'b':3})])
+            planned=run('mcp_plan',common+['call','--dry-run','demo.add','--args',json.dumps({'a':2,'b':3})])
             assert planned['data']['valid'] and not planned['data']['invoked']
             run('guarded_mcp_call',common+['call','demo.add','--args',json.dumps({'a':2,'b':3}),'--expect-contract',planned['data']['contractHash']])
             mismatch=run('mismatched_contract_stops_call',common+['call','demo.add','--args',json.dumps({'a':2,'b':3}),'--expect-contract','sha256:'+'0'*64],want=1)
             assert mismatch['code']=='CONTRACT_CHANGED'
-            planned=run('openapi_plan',common+['plan','pets.getPet','--args',json.dumps({'id':'42'})])
+            planned=run('openapi_plan',common+['call','--dry-run','pets.getPet','--args',json.dumps({'id':'42'})])
             run('guarded_openapi_call',common+['call','pets.getPet','--args',json.dumps({'id':'42'}),'--expect-contract',planned['data']['contractHash']])
-            run('plan_rejects_invalid_args',common+['plan','demo.add','--args','{}'],want=1)
+            run('plan_rejects_invalid_args',common+['call','--dry-run','demo.add','--args','{}'],want=1)
             run('invalid_discovery_concurrency',common+['--discovery-concurrency','0','list'],want=1)
             run('invalid_catalog_ttl',common+['--catalog-ttl=-1s','list'],want=1)
             run('provider_search_mode_conflict',common+['search','demo','--providers','--best-effort'],want=1)
@@ -115,7 +115,7 @@ def main():
                 assert data['data']['structuredContent']['sum']==5
                 simple=run(provider+'_simple_call',common+['call',provider+'.add','a=2','b=3'])
                 assert simple['data']['structuredContent']['sum']==5
-            simple_plan=run('simple_plan',common+['plan','demo.add','a=2','b=3'])
+            simple_plan=run('simple_plan',common+['call','--dry-run','demo.add','a=2','b=3'])
             run('simple_guarded_call',common+['call','demo.add','a=2','b=3','--expect-contract',simple_plan['data']['contractHash']])
             run('simple_dry_run',common+['call','demo.add','a=2','b=3','--dry-run'])
             number=run('simple_literal_string',common+['call','demo.number_string','--string','value=1234'])
@@ -138,18 +138,18 @@ def main():
             run('number_string_rejects_decimal',common+['call','demo.number_string','--args',json.dumps({'value':'1.2'})],want=1)
             run('invalid_input',common+['call','demo.add','--args','{"a":"bad"}'],want=1)
             run('openapi_call',common+['call','pets.getPet','--args',json.dumps({'id':'42','verbose':True})])
-            run('raw_http',common+['request','rest','GET','/pets/42'])
+            run('raw_http',common+['call','rest','/pets/42'])
             mcp_issues=run('issue_search_mcp',common+['call','demo.search_issues','--args',json.dumps({'query':'登录 login','limit':2})])
             api_issues=run('issue_search_openapi',common+['call','issues.searchIssues','--args',json.dumps({'query':'登录 login','limit':2})])
             assert mcp_issues['data']['structuredContent']==api_issues['data']['body']
-            http_args=['request','rest','POST','/echo','--query','tag=a b','--query','tag=x&y','--header','X-Mode=safe','--body','-']
+            http_args=['call','rest','/echo?tag=a+b&tag=x%26y','-X','POST','-H','X-Mode: safe','--json','@-']
             raw=run('http_query_header_array',common+http_args,stdin='[9007199254740993,true,null]')
             assert raw['data']['body']['body']==[9007199254740993,True,None]
             assert raw['data']['body']['query']['tag']==['a b','x&y']
             assert raw['data']['body']['mode']=='safe'
-            null=run('http_null',common+['request','rest','POST','/echo','--body','null'])
+            null=run('http_null',common+['call','rest','/echo','--json','null'])
             assert null['data']['body']['body'] is None
-            run('http_credential_override',common+['request','rest','GET','/pets/42','--header','Authorization=example'],want=1)
+            run('http_credential_override',common+['call','rest','/pets/42','-H','Authorization: example'],want=1)
             run('unknown_provider',common+['list','missing'],want=1)
             service=subprocess.Popen([str(CLI),'--config',str(path),'--catalog-ttl','30s','serve','--listen',gateway.removeprefix('http://')],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,**flags)
             wait_ready(gateway+'/v1/invoke',{'Authorization':'Bearer '+env['SKILL_CLI_GATEWAY_TOKEN']})
@@ -161,7 +161,7 @@ def main():
             assert any(t['id']=='demo.number_string' for t in tools['data'])
             run('gateway_number_string_error',thin+['call','demo.number_string','--args',json.dumps({'value':'1,234'})],want=1)
             run('gateway_provider_routing',thin+['search','arithmetic','--providers'])
-            planned=run('gateway_plan',thin+['plan','demo.add','--args',json.dumps({'a':2,'b':3})])
+            planned=run('gateway_plan',thin+['call','--dry-run','demo.add','--args',json.dumps({'a':2,'b':3})])
             run('gateway_guarded_call',thin+['call','demo.add','--args',json.dumps({'a':2,'b':3}),'--expect-contract',planned['data']['contractHash']])
             run('gateway_catalog_refresh',thin+['search','add','--provider','demo','--refresh'])
             for i in range(3):

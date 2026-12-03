@@ -111,7 +111,7 @@ def main():
             before = count_posts()
             run('invalid_args_no_invoke', base + ['call', 'demo.add', 'a=bad', 'b=3'], error='INVALID_ARGUMENT')
             run('dry_run_no_invoke', base + ['call', 'demo.add', 'a=2', 'b=3', '--dry-run'])
-            run('plan_no_invoke', base + ['plan', 'demo.add', 'a=2', 'b=3'])
+            run('plan_no_invoke', base + ['call','--dry-run', 'demo.add', 'a=2', 'b=3'])
             assert count_posts() == before
             result = run('invoke_add', base + ['call', 'demo.add', 'a=2', 'b=3'])
             assert result['data']['sum'] == 5, result
@@ -123,7 +123,7 @@ def main():
             state['revoked'] = True
             run('revocation_no_cached_fallback', base + ['describe', 'demo.add'], error='SKILL_NOT_AVAILABLE')
             state['revoked'] = False
-            old_identity_plan = run('plan_before_identity_change', base + ['plan', 'demo.add', 'a=2', 'b=3'])
+            old_identity_plan = run('plan_before_identity_change', base + ['call','--dry-run', 'demo.add', 'a=2', 'b=3'])
             rotated = secrets.token_urlsafe(32)
             run('rotate_synthetic_identity', ['auth', 'set', alias, '--stdin', '--replace'], rotated)
             expected[0] = rotated

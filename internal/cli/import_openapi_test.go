@@ -190,7 +190,7 @@ func TestOpenAPIFirstImportAndRemoteRelativeServers(t *testing.T) {
 			t.Fatal(p)
 		}
 		run(true, "--config", out, "call", "image.read")
-		run(true, "--config", out, "request", "image", "GET", "/read")
+		run(true, "--config", out, "call", "image", "/read", "-X", "GET")
 	}
 	if business.Load() != 4 {
 		t.Fatal(business.Load())

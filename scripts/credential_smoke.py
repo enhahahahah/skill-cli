@@ -47,18 +47,18 @@ def main():
             if args.keyring:
                 run('store', ['auth','set',alias,'--from-env','SKILL_CLI_SMOKE_SECRET']);created=True
             run('status',common+['auth','status',alias,'--check'])
-            run('authenticated_request',common+['request','fixture','GET','/check'])
+            run('authenticated_request',common+['call','fixture','/check'])
             if args.keyring:run('prevent_accidental_overwrite',['auth','set',alias,'--from-env','SKILL_CLI_SMOKE_SECRET'],want=1,expected_code='CREDENTIAL_EXISTS')
             env['SKILL_CLI_SMOKE_SECRET']=rotated;expected[0]=rotated
             if args.keyring:run('rotate',['auth','set',alias,'--from-env','SKILL_CLI_SMOKE_SECRET','--replace'])
-            run('request_after_rotation',common+['request','fixture','GET','/check'])
+            run('request_after_rotation',common+['call','fixture','/check'])
             if args.keyring:
                 run('delete',['auth','delete',alias]);created=False
                 missing='CREDENTIAL_NOT_FOUND'
             else:
                 del env['SKILL_CLI_SMOKE_SECRET'];missing='AUTH_FAILED'
             before=len(calls)
-            run('missing_source_stops_before_network',common+['request','fixture','GET','/check'],want=1,expected_code=missing)
+            run('missing_source_stops_before_network',common+['call','fixture','/check'],want=1,expected_code=missing)
             assert len(calls)==before,'Missing credentials reached the provider'
             run('missing_source_status',common+['auth','status',alias,'--check'],want=1,expected_code='AUTH_FAILED')
             assert calls==[True,True],'Unexpected request replay or failed authorization'

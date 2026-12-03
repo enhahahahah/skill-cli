@@ -113,6 +113,26 @@ func catalogAuthRun(t *testing.T, store testStore, args ...string) (string, erro
 	var out bytes.Buffer
 	cmd.SetOut(&out)
 	cmd.SetErr(&out)
+	explicit := false
+	for _, v := range args {
+		if v == "--catalog" || strings.HasPrefix(v, "--catalog=") {
+			explicit = true
+		}
+	}
+	if !explicit {
+		profile := ""
+		for i, value := range args {
+			if value == "--profile" && i+1 < len(args) {
+				profile = args[i+1]
+			}
+			if strings.HasPrefix(value, "--profile=") {
+				profile = strings.TrimPrefix(value, "--profile=")
+			}
+		}
+		if saved, _, e := readSelectedSettings(profile); e == nil && saved.CatalogSource != "" {
+			args = append([]string{"--catalog", saved.CatalogSource}, args...)
+		}
+	}
 	cmd.SetArgs(args)
 	err := cmd.Execute()
 	text := out.String()
@@ -167,7 +187,7 @@ func TestCatalogOAuthRotationPinsIdentityCacheAndContract(t *testing.T) {
 	if _, err = a.Get(context.Background(), "demo"); err != nil {
 		t.Fatal(err)
 	}
-	text, err := catalogAuthRun(t, store, "plan", "demo.add")
+	text, err := catalogAuthRun(t, store, "call", "demo.add", "--dry-run")
 	if err != nil {
 		t.Fatal(err)
 	}

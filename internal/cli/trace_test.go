@@ -75,7 +75,7 @@ func TestTraceCommandSeparatesStreamsAndPropagatesID(t *testing.T) {
 	var out, diag bytes.Buffer
 	c.SetOut(&out)
 	c.SetErr(&diag)
-	c.SetArgs([]string{"--config", file, "--trace", "request", "test", "GET", "/resource"})
+	c.SetArgs([]string{"--config", file, "--trace", "call", "test", "/resource", "-X", "GET"})
 	if err := c.Execute(); err != nil {
 		t.Fatal(err)
 	}

@@ -36,11 +36,15 @@ func TestInvalidAssignments(t *testing.T) {
 	}
 }
 func TestAssignmentModeConflictsFailBeforeConfig(t *testing.T) {
-	for _, action := range []string{"call", "plan"} {
+	for _, dry := range []bool{false, true} {
 		cmd := NewCommand()
 		var out bytes.Buffer
 		cmd.SetOut(&out)
-		cmd.SetArgs([]string{"--config", "missing-config.json", action, "demo.add", "a=2", "--args", "{}"})
+		args := []string{"--config", "missing-config.json", "call", "demo.add", "a=2", "--args", "{}"}
+		if dry {
+			args = append(args, "--dry-run")
+		}
+		cmd.SetArgs(args)
 		err := cmd.Execute()
 		if err == nil || !strings.Contains(err.Error(), "cannot be combined") {
 			t.Fatal(err, out.String())

@@ -83,6 +83,20 @@ func LoadConfigContext(ctx context.Context, path string) (c Config, err error) {
 	if err != nil {
 		return c, NewFault("CONFIG_ERROR", fmt.Sprintf("read config: %v", err), "Supply --config with an existing provider configuration file.", err)
 	}
+	return ParseConfigContext(ctx, b, path)
+}
+
+// ParseConfigContext validates an already-read configuration and restores its
+// process-local source bindings. It does not download configuration bytes.
+func ParseConfigContext(ctx context.Context, b []byte, path string) (c Config, err error) {
+	remote := isHTTP(path)
+	defer func() {
+		if err != nil {
+			if _, ok := err.(*Fault); !ok {
+				err = NewFault("CONFIG_ERROR", err.Error(), "Correct the provider configuration fields.", err)
+			}
+		}
+	}()
 	decoder := json.NewDecoder(bytes.NewReader(b))
 	decoder.DisallowUnknownFields()
 	if err = decoder.Decode(&c); err != nil {
