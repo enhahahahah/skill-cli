@@ -197,7 +197,13 @@ func TestCheckedInSkillConfigDirectoryIsRunnable(t *testing.T) {
 		t.Fatal(collection.Code)
 	}
 
-	for _, path := range []string{"/api/v1/skill-configs/github", "/api/v1/skill-configs/github/providers/github/openapi"} {
+	for _, path := range []string{
+		"/api/v1/skill-configs/github",
+		"/api/v1/skill-configs/github/providers/github/openapi",
+		"/api/v1/skills/github/skillconf",
+		"/api/v1/skills/%E4%BB%93%E5%BA%93%E6%9F%A5%E8%AF%A2/skillconf",
+		"/api/v1/providers/github/openapi",
+	} {
 		if response := directoryRequest(g, path, "Bearer "+frontToken, ""); response.Code != 200 {
 			t.Fatal(path, response.Code, response.Body.String())
 		}

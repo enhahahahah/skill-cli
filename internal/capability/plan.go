@@ -104,7 +104,7 @@ func (r *Runtime) inspectOperation(ctx context.Context, name, op string, refresh
 			return p, cap, nil
 		}
 	}
-	return nil, Capability{}, NewFault("NOT_FOUND", "unknown operation", "List the provider and use an exact operation ID.", nil)
+	return nil, Capability{}, NewFault("NOT_FOUND", "unknown operation", "List the provider and use an exact operation ID.", ErrOperationNotFound)
 }
 func validateContract(ctx context.Context, p Provider, op string, cap Capability, args map[string]any) error {
 	underlying, release, err := providerLease(p)

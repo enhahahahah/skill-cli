@@ -6,7 +6,7 @@
 <text x="30" y="42" class="title">导入服务：校验后安装</text>
 <rect x="30" y="85" width="1060" height="90" rx="8" fill="#f4f8fb"/>
 <text x="47" y="116" class="heading">明确来源 · import SOURCE</text>
-<text x="47" y="145" class="detail">MCP 入口 / OpenAPI、Swagger JSON-YAML；--name / --type 可明确指定</text>
+<text x="47" y="145" class="detail">Skill Conf / MCP 入口 / OpenAPI、Swagger；--name / --type 可明确指定</text>
 <path d="M560 175V220" class="line"/>
 <rect x="30" y="220" width="1060" height="115" rx="8" fill="#edf7f4"/>
 <text x="47" y="251" class="heading">检测与候选验证</text>
@@ -16,7 +16,7 @@
 <path d="M790 335V390" class="line"/>
 <rect x="30" y="390" width="510" height="140" rx="8" fill="#f4f8fb"/>
 <text x="47" y="421" class="heading">默认安装当前 profile</text>
-<text x="47" y="450" class="detail">providers/&lt;name&gt;.json：定义 / 来源 / Capability</text>
+<text x="47" y="450" class="detail">bundles/&lt;hash&gt;.json：配置 / 来源 / 快照映射</text>
 <text x="47" y="475" class="detail">specs/&lt;hash&gt;.json：规范快照</text>
 <text x="47" y="500" class="detail">重名需 --replace；失败保留旧记录</text>
 <rect x="580" y="390" width="510" height="140" rx="8" fill="#f4f8fb"/>
@@ -27,5 +27,5 @@
 <path d="M285 530V575H560V610" class="line"/>
 <rect x="30" y="610" width="1060" height="80" rx="8" fill="#f4f8fb"/>
 <text x="47" y="641" class="heading">本机渐进发现</text>
-<text x="47" y="670" class="detail">公开可缓存目录离线读取；敏感来源实时探测；更新规范需明确重导入</text>
+<text x="47" y="670" class="detail">默认读取已安装配置；--conf NAME 缩小范围；update 检查远端版本</text>
 </svg>

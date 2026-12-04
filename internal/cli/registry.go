@@ -22,8 +22,10 @@ type installedProvider struct {
 	SchemaVersion int                     `json:"schema_version"`
 	Name          string                  `json:"name"`
 	Source        string                  `json:"source"`
+	SourceETag    string                  `json:"source_etag,omitempty"`
 	Config        capability.Config       `json:"config"`
 	Capabilities  []capability.Capability `json:"capabilities"`
+	bundle        string
 }
 
 func registryDir(o *options) (string, error) {
@@ -38,6 +40,31 @@ func registryDir(o *options) (string, error) {
 	return filepath.Join(filepath.Dir(p), "profiles", id), nil
 }
 func readRegistry(o *options) (map[string]installedProvider, error) {
+	records, err := readSingleProviders(o)
+	if err != nil {
+		return nil, err
+	}
+	bundles, err := readBundles(o)
+	if err != nil {
+		return nil, err
+	}
+	ctx := hostutil.WithSourceAccess(context.Background(), o.sourceAccess)
+	for alias, b := range bundles {
+		cfg, err := loadBundleConfig(ctx, o, b)
+		if err != nil {
+			return nil, err
+		}
+		for name := range cfg.Providers {
+			if _, ok := records[name]; ok {
+				return nil, capability.NewFault("NAME_CONFLICT", "conflicting installed provider name", "Select an installation explicitly to inspect its providers.", nil)
+			}
+			records[name] = installedProvider{Name: name, Source: b.Source, Config: cfg, Capabilities: b.Capabilities[name], bundle: alias}
+		}
+	}
+	return records, nil
+}
+
+func readSingleProviders(o *options) (map[string]installedProvider, error) {
 	dir, err := registryDir(o)
 	if err != nil {
 		return nil, err
@@ -90,14 +117,12 @@ func readRegistry(o *options) (map[string]installedProvider, error) {
 }
 
 func executeLocal(ctx context.Context, o *options, req capability.Request) (any, error) {
-	if o.configExplicit {
+	if o.configExplicit || o.bundleName != "" {
 		cfg, err := loadSelectedConfig(ctx, o)
 		if err != nil {
 			return nil, err
 		}
-		r := newRuntime(cfg, o)
-		defer r.Close()
-		return r.Execute(ctx, req)
+		return executeConfiguredRequest(ctx, o, cfg, req)
 	}
 	cfg, records, err := loadRegistrySnapshot(o)
 	if err != nil {
@@ -119,9 +144,7 @@ func executeLocal(ctx context.Context, o *options, req capability.Request) (any,
 		}
 	}
 	if req.Action != "list" && req.Action != "search" && req.Action != "describe" {
-		r := newRuntime(cfg, o)
-		defer r.Close()
-		return r.Execute(ctx, req)
+		return executeConfiguredRequest(ctx, o, cfg, req)
 	}
 	name, op, hasOp := strings.Cut(req.Target, ".")
 	if req.Target != "" {
@@ -168,7 +191,7 @@ func executeLocal(ctx context.Context, o *options, req capability.Request) (any,
 				return nil, err
 			}
 			rec.Capabilities = caps
-			if publicInstalledCatalog(cfg.Providers[n], o) {
+			if rec.bundle == "" && publicInstalledCatalog(cfg.Providers[n], o) {
 				if err = refreshInstalledCatalog(ctx, o, rec); err != nil {
 					return nil, err
 				}
@@ -188,7 +211,7 @@ func executeLocal(ctx context.Context, o *options, req capability.Request) (any,
 		}
 		for _, c := range all {
 			if c.ID == name+"."+op {
-				return c, nil
+				return describeOperation(cfg, name, c), nil
 			}
 		}
 		return missingTarget(records, req.Target, true)
@@ -203,7 +226,11 @@ func executeLocal(ctx context.Context, o *options, req capability.Request) (any,
 			}
 			all = matched
 		} else {
-			all = capability.NewSearchIndex(all, cfg.Providers).Search(req.Query)
+			index, err := capability.NewSearchIndexWithAliases(all, cfg.Providers, cfg.SearchAliases)
+			if err != nil {
+				return nil, err
+			}
+			all = index.Search(req.Query)
 		}
 	}
 	sort.SliceStable(all, func(i, j int) bool {
@@ -264,11 +291,26 @@ func saveInstalled(o *options, rec installedProvider) error {
 	return hostutil.AtomicWrite(filepath.Join(dir, rec.Name+".json"), b, 0600)
 }
 
-func missingTarget(records map[string]installedProvider, target string, operation bool) (any, error) {
+func missingTarget(records map[string]installedProvider, target string, operation bool, scope ...string) (any, error) {
 	type candidate struct {
-		Target      string `json:"target"`
-		Description string `json:"description,omitempty"`
-		Next        string `json:"next"`
+		Target string   `json:"target"`
+		Next   string   `json:"next,omitempty"`
+		Argv   []string `json:"argv,omitempty"`
+	}
+	makeCandidate := func(id string) candidate {
+		safe := true
+		for _, part := range strings.Split(id, ".") {
+			if !capability.ValidConfigName(part) || strings.HasPrefix(part, "-") {
+				safe = false
+				break
+			}
+		}
+		if len(scope) == 0 && safe {
+			return candidate{Target: id, Next: "skill-cli describe " + id}
+		}
+		argv := append([]string{"skill-cli"}, scope...)
+		argv = append(argv, "describe", "--", id)
+		return candidate{Target: id, Argv: argv}
 	}
 	type scored struct {
 		c        candidate
@@ -285,10 +327,10 @@ func missingTarget(records map[string]installedProvider, target string, operatio
 					continue
 				}
 				id := n + "." + c.ID
-				choices = append(choices, scored{candidate{id, c.Description, "skill-cli describe " + id}, editDistance(target, id)})
+				choices = append(choices, scored{makeCandidate(id), editDistance(target, id)})
 			}
 		} else {
-			choices = append(choices, scored{candidate{n, rec.Config.Providers[n].Description, "skill-cli describe " + n}, editDistance(strings.SplitN(target, ".", 2)[0], n)})
+			choices = append(choices, scored{makeCandidate(n), editDistance(strings.SplitN(target, ".", 2)[0], n)})
 		}
 	}
 	sort.Slice(choices, func(i, j int) bool {

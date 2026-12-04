@@ -6,6 +6,9 @@ import (
 	"net"
 )
 
+// ErrOperationNotFound identifies local contract lookup failures before invocation.
+var ErrOperationNotFound = errors.New("operation missing from provider contract")
+
 // Fault adds a stable code and recovery hint while preserving the original cause.
 type Fault struct {
 	Code, Message, Hint string

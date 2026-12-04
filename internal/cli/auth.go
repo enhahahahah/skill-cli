@@ -81,7 +81,7 @@ func authCommand(o *options) *cobra.Command {
 			// A named OS item can be checked before the user creates a config. An
 			// explicitly supplied missing/invalid config is never silently ignored.
 			if err != nil {
-				if len(args) != 1 || c.Root().PersistentFlags().Changed("config") {
+				if len(args) != 1 || o.configExplicit {
 					return err
 				}
 				if _, statErr := os.Stat(o.config); !errors.Is(statErr, os.ErrNotExist) {

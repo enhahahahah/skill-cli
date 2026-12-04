@@ -55,7 +55,7 @@ Operational stdout is one JSON envelope; failures exit nonzero. `--pretty` is fo
 - Guarded `call --dry-run` contracts, structured errors, bounded result projection, private JSON exports and expiring result handles.
 - Explicit bounded raw/multipart upload and streaming download with private atomic publication, no overwrite by default and SHA-256 receipts.
 - Optional authenticated local `serve` for session reuse and explicit memory-backed tasks; observe an existing task with `task wait ID --follow`.
-- One configuration model: `--config FILE_OR_URL` loads optional name/revision/description and full Provider definitions directly, preserving allow/headers/OAuth/pagination without installation. Targetless describe returns a safe summary. GET `/api/v1/skill-configs/{name}` serves that object; GET `/{name}/providers/{provider}/openapi` returns a full JSON/YAML spec. No global configuration-browsing API or directory business invocation; native list/search can inspect the selected complete config. Future Skill/list APIs are planning only; legacy v0.3 `/skills` routes need migration/versioning before those semantics can be enabled.
+- Import a complete Skill Conf and its OpenAPI snapshots with `import URL --name NAME`. Installed configs enter the active profile immediately, and `--conf NAME` scopes a command to one config. The reference gateway publishes `/api/v1/skills/{name}/skillconf` and `/api/v1/providers/{name}/openapi`. Use `update` to refresh installed definitions and `upgrade` to update the binary.
 - Proxy configuration, version inspection, verified executable upgrade, local diagnostics and bounded traces.
 
 ## Credentials

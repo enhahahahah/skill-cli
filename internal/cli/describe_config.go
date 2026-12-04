@@ -118,22 +118,30 @@ func safeProviderBrief(name string, p capability.ProviderConfig, redact func(str
 	return providerBrief{Name: name, Type: p.Type, Transport: p.Transport, Description: redact(p.Description), HasURL: p.URL != "", HasSpec: p.Spec != "", LocalProcess: len(p.Command) > 0, AuthConfigured: auth, AllowlistCount: len(p.Allow)}
 }
 func describeConfiguration(c *cobra.Command, o *options, target string, refresh bool) error {
-	if refresh {
-		return capability.InvalidArgument("refresh applies to operation schema discovery; configuration describe loads its selected source without discovering tools")
-	}
 	ctx, cancel := context.WithTimeout(c.Context(), o.timeout)
 	defer cancel()
 	cfg, err := loadSelectedConfig(ctx, o)
 	if err != nil {
-		return printResult(c, o, nil, err)
+		return printResult(c, o, configurationSelectionCandidates(o, err), err)
 	}
 	redact := configurationRedactor(cfg)
 	if target != "" {
 		p, ok := cfg.Providers[target]
 		if !ok {
-			return printResult(c, o, nil, capability.NewFault("PROVIDER_NOT_FOUND", "provider is not in the selected configuration", "Use list to find an installed/configured provider name.", nil))
+			if o.configExplicit {
+				result, err := describeUnqualified(ctx, o, cfg, target, refresh)
+				return printResult(c, o, result, err)
+			}
+			result, err := missingTarget(configurationRecords(cfg), target, false, candidateScope(o)...)
+			return printResult(c, o, result, err)
+		}
+		if refresh {
+			return capability.InvalidArgument("refresh applies to operation schema discovery")
 		}
 		return printResult(c, o, safeProviderBrief(target, p, redact), nil)
+	}
+	if refresh {
+		return capability.InvalidArgument("refresh applies to operation schema discovery")
 	}
 	result := map[string]any{"providers": map[string]providerBrief{}}
 	// Plain provider configurations and the installed registry have no artificial

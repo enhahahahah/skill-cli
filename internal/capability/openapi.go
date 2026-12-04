@@ -270,7 +270,7 @@ func (p *openAPIProvider) Discover(context.Context) ([]Capability, error) {
 func (p *openAPIProvider) Describe(_ context.Context, id string) (Capability, error) {
 	o, ok := p.ops[id]
 	if !ok {
-		return Capability{}, NewFault("NOT_FOUND", fmt.Sprintf("unknown operation %q", id), "List the provider to discover exact operation IDs.", nil)
+		return Capability{}, NewFault("NOT_FOUND", fmt.Sprintf("unknown operation %q", id), "List the provider to discover exact operation IDs.", ErrOperationNotFound)
 	}
 	description := o.op.Summary
 	if o.op.Description != "" {
@@ -318,7 +318,7 @@ func (p *openAPIProvider) prepareRequest(ctx context.Context, id string, args ma
 	}()
 	o, ok := p.ops[id]
 	if !ok {
-		return nil, NewFault("NOT_FOUND", fmt.Sprintf("unknown operation %q", id), "List the provider to discover exact operation IDs.", nil)
+		return nil, NewFault("NOT_FOUND", fmt.Sprintf("unknown operation %q", id), "List the provider to discover exact operation IDs.", ErrOperationNotFound)
 	}
 	if o.op.Servers != nil && len(*o.op.Servers) > 0 {
 		return nil, errors.New("operation-level servers are unsupported; configure a separate provider")

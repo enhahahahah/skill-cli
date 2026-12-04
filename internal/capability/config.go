@@ -5,14 +5,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/wolvever/skill-cli/internal/credentials"
 	"github.com/wolvever/skill-cli/internal/hostutil"
@@ -30,7 +32,16 @@ type Config struct {
 	SearchAliases map[string][]string               `json:"search_aliases,omitempty"`
 }
 
-var configMetadataName = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
+// ValidConfigName keeps names usable as CLI targets across Unicode scripts.
+// Installers should use an independent file key for directories and files.
+func ValidConfigName(name string) bool {
+	if name == "" || !utf8.ValidString(name) || utf8.RuneCountInString(name) > 128 {
+		return false
+	}
+	return strings.IndexFunc(name, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsMark(r) && !unicode.IsNumber(r) && r != '_' && r != '-'
+	}) == -1
+}
 
 type ProviderConfig struct {
 	Pagination        map[string]PaginationRule `json:"pagination,omitempty"`
@@ -76,6 +87,9 @@ func LoadConfigContext(ctx context.Context, path string) (c Config, err error) {
 	privateSource := remote && hostutil.HasSourceBinding(ctx, path)
 	defer func() {
 		if err != nil && privateSource {
+			if code, _ := ErrorDetails(err); code == "SKILL_CONFIG_NOT_FOUND" {
+				return
+			}
 			err = NewFault("CONFIG_ERROR", "private configuration download or validation failed", "Check the source binding and configuration; private response details are omitted.", nil)
 		}
 	}()
@@ -87,6 +101,10 @@ func LoadConfigContext(ctx context.Context, path string) (c Config, err error) {
 		b, err = os.ReadFile(path)
 	}
 	if err != nil {
+		var status *hostutil.SourceHTTPError
+		if remote && errors.As(err, &status) && status.Status == 404 {
+			return c, NewFault("SKILL_CONFIG_NOT_FOUND", "remote configuration was not found", "Use the exact configuration URL published by the Skill or check access with the publisher.", nil)
+		}
 		return c, NewFault("CONFIG_ERROR", fmt.Sprintf("read config: %v", err), "Supply --config with an existing provider configuration file.", err)
 	}
 	return ParseConfigContext(ctx, b, path)
@@ -119,8 +137,8 @@ func ParseConfigContext(ctx context.Context, b []byte, path string) (c Config, e
 	_, hasRevision := metadata["revision"]
 	_, hasDescription := metadata["description"]
 	if hasName || hasRevision || hasDescription {
-		if !configMetadataName.MatchString(c.Name) || c.Revision <= 0 {
-			return c, NewFault("CONFIG_ERROR", "configuration metadata requires a valid name and positive integer revision", "Use name with 1-128 ASCII letters, digits, underscores or hyphens, and revision greater than zero; plain providers configurations may omit all metadata.", nil)
+		if !ValidConfigName(c.Name) || c.Revision <= 0 {
+			return c, NewFault("CONFIG_ERROR", "configuration metadata requires a valid name and positive integer revision", "Use name with 1-128 letters, marks, numbers, underscores or hyphens, and revision greater than zero; plain providers configurations may omit all metadata.", nil)
 		}
 		if len(c.Description) > 8192 || strings.IndexFunc(c.Description, func(r rune) bool { return r < 32 && r != '\n' && r != '\r' && r != '\t' }) >= 0 {
 			return c, NewFault("CONFIG_ERROR", "configuration description is invalid or too large", "Use a description of at most 8192 bytes without control characters.", nil)
@@ -140,7 +158,6 @@ func ParseConfigContext(ctx context.Context, b []byte, path string) (c Config, e
 			return c, fmt.Errorf("remote configuration cannot define host credentials; bind secrets in a trusted local configuration")
 		}
 	}
-	valid := regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
 	for name, definition := range c.Credentials {
 		if err := credentials.Validate(name, definition); err != nil {
 			return c, CredentialFault(err)
@@ -199,7 +216,7 @@ func ParseConfigContext(ctx context.Context, b []byte, path string) (c Config, e
 				}
 			}
 		}
-		if !valid.MatchString(name) {
+		if !ValidConfigName(name) {
 			return c, fmt.Errorf("invalid provider name %q", name)
 		}
 		if p.OAuth != nil {

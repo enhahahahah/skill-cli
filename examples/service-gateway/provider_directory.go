@@ -34,18 +34,21 @@ type providerDefinition struct {
 type skillProviderRegistration struct {
 	providerDefinition
 	OpenAPIFile string `json:"openapi_file,omitempty"`
+	OpenAPIRef  string `json:"openapi_ref,omitempty"`
 }
 type skillConfigRegistration struct {
-	Name        string                               `json:"name"`
-	Revision    int64                                `json:"revision"`
-	Description string                               `json:"description"`
-	Providers   map[string]skillProviderRegistration `json:"providers"`
+	SchemaVersion int                                  `json:"schema_version,omitempty"`
+	Name          string                               `json:"name"`
+	Revision      int64                                `json:"revision"`
+	Description   string                               `json:"description"`
+	Providers     map[string]skillProviderRegistration `json:"providers"`
 }
 type skillConfigDocument struct {
-	Name        string                        `json:"name"`
-	Revision    int64                         `json:"revision"`
-	Description string                        `json:"description"`
-	Providers   map[string]providerDefinition `json:"providers"`
+	SchemaVersion int                           `json:"schema_version,omitempty"`
+	Name          string                        `json:"name"`
+	Revision      int64                         `json:"revision"`
+	Description   string                        `json:"description"`
+	Providers     map[string]providerDefinition `json:"providers"`
 }
 type specSnapshot struct {
 	data        []byte
@@ -56,7 +59,7 @@ type skillConfigSnapshot struct {
 	specs    map[string]specSnapshot
 }
 
-var providerName = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
+var providerName = regexp.MustCompile(`^[\pL\pM\pN_-]{1,128}$`)
 
 func validGatewayToken(value string) bool {
 	return len(value) >= 24 && len(value) <= 64<<10 && strings.IndexFunc(value, func(r rune) bool { return r < 33 || r == 127 }) < 0
@@ -76,6 +79,11 @@ func resolveProviderFiles(cfg *config, filename string) error {
 	base, e := filepath.Abs(filepath.Dir(filename))
 	if e != nil {
 		return e
+	}
+	for name, path := range cfg.OpenAPISpecs {
+		if path != "" && !filepath.IsAbs(path) {
+			cfg.OpenAPISpecs[name] = filepath.Join(base, path)
+		}
 	}
 	for i := range cfg.SkillConfigs {
 		for name, provider := range cfg.SkillConfigs[i].Providers {
@@ -176,7 +184,8 @@ func loadProviderSpec(filename string) ([]byte, string, any, error) {
 }
 func (g *gateway) loadSkillConfigs() error {
 	g.skillConfigs = map[string]skillConfigSnapshot{}
-	if len(g.cfg.SkillConfigs) == 0 {
+	g.openAPISpecs = map[string]specSnapshot{}
+	if len(g.cfg.SkillConfigs) == 0 && len(g.cfg.OpenAPISpecs) == 0 {
 		return nil
 	}
 	origin, e := providerOrigin(g.cfg.PublicURL)
@@ -184,13 +193,51 @@ func (g *gateway) loadSkillConfigs() error {
 		return e
 	}
 	total := 0
+	loadSnapshot := func(path string) (specSnapshot, error) {
+		raw, media, tree, err := loadProviderSpec(path)
+		if err != nil {
+			return specSnapshot{}, err
+		}
+		// The raw check also covers comments absent from the parsed document.
+		if g.hasSecret(tree) || g.hasSecret(string(raw)) {
+			return specSnapshot{}, errors.New("spec contains a gateway credential")
+		}
+		total += len(raw)
+		if total > 64<<20 {
+			return specSnapshot{}, errors.New("spec snapshots exceed 64 MiB aggregate budget")
+		}
+		sum := sha256.Sum256(raw)
+		return specSnapshot{raw, media, `"` + hex.EncodeToString(sum[:]) + `"`}, nil
+	}
+	seenSpecs := map[string]bool{}
+	for name, path := range g.cfg.OpenAPISpecs {
+		key := strings.ToLower(name)
+		if !providerName.MatchString(name) || seenSpecs[key] {
+			return errors.New("invalid or case-insensitive duplicate spec name")
+		}
+		seenSpecs[key] = true
+		snapshot, err := loadSnapshot(path)
+		if err != nil {
+			return err
+		}
+		g.openAPISpecs[name] = snapshot
+	}
 	seenNames := map[string]bool{}
 	for _, registration := range g.cfg.SkillConfigs {
-		if !providerName.MatchString(registration.Name) || seenNames[strings.ToLower(registration.Name)] || registration.Revision <= 0 || len(registration.Description) > 8192 || strings.IndexFunc(registration.Description, func(r rune) bool { return r < 32 && r != '\n' && r != '\r' && r != '\t' }) >= 0 || len(registration.Providers) == 0 || len(registration.Providers) > 32 {
+		if !providerName.MatchString(registration.Name) || seenNames[strings.ToLower(registration.Name)] || registration.Revision <= 0 ||
+			registration.SchemaVersion < 0 || registration.SchemaVersion > 1 || len(registration.Description) > 8192 ||
+			strings.IndexFunc(registration.Description, func(r rune) bool { return r < 32 && r != '\n' && r != '\r' && r != '\t' }) >= 0 ||
+			len(registration.Providers) == 0 || len(registration.Providers) > 32 {
 			return errors.New("invalid skill configuration registration")
 		}
 		seenNames[strings.ToLower(registration.Name)] = true
-		snapshot := skillConfigSnapshot{document: skillConfigDocument{registration.Name, registration.Revision, registration.Description, map[string]providerDefinition{}}, specs: map[string]specSnapshot{}}
+		snapshot := skillConfigSnapshot{document: skillConfigDocument{
+			SchemaVersion: registration.SchemaVersion,
+			Name:          registration.Name,
+			Revision:      registration.Revision,
+			Description:   registration.Description,
+			Providers:     map[string]providerDefinition{},
+		}, specs: map[string]specSnapshot{}}
 		seenProviders := map[string]bool{}
 		for name, entry := range registration.Providers {
 			if !providerName.MatchString(name) || seenProviders[strings.ToLower(name)] {
@@ -199,38 +246,37 @@ func (g *gateway) loadSkillConfigs() error {
 			seenProviders[strings.ToLower(name)] = true
 			p := entry.providerDefinition
 			if p.Spec != "" {
-				return errors.New("use trusted openapi_file instead of a remote spec URL")
+				return errors.New("use openapi_ref or trusted openapi_file instead of a remote spec URL")
 			}
 			switch p.Type {
 			case "openapi":
-				if entry.OpenAPIFile == "" || p.Transport != "" || p.URL != "" && !providerEndpoint(p.URL) {
-					return errors.New("OpenAPI provider requires openapi_file and optional HTTP(S) API URL")
+				if (entry.OpenAPIFile == "") == (entry.OpenAPIRef == "") || p.Transport != "" || p.URL != "" && !providerEndpoint(p.URL) {
+					return errors.New("OpenAPI provider requires exactly one openapi_ref or openapi_file and an optional HTTP(S) API URL")
 				}
-				raw, media, tree, e := loadProviderSpec(entry.OpenAPIFile)
-				if e != nil {
-					return e
+				if entry.OpenAPIRef != "" {
+					spec, ok := g.openAPISpecs[entry.OpenAPIRef]
+					if !ok {
+						return errors.New("OpenAPI provider refers to an unknown openapi_ref")
+					}
+					p.Spec = origin + "/api/v1/providers/" + url.PathEscape(entry.OpenAPIRef) + "/openapi"
+					snapshot.specs[name] = spec
+				} else {
+					spec, err := loadSnapshot(entry.OpenAPIFile)
+					if err != nil {
+						return err
+					}
+					p.Spec = origin + "/api/v1/skill-configs/" + url.PathEscape(registration.Name) + "/providers/" + url.PathEscape(name) + "/openapi"
+					snapshot.specs[name] = spec
 				}
-				// Preserve exact bytes while refusing reflected credentials in both parsed
-				// values and YAML comments, which are absent from the parsed document.
-				if g.hasSecret(tree) || g.hasSecret(string(raw)) {
-					return errors.New("spec contains a gateway credential")
-				}
-				total += len(raw)
-				if total > 64<<20 {
-					return errors.New("spec snapshots exceed64MiB aggregate budget")
-				}
-				p.Spec = origin + "/api/v1/skill-configs/" + url.PathEscape(registration.Name) + "/providers/" + url.PathEscape(name) + "/openapi"
-				sum := sha256.Sum256(raw)
-				snapshot.specs[name] = specSnapshot{raw, media, `"` + hex.EncodeToString(sum[:]) + `"`}
 			case "mcp":
-				if !providerEndpoint(p.URL) || entry.OpenAPIFile != "" || (p.Transport != "" && p.Transport != "http" && p.Transport != "sse") {
+				if !providerEndpoint(p.URL) || entry.OpenAPIFile != "" || entry.OpenAPIRef != "" || (p.Transport != "" && p.Transport != "http" && p.Transport != "sse") {
 					return errors.New("MCP provider requires an HTTP(S) endpoint and http/sse transport")
 				}
 				if p.Transport == "" {
 					p.Transport = "http"
 				}
 			case "http":
-				if !providerEndpoint(p.URL) || p.Transport != "" || entry.OpenAPIFile != "" {
+				if !providerEndpoint(p.URL) || p.Transport != "" || entry.OpenAPIFile != "" || entry.OpenAPIRef != "" {
 					return errors.New("HTTP provider requires a base URL")
 				}
 			default:
@@ -246,27 +292,37 @@ func (g *gateway) loadSkillConfigs() error {
 	return nil
 }
 func (g *gateway) skillConfigRoutes(r chi.Router) {
-	r.Get("/api/v1/skill-configs/{name}", func(w http.ResponseWriter, req *http.Request) {
-		snapshot, ok := g.skillConfigs[chi.URLParam(req, "name")]
+	getConfig := func(w http.ResponseWriter, req *http.Request) {
+		snapshot, ok := g.skillConfigs[directoryName(req, "name")]
 		if !ok {
 			sendError(w, bad(404, "SKILL_CONFIG_NOT_FOUND"), nil)
 			return
 		}
 		etag := `"` + digest(snapshot.document) + `"`
 		w.Header().Set("ETag", etag)
-		if req.Header.Get("If-None-Match") == etag {
+		if matchesETag(req, etag) {
 			w.WriteHeader(304)
 			return
 		}
 		send(w, 200, snapshot.document)
+	}
+	r.Get("/api/v1/skills/{name}/skillconf", getConfig)
+	r.Get("/api/v1/skill-configs/{name}", getConfig)
+	r.Get("/api/v1/providers/{name}/openapi", func(w http.ResponseWriter, req *http.Request) {
+		spec, ok := g.openAPISpecs[directoryName(req, "name")]
+		if !ok {
+			sendError(w, bad(404, "OPENAPI_NOT_AVAILABLE"), nil)
+			return
+		}
+		writeSpec(w, req, spec)
 	})
 	r.Get("/api/v1/skill-configs/{skill}/providers/{provider}/openapi", func(w http.ResponseWriter, req *http.Request) {
-		skill, ok := g.skillConfigs[chi.URLParam(req, "skill")]
+		skill, ok := g.skillConfigs[directoryName(req, "skill")]
 		if !ok {
 			sendError(w, bad(404, "SKILL_CONFIG_NOT_FOUND"), nil)
 			return
 		}
-		name := chi.URLParam(req, "provider")
+		name := directoryName(req, "provider")
 		if _, ok := skill.document.Providers[name]; !ok {
 			sendError(w, bad(404, "PROVIDER_NOT_FOUND"), nil)
 			return
@@ -276,14 +332,43 @@ func (g *gateway) skillConfigRoutes(r chi.Router) {
 			sendError(w, bad(404, "OPENAPI_NOT_AVAILABLE"), nil)
 			return
 		}
-		w.Header().Set("Content-Type", spec.media)
-		w.Header().Set("ETag", spec.etag)
-		if req.Header.Get("If-None-Match") == spec.etag {
-			w.WriteHeader(304)
-			return
-		}
-		w.Header().Set("Content-Length", strconv.Itoa(len(spec.data)))
-		w.WriteHeader(200)
-		w.Write(spec.data)
+		writeSpec(w, req, spec)
 	})
+}
+
+func directoryName(req *http.Request, param string) string {
+	name := chi.URLParam(req, param)
+	// chi routes on RawPath when it is set, and on the decoded Path otherwise.
+	if req.URL.RawPath != "" {
+		var err error
+		name, err = url.PathUnescape(name)
+		if err != nil {
+			return ""
+		}
+	}
+	return name
+}
+
+func matchesETag(req *http.Request, etag string) bool {
+	for _, value := range req.Header.Values("If-None-Match") {
+		for _, validator := range strings.Split(value, ",") {
+			validator = strings.TrimSpace(validator)
+			if validator == "*" || strings.TrimPrefix(validator, "W/") == etag {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func writeSpec(w http.ResponseWriter, req *http.Request, spec specSnapshot) {
+	w.Header().Set("Content-Type", spec.media)
+	w.Header().Set("ETag", spec.etag)
+	if matchesETag(req, spec.etag) {
+		w.WriteHeader(304)
+		return
+	}
+	w.Header().Set("Content-Length", strconv.Itoa(len(spec.data)))
+	w.WriteHeader(200)
+	w.Write(spec.data)
 }

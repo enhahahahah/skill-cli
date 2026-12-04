@@ -396,7 +396,7 @@ func installBinaryChecked(target string, data []byte, goos, expectedDigest strin
 func upgradeCommand(o *options) *cobra.Command {
 	var tag string
 	var check bool
-	cmd := &cobra.Command{Use: "upgrade [version]", Aliases: []string{"update"}, Short: "Check/install a stable GitHub Release with checksum and startup verification", Args: cobra.MaximumNArgs(1), RunE: func(c *cobra.Command, args []string) error {
+	cmd := &cobra.Command{Use: "upgrade [version]", Short: "Check/install a stable GitHub Release with checksum and startup verification", Args: cobra.MaximumNArgs(1), RunE: func(c *cobra.Command, args []string) error {
 		selected, err := upgradeVersion(args, tag)
 		if err != nil {
 			return err

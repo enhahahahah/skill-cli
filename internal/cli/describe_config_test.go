@@ -150,7 +150,7 @@ func TestConfigurationDescriptionRedactsCaseInsensitiveAuthSchemes(t *testing.T)
 		}
 	}
 }
-func TestImportConfigurationSuggestsConfigWithoutMCPProbe(t *testing.T) {
+func TestImportInvalidConfigurationFailsWithoutMCPProbe(t *testing.T) {
 	t.Setenv("SKILL_CLI_HOME", t.TempDir())
 	var gets, posts atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -160,7 +160,7 @@ func TestImportConfigurationSuggestsConfigWithoutMCPProbe(t *testing.T) {
 			gets.Add(1)
 		}
 		w.Header().Set("Content-Type", "application/json")
-		io.WriteString(w, `{"name":"mcp","revision":1,"providers":{"api":{"type":"http","url":"https://api.example.com"}}}`)
+		io.WriteString(w, `{"name":"mcp","revision":1,"providers":{"api":{"type":"invalid","url":"https://api.example.com"}}}`)
 	}))
 	defer server.Close()
 	for _, path := range []string{"/api/v1/skill-configs/weekly-report", "/api/v1/skill-configs/mcp"} {
@@ -169,7 +169,7 @@ func TestImportConfigurationSuggestsConfigWithoutMCPProbe(t *testing.T) {
 		cmd.SetErr(io.Discard)
 		cmd.SetArgs([]string{"import", server.URL + path})
 		err := cmd.Execute()
-		if err == nil || !strings.Contains(err.Error(), "--config SOURCE describe") || posts.Load() != 0 {
+		if err == nil || posts.Load() != 0 {
 			t.Fatal("configuration guessed as MCP", err, posts.Load())
 		}
 	}

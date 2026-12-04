@@ -48,14 +48,14 @@ note(p,30,1035,'可选：serve 复用 Runtime；远端执行目录只在显式 -
 save(p,'native-runtime-architecture.svg')
 
 p=begin('导入服务：校验后安装','来源、业务目标和凭据绑定分别验证；失败保留现有定义。',735)
-box(p,30,85,1060,90,'明确来源 · import SOURCE',['MCP 入口 / OpenAPI、Swagger JSON-YAML；--name / --type 可明确指定'])
+box(p,30,85,1060,90,'明确来源 · import SOURCE',['Skill Conf / MCP 入口 / OpenAPI、Swagger；--name / --type 可明确指定'])
 arrow(p,'M560 175V220')
 box(p,30,220,1060,115,'检测与候选验证',['下载来源认证独立于业务认证；禁重定向、跨来源秘密转发','解析 schema / 白名单 / 目标；只探测元数据，不调用业务'], '#edf7f4')
 arrow(p,'M350 335V390');arrow(p,'M790 335V390')
-box(p,30,390,510,140,'默认安装当前 profile',['providers/<name>.json：定义 / 来源 / Capability','specs/<hash>.json：规范快照','重名需 --replace；失败保留旧记录'])
+box(p,30,390,510,140,'默认安装当前 profile',['bundles/<hash>.json：配置 / 来源 / 快照映射','specs/<hash>.json：规范快照','重名需 --replace；失败保留旧记录'])
 box(p,580,390,510,140,'--out FILE 导出',['仅输出隔离配置，不改注册表','--config FILE 运行该隔离定义','不合并、不静默安装、不自动回源'])
 arrow(p,'M285 530V575H560V610')
-box(p,30,610,1060,80,'本机渐进发现',['公开可缓存目录离线读取；敏感来源实时探测；更新规范需明确重导入'])
+box(p,30,610,1060,80,'本机渐进发现',['默认读取已安装配置；--conf NAME 缩小范围；update 检查远端版本'])
 save(p,'native-install-flow.svg')
 
 p=begin('渐进发现：先摘要，再一个 schema','索引读取元数据与向模型输出完整内容分开。',690)
@@ -81,16 +81,16 @@ box(p,30,580,1060,100,'结果与错误',['一条 JSON 信封 / 非零失败；�
 note(p,30,745,'超时、断连、取消、输出失败可能已有上游效果：保留任务 / 调用 ID，不能自动重放 mutation。')
 save(p,'native-call-flow.svg')
 
-# Local and remote configuration share the native loader and execution path.
-p=begin('一个 Config：本机文件或完整 URL','当前两条 GET：配置与完整规范；原生加载不安装、不转换策略。',825)
-box(p,30,80,1060,95,'--config FILE 或 /api/v1/skill-configs/weekly-report',['同一对象：可选 name / 正整数 revision / description + providers'])
+# Share a config format across direct reads and installed snapshots.
+p=begin('配置与规范独立发布','同一份规范可被多个 Skill Conf 引用。',825)
+box(p,30,80,1060,95,'GET /api/v1/skills/{name}/skillconf',['配置包含 name / revision / providers；Provider 自带完整 spec URL'])
 arrow(p,'M560 175V215')
-box(p,30,215,1060,110,'describe：安全配置 / Provider 摘要',['仅安全元数据和存在性提示；不取秘密，不打印 Header / env / command 值','Provider.operation describe 才获取完整操作 schema；摘要不是原配置快照'])
+box(p,30,215,1060,110,'GET /api/v1/providers/{name}/openapi',['完整 JSON/YAML 文档；网关名与 CLI 本地 Provider 名独立','配置和规范各自支持 ETag；下载鉴权先于条件请求'])
 arrow(p,'M560 325V365')
-box(p,30,365,1060,115,'原生 Runtime：完整配置直接执行',['allow / headers / OAuth / pagination 保留；远端信任规则仍执行','OpenAPI：GET /{name}/providers/{provider}/openapi 完整 JSON/YAML'])
+box(p,30,365,1060,115,'import：验证后一次性安装',['按来源认证下载，按规范解析业务地址；MCP 检查工具发现','保留原配置、来源和依赖快照；失败保留旧安装'])
 arrow(p,'M560 480V520')
-box(p,30,520,1060,110,'native call · 不写注册表、不丢失策略',['下载来源鉴权与业务鉴权独立，不跨来源自动转发','显式 --out 导出完整规范化配置到私有文件，不等于安全摘要'], '#edf7f4')
-box(p,30,670,1060,105,'每命令完整配置 GET；当前 CLI 不做 ETag 缓存',['服务端仍先重新授权再304；已知规范 URL 可一次 GET 导入','未来 Skill / 配置列表尚未实现；旧 --catalog /skills 需独立迁移'])
+box(p,30,520,1060,110,'describe / search / call：默认读取当前 profile',['--conf NAME 只选一个本地安装；操作摘要按需呈现','直接用 --conf URL 时仍读取远端配置'], '#edf7f4')
+box(p,30,670,1060,105,'update 更新安装配置；upgrade 更新程序',['update 分开检查配置与规范版本；--force 完整重拉','旧 --catalog 模式使用独立的高级执行协议'])
 save(p,'skill-config-directory-flow.svg')
 
 # Render the final design as one offline document, with all diagrams inline.
