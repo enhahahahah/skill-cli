@@ -93,13 +93,26 @@ func Fetch(ctx context.Context, raw string, limit int64) ([]byte, error) {
 // Catalog-directed spec fetches may reuse only the original source origin's
 // binding. A fetched document cannot select another host's local credentials.
 func FetchSource(ctx context.Context, raw string, limit int64, source string) ([]byte, error) {
+	result, err := FetchVersionedSource(ctx, raw, limit, source, "")
+	return result.Data, err
+}
+
+type SourceVersion struct {
+	Data        []byte
+	ETag        string
+	NotModified bool
+}
+
+// FetchVersionedSource applies the same source authentication and destination
+// policy as FetchSource, with optional HTTP conditional revalidation.
+func FetchVersionedSource(ctx context.Context, raw string, limit int64, source, etag string) (SourceVersion, error) {
 	if e := RemoteURL(raw); e != nil {
-		return nil, e
+		return SourceVersion{}, e
 	}
 	var transport http.RoundTripper = Transport()
 	if source != "" {
 		if e := CatalogDestination(raw, source); e != nil {
-			return nil, e
+			return SourceVersion{}, e
 		}
 		transport = CatalogTransport(source)
 		origin, _ := SourceOrigin(raw)
@@ -110,23 +123,36 @@ func FetchSource(ctx context.Context, raw string, limit int64, source string) ([
 	}
 	client := &http.Client{Transport: transport, Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("source redirect refused") }}
 	defer client.CloseIdleConnections()
-	req, _ := http.NewRequestWithContext(ctx, "GET", raw, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", raw, nil)
+	if err != nil {
+		return SourceVersion{}, errors.New("invalid source request URL")
+	}
+	if etag != "" {
+		req.Header.Set("If-None-Match", etag)
+	}
 	if e := sourceAuthentication(ctx, raw, req); e != nil {
-		return nil, e
+		return SourceVersion{}, e
 	}
 	resp, e := client.Do(req)
 	if e != nil {
-		return nil, errors.New("source download failed; check URL, proxy and network")
+		return SourceVersion{}, errors.New("source download failed; check URL, proxy and network")
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotModified && etag != "" {
+		return SourceVersion{ETag: etag, NotModified: true}, nil
+	}
 	if resp.StatusCode != 200 {
-		return nil, &SourceHTTPError{Status: resp.StatusCode}
+		return SourceVersion{}, &SourceHTTPError{Status: resp.StatusCode}
 	}
 	b, e := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if e != nil || int64(len(b)) > limit {
-		return nil, errors.New("source read failed or exceeds byte limit")
+		return SourceVersion{}, errors.New("source read failed or exceeds byte limit")
 	}
-	return b, nil
+	tag := resp.Header.Get("ETag")
+	if len(tag) > 1024 || strings.IndexFunc(tag, func(r rune) bool { return r < 0x20 || r == 0x7f }) >= 0 {
+		tag = ""
+	}
+	return SourceVersion{Data: b, ETag: tag}, nil
 }
 
 // SourceHTTPError exposes only status for safe protocol detection, never a response body.

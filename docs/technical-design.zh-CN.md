@@ -62,7 +62,9 @@ import SOURCE 自动识别支持的定义，--name 明确稳定名称，--type �
 
 OpenAPI/Swagger 由 kin-openapi 解析和规范化。外部引用禁用；内部引用经过同一 schema 校验路径。下载来源与业务 servers 是独立地址：来源认证仅用于固定来源，业务鉴权仅用于最终业务请求，禁止重定向/跨来源秘密转发。
 
-规范快照按内容摘要保存，避免同一文件部分覆盖。更新远端规范需要重新导入；--refresh 只明确检查当前已安装定义对应的目录，不意味着静默重新安装或下载更新。
+规范快照按内容摘要保存。Skill Conf 导入把完整配置、来源、快照映射和可缓存的发现结果提交为一条安装记录，所有 Provider 检查通过后一次性发布。配置中的原始 spec URL 保持可追踪，运行时映射到已安装的本地快照，并按原 spec URL 解析相对 servers。
+
+默认发现汇总当前 profile 内的安装记录，显式 --conf NAME 仅选择一个安装配置。重名检查与提交在同一把安装锁下完成，避免已有目标改指向。update 分别检查配置和各 spec 的 ETag，配置 revision 未改变时也检查 spec。update --force 重新下载和校验；失败保留对应安装记录。upgrade 负责 CLI 二进制。
 
 ### 注册表与磁盘布局
 
@@ -72,6 +74,7 @@ OpenAPI/Swagger 由 kin-openapi 解析和规范化。外部引用禁用；内部
   profiles/
     default/ 或 <不可变 profile ID>/
       providers/<name>.json   # 定义、来源、可持久化 Capability
+      bundles/<hash>.json   # 整份配置与依赖快照映射
       specs/<sha256>.json    # 本地规范快照
 
 OS 凭据服务                 # Keyring 与 OAuth 会话
@@ -130,9 +133,9 @@ Unix 私有文件用 0600/目录 0700，Windows 输出暂存设置当前用户�
 
 ## 8. 可选目录与网关
 
-### Skill 与配置 API：当前两条，未来三条
+### Skill Conf 与独立 OpenAPI 发布
 
-Skill 的说明/包与可执行 Provider 配置分开，但共享同一个 Skill 名。weekly-report 的元数据将通过 config.url 指向 /api/v1/skill-configs/weekly-report；config 对象只保留 url。一个配置含一个或多个具名 Provider，每个 Provider 有多个 Capability；Skill 与配置的正整数 revision 可独立维护。
+Skill 的说明/包与可执行 Provider 配置分开，但共享同一个 Skill 名。weekly-report 的元数据将通过 config.url 指向 /api/v1/skills/weekly-report/skillconf；config 对象只保留 url。一个配置含一个或多个具名 Provider，每个 Provider 有多个 Capability；Skill 与配置的正整数 revision 可独立维护。
 
 ![按名读取配置与原生导入](assets/skill-config-directory-flow.svg)
 
@@ -141,10 +144,10 @@ Skill 的说明/包与可执行 Provider 配置分开，但共享同一个 Skill
 | GET /api/v1/skills?q=...&limit=...&cursor=... | 未来，未实现 | Skill 摘要列表/搜索 |
 | GET /api/v1/skills/{name} | 未来，未实现 | instructions_url / package_url / config:{url:同名配置地址} |
 | GET /api/v1/skill-configs?q=...&limit=...&cursor=... | 未来，未实现 | 配置摘要列表/搜索 |
-| GET /api/v1/skill-configs/{name} | 当前实现 | name / 正整数 revision / description / providers |
-| GET /api/v1/skill-configs/{name}/providers/{provider}/openapi | 当前实现 | 一个 Provider 的完整 JSON/YAML 规范 |
+| GET /api/v1/skills/{name}/skillconf | 当前实现 | name / 正整数 revision / description / providers |
+| GET /api/v1/providers/{name}/openapi | 当前实现 | 与 Skill 独立发布的完整 JSON/YAML 规范 |
 
-当前只有最后两条 GET：已知名称 describe，或直接导入已知完整规范 URL。集合浏览 API 尚未实现；--config URL 的原生 list/search 仍可检查已加载配置内的 Provider/工具，不请求集合。未来 cursor 是上页最后一个 Skill 名，属于未来集合接口，不用于当前读取；Skill instructions/package 通过未来 URL 指向静态存储，不要求另增下载 API。响应没有 schema_version、visibility_id 或公开 sources。
+当前发布最后两条 GET，示例网关保留原有的 /api/v1/skill-configs 路由。配置中的 spec 可以引用任意符合信任规则的规范地址。集合浏览 API 尚未实现；--config URL 的原生 list/search 仍可检查已加载配置内的 Provider/工具，不请求集合。未来 cursor 是上页最后一个 Skill 名，属于未来集合接口，不用于当前读取；Skill instructions/package 通过未来 URL 指向静态存储，不要求另增下载 API。schema_version 可选。响应没有 visibility_id 或公开 sources。
 
 当前详情与规范先重新鉴权/授权，再比较 If-None-Match，未授权不返回304。规范是真实完整 JSON/YAML，不是操作摘要或本机路径。public_url 固定，不相信 Host/X-Forwarded-*；只读配置指定的自包含规范文件，格式不按 Accept 协商。
 
@@ -152,7 +155,7 @@ Skill 的说明/包与可执行 Provider 配置分开，但共享同一个 Skill
 
 无目标 describe 给安全配置摘要，describe Provider 给简要投影，describe Provider.operation 获取 schema。安全投影不解析秘密，不原样打印命令、文件或模板等敏感值，也不保证是完整配置快照；完整规范化导出使用 --config URL --out 私有文件。call 使用完整 ProviderConfig，保留 allow/headers/OAuth/pagination，不经过来源转换或逐项导入建议。
 
-Config/spec 都走原生下载来源绑定和远端信任校验，禁止本机秘密来源/stdio 等远端指令。私有同源配置和规范可共享一个明确 source-auth origin 引用；业务凭据独立，不自动跨源转发。原生 URL 加载每命令完整 GET，不实现 CLI ETag 缓存；服务端条件 GET 仍先重新授权。已知完整规范 URL 可独立 import 一次 GET，但不等同于加载整套策略。--catalog 仅保留已发布旧执行协议，不用于这条配置读取路径。
+Config/spec 都走原生下载来源绑定和远端信任校验，禁止本机秘密来源/stdio 等远端指令。私有同源配置和规范可共享一个明确 source-auth origin 引用；业务凭据独立，不自动跨源转发。原生 URL 加载每命令完整 GET。已安装配置通过 update 做条件 GET，服务端先重新授权。已知完整规范 URL 可独立 import 一次 GET，但不等同于加载整套策略。--catalog 仅保留已发布旧执行协议，不用于这条配置读取路径。
 
 完整清单与例子见 [Skill 与配置 API](skill-config-directory.zh-CN.md) · [HTML](skill-config-directory.html)。
 

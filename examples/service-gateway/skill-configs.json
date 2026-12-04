@@ -1,5 +1,8 @@
 {
   "public_url": "http://127.0.0.1:8788",
+  "openapi_specs": {
+    "github": "fixtures/github.yaml"
+  },
   "skill_configs": [
     {
       "name": "feishu",
@@ -16,10 +19,22 @@
       "providers": {
         "github": {
           "type": "openapi", "url": "https://api.github.com",
-          "openapi_file": "fixtures/github.yaml"
+          "openapi_ref": "github"
         },
         "github_docs": {
           "type": "mcp", "transport": "http", "url": "https://mcp.deepwiki.com/mcp"
+        }
+      }
+    },
+    {
+      "schema_version": 1,
+      "name": "仓库查询",
+      "revision": 1,
+      "description": "按本地名称引用同一份 GitHub 规范",
+      "providers": {
+        "仓库": {
+          "type": "openapi", "url": "https://api.github.com",
+          "openapi_ref": "github"
         }
       }
     },

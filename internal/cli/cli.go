@@ -28,7 +28,9 @@ var Version = "0.1.0-dev"
 
 type options struct {
 	providerSource                   string
+	bundleName                       string
 	configExplicit                   bool
+	profileExplicit                  bool
 	catalogOAuth                     *oauthclient.Config
 	transfer                         *transferFlags
 	catalogTokenEnv                  string
@@ -96,7 +98,9 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 	root.PersistentFlags().StringVar(&o.catalogURL, "catalog", "", "Advanced skill invocation service, e.g. https://gateway.example.com/api/v1/skills")
 	root.PersistentFlags().StringVar(&o.catalogTokenEnv, "catalog-token-env", "", "Environment variable containing a temporary gateway token; exclusive with catalog-credential")
 	root.PersistentFlags().StringVar(&o.catalogCredential, "catalog-credential", "", "OS keyring alias for the gateway bearer token")
-	root.PersistentFlags().StringVar(&o.config, "config", "skill-cli.json", "Read a local file or complete HTTP(S) configuration URL instead of the installed provider registry")
+	root.PersistentFlags().StringVar(&o.config, "config", "skill-cli.json", "Select an installed configuration, local file or complete HTTP(S) configuration URL")
+	var conf string
+	root.PersistentFlags().StringVar(&conf, "conf", "", "Short form of --config")
 	root.PersistentFlags().StringVar(&o.proxy, "proxy", "", "HTTP(S) proxy override; credentials in the URL are not accepted")
 	root.PersistentFlags().StringVar(&o.noProxy, "no-proxy", "", "Comma-separated proxy bypass hosts/domains/IP ranges")
 	root.PersistentFlags().BoolVar(&o.trace, "trace", false, "Emit a bounded invocation trace on stderr, without arguments or credentials")
@@ -130,7 +134,8 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 				return err
 			}
 		}
-		if c.Flags().Changed("profile") && !validProfileName(o.profile) {
+		o.profileExplicit = c.Flags().Changed("profile")
+		if o.profileExplicit && !validProfileName(o.profile) {
 			return capability.InvalidArgument("invalid profile name")
 		}
 		s, selected, err := readSelectedSettings(o.profile)
@@ -152,7 +157,22 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 		}
 		o.sourceAccess = access
 		c.SetContext(hostutil.WithSourceAccess(c.Context(), access))
-		o.configExplicit = c.Flags().Changed("config")
+		o.configExplicit = c.Flags().Changed("config") || c.Flags().Changed("conf")
+		o.bundleName = ""
+		if c.Flags().Changed("conf") {
+			if c.Flags().Changed("config") {
+				return capability.InvalidArgument("choose --conf or --config")
+			}
+			o.config = conf
+		}
+		if o.configExplicit {
+			if strings.TrimSpace(o.config) == "" {
+				return capability.InvalidArgument("configuration selector is empty")
+			}
+			if !strings.ContainsAny(o.config, "/\\:") && !strings.HasSuffix(strings.ToLower(o.config), ".json") && o.config != "." && o.config != ".." {
+				o.bundleName = o.config
+			}
+		}
 		for parent := c; parent != nil; parent = parent.Parent() {
 			if parent.Name() == "catalog" && !c.Flags().Changed("catalog") && !o.configExplicit && o.gateway == "" {
 				o.catalogURL = s.CatalogSource
@@ -167,8 +187,11 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 		if o.catalogTokenEnv != "" && (o.catalogCredential != "" || !credentials.ValidEnv(o.catalogTokenEnv)) {
 			return capability.InvalidArgument("choose exactly one catalog-credential or valid catalog-token-env")
 		}
-		if o.catalogURL != "" && (o.gateway != "" || c.Flags().Changed("config")) {
+		if o.catalogURL != "" && (o.gateway != "" || o.configExplicit) {
 			return capability.InvalidArgument("--catalog cannot combine with --gateway or explicit --config")
+		}
+		if c.Flags().Changed("conf") && o.gateway != "" {
+			return capability.InvalidArgument("--conf cannot combine with --gateway")
 		}
 		if !c.Flags().Changed("proxy") {
 			o.proxy = s.Proxy
@@ -263,7 +286,7 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 		}
 		return serveGateway(c.Context(), o, listen, c.ErrOrStderr())
 	}
-	root.AddCommand(doctorCommand(o), capabilitiesCommand(o), gatewayCommand(o), catalogCommand(o), list, search, describe, call, serve, authCommand(o), configCommand(o), proxyCommand(o), upgradeCommand(o), unifiedImportCommand(o))
+	root.AddCommand(doctorCommand(o), capabilitiesCommand(o), gatewayCommand(o), catalogCommand(o), list, search, describe, call, serve, authCommand(o), configCommand(o), proxyCommand(o), upgradeCommand(o), updateCommand(o), unifiedImportCommand(o))
 	root.AddCommand(&cobra.Command{Use: "version", Short: "Print CLI version and platform as JSON", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error { return printResult(c, o, versionInfo(), nil) }})
 	root.AddCommand(resultCommand(o))
 	root.AddCommand(taskCommand(o))
@@ -329,6 +352,9 @@ func execute(c *cobra.Command, o *options, req capability.Request) (result error
 		data, err = remote(ctx, o, req)
 	} else {
 		data, err = executeLocal(ctx, o, req)
+		if data == nil && err != nil {
+			data = configurationSelectionCandidates(o, err)
+		}
 	}
 	return printResult(c, o, data, err)
 }

@@ -1,17 +1,19 @@
 # 配置目录与原生调用
 
-这是一个可独立复制的 Go + chi 模块，支持静态配置目录和可选的 Runtime 执行网关。配置目录提供与本机文件相同的完整 Config：Agent 通过 --config URL 原生加载并直接调用，不安装或转换配置。目录不生成统一操作参数、不代替本机调用，也不签发服务商凭据。
+这是一个可独立复制的 Go + chi 模块，支持静态配置目录和可选的 Runtime 执行网关。目录提供完整 Skill Conf 和 OpenAPI 规范，CLI 可以按需读取远端配置，也可以安装到本地后重复使用。
 
 ## 两个配置读取接口
 
 | 请求 | 内容 |
 |---|---|
-| `GET /api/v1/skill-configs/{name}` | 返回 `{name, revision, description, providers}`；一个配置可以包含多个 Provider |
-| `GET /api/v1/skill-configs/{skill}/providers/{provider}/openapi` | 下载该 OpenAPI Provider 的完整原始 JSON/YAML 规范 |
+| `GET /api/v1/skills/{name}/skillconf` | 返回 `{name, revision, description, providers}`。一个配置可以包含多个 Provider |
+| `GET /api/v1/providers/{name}/openapi` | 下载按名称独立发布的完整 OpenAPI JSON/YAML 规范 |
 
-`revision` 是大于零的 JSON 整数，由维护者在整个配置或规范改变时递增。详情里的 `providers` 是按本地提供方名称索引的映射；GitHub 示例包含 `github` 和 `github_docs` 两个 Provider。目录响应不包含 `schema_version` 或 `visibility_id`。MCP/HTTP Provider 使用其真实服务 URL，OpenAPI 的 `spec` 指向规范下载接口。这个接口提供当前快照，不声明不可变版本地址或跨两个请求的版本锁定。
+`revision` 是大于零的 JSON 整数，由维护者在配置发生变化时递增。配置和规范各自具有 ETag，规范可独立变化。配置声明了 `schema_version` 时，响应也返回此字段。Skill 和 Provider 名可使用 Unicode 字母、数字、组合标记、下划线或连字符。调用方对 URL 路径中的中文名进行 UTF-8 百分号编码。
 
-本目录的 `skill-configs.json` 和 `fixtures/github.yaml` 可以直接启动。规范文件路径相对配置文件解析。启动时读取并验证规范：支持自包含 OpenAPI 3.0/3.1 JSON/YAML，拒绝外部引用；单规范上限 16 MiB，规范快照合计 64 MiB，每个配置最多 32 个 Provider，最多 1,000 个配置。请求中不能选择本机文件路径。文件在进程运行期间改变不会跳过验证；修改文件和 revision 后重启服务。
+服务端在 `openapi_specs` 中注册规范名称和本机文件，各 Skill Conf 内的 OpenAPI Provider 用 `openapi_ref` 引用。响应将引用转换为完整 `spec` URL，CLI 根据该地址下载。示例中的 `github` 配置用 `github` 作为本地 Provider 名，`仓库查询` 配置用 `仓库`，两者指向同一份规范。MCP 和 HTTP Provider 直接提供其服务 URL。旧版配置详情和嵌套规范下载路径仍可用，旧配置中的 `openapi_file` 也可继续加载。
+
+本目录的 `skill-configs.json` 和 `fixtures/github.yaml` 可以直接启动。规范文件路径相对配置文件解析。启动时读取并验证自包含 OpenAPI 3.0/3.1 JSON/YAML。单规范上限 16 MiB，规范快照合计 64 MiB，每个配置最多 32 个 Provider，最多 1,000 个配置和 1,000 个独立规范。修改配置或规范文件后重启服务以发布新快照。
 
 ## 启动配置目录
 
@@ -33,15 +35,22 @@ $env:PLUGIN_GATEWAY_TOKEN = 'local-directory-demo-01234567890123456789'
 go run . --config skill-configs.json
 ```
 
-在另一个终端设置相同 PLUGIN_GATEWAY_TOKEN 环境变量，然后为该来源配置下载认证；Bash 和 PowerShell 命令相同：
+在另一个终端设置相同的 PLUGIN_GATEWAY_TOKEN 环境变量，再为该来源配置下载认证。下面的示例导入 `仓库查询` 配置，它只引用本示例提供的规范，导入时无需连接 GitHub。
 
 ```bash
 skill-cli config source-auth set http://127.0.0.1:8788 --env PLUGIN_GATEWAY_TOKEN --header Authorization
-skill-cli --config http://127.0.0.1:8788/api/v1/skill-configs/github describe
-skill-cli --config http://127.0.0.1:8788/api/v1/skill-configs/github describe github
-skill-cli --config http://127.0.0.1:8788/api/v1/skill-configs/github list
-skill-cli --config http://127.0.0.1:8788/api/v1/skill-configs/github describe github.getRepository
-skill-cli --config http://127.0.0.1:8788/api/v1/skill-configs/github call github.getRepository owner=cli repo=cli
+skill-cli import 'http://127.0.0.1:8788/api/v1/skills/仓库查询/skillconf' --name repo-search
+skill-cli --conf repo-search describe 仓库.getRepository
+```
+
+需要临时检查远端配置时可以直接指定 URL：
+
+```bash
+skill-cli --config http://127.0.0.1:8788/api/v1/skills/github/skillconf describe
+skill-cli --config http://127.0.0.1:8788/api/v1/skills/github/skillconf describe github
+skill-cli --config http://127.0.0.1:8788/api/v1/skills/github/skillconf list
+skill-cli --config http://127.0.0.1:8788/api/v1/skills/github/skillconf describe github.getRepository
+skill-cli --config http://127.0.0.1:8788/api/v1/skills/github/skillconf call github.getRepository owner=cli repo=cli
 ```
 
 第一条 describe 返回配置的安全摘要；第二条给 Provider 简要投影，均不获取 schema/spec 或解析业务秘密。完整操作 describe 才加载规范。call 原生使用完整配置，保留白名单、Header、OAuth、分页等设置，不经过来源建议/参数转换；不会写入默认注册表。
@@ -51,23 +60,23 @@ skill-cli --config http://127.0.0.1:8788/api/v1/skill-configs/github call github
 需要完整规范化配置时显式保存私有文件，再按同一 --config 模型加载；不要从安全摘要重建配置：
 
 ```bash
-skill-cli --config http://127.0.0.1:8788/api/v1/skill-configs/github --out ./github-config.json
+skill-cli --config http://127.0.0.1:8788/api/v1/skills/github/skillconf --out ./github-config.json
 skill-cli --config ./github-config.json describe
 ```
 
 仅想安装单个规范时可直接导入已知 spec URL；它只 GET 规范一次，不额外读取配置：
 
 ```bash
-skill-cli import http://127.0.0.1:8788/api/v1/skill-configs/github/providers/github/openapi --type openapi --name github
+skill-cli import http://127.0.0.1:8788/api/v1/providers/github/openapi --type openapi --name github
 ```
 
-当前只按已知名称读取配置和规范，GET /api/v1/skill-configs 集合返回404；Skill 元数据与列表均为未来规划。
+配置目录按已知名称读取配置和规范。
 
 ## 认证、缓存与代理边界
 
 所有目录接口都先验证前端 Bearer Token，再处理详情、规范或条件请求。详情和规范支持标准 `ETag` / `If-None-Match`；无令牌的条件请求仍返回 401，不能用旧 ETag 绕过认证。响应使用 `Cache-Control: private, no-cache`；规范保留原始字节和对应 JSON/YAML Content-Type，不按 Accept 转换格式。
 
-`public_url` 必须由可信本地配置明确指定，控制响应中的绝对规范地址；服务不信任请求的 Host、Forwarded 或 X-Forwarded-* 来生成链接。放在反向代理后时，把它设置为客户端实际访问的 HTTP(S) 来源，并在代理中保留 `/api/v1/skill-configs` 路径。默认服务只监听回环 IP，代理负责 TLS 和部署边界。目录接口不会访问服务 URL、下载远端规范或连接 Runtime；静态 `openapi_file` 只在启动时读取。
+`public_url` 由部署方指定为客户端实际访问的 HTTP(S) 来源，控制响应中的绝对规范地址。放在反向代理后时，请保留两个配置读取接口的路径。默认服务只监听回环 IP，代理负责 TLS。目录接口从启动时验证的本地快照返回规范。
 
 这是一个前端令牌对应全部已配置条目的单身份示例。生产多身份服务必须逐次验证配置与规范的访问权限；示例没有实现租户身份、细粒度授权或临时凭据签发。公开定义的结构不支持 command、env、本机密钥引用或自定义客户端凭据，避免把主机执行配置下发给 Agent。
 

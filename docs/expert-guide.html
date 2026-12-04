@@ -48,7 +48,20 @@ skill-cli import https://api.example.com/openapi.json --name work --type openapi
 skill-cli import ./examples/petstore.yaml --name pets --out ./pets.json
 </code></pre>
 <p>默认安装到当前 profile 注册表。省略 type 自动识别；省略 name 从标题、文件名或主机名生成名称，脚本需要稳定 ID 时明确指定。<code>--out FILE</code> 只导出隔离配置，不改变注册表。重名替换需 <code>--replace</code>；失败保留原定义。</p>
-<p>OpenAPI 规范保存为内容摘要快照。业务地址优先用 <code>--url</code> 覆盖，否则按规范 servers 解析。更新规范需明确重新导入；刷新已安装目录不等于自动下载规范新版本。</p>
+<p>OpenAPI 规范保存为内容摘要快照。业务地址优先用 <code>--url</code> 覆盖，否则按规范 servers 解析。<code>--refresh</code> 检查当前定义下的工具。<code>update</code> 检查已安装的远程来源和规范，<code>upgrade</code> 更新 CLI 二进制。</p>
+<h3 id="skill-conf">安装整份 Skill Conf</h3>
+<p>下面的命令在 Bash 和 PowerShell 中相同。把网关域名与配置名替换为实际值。</p>
+<pre><code class="language-bash">skill-cli import https://skill.miaoda.cn/api/v1/skills/weekly-report/skillconf --name weekly
+skill-cli list
+skill-cli --conf weekly describe
+skill-cli --conf weekly list github
+skill-cli --conf weekly describe github.getUser
+skill-cli update weekly
+skill-cli update --force
+</code></pre>
+<p>导入会一起保存配置和已验证的 OpenAPI 快照。导入后当前 profile 的发现与调用立即可见，不需要切换配置。<code>--conf</code> 是 <code>--config</code> 的短写，可选择安装名、文件或完整 URL。安装名和本地导出的快照可省去反复下载。远程 URL 是本次命令的即时配置来源。</p>
+<p>在明确选定配置后，<code>describe getUser</code> 可解析唯一同名操作。多个候选或发现不完整时，保留同一 <code>--conf</code> 并使用完整 <code>Provider.operation</code>。CLI 在 MCP 工具调用前通过工具目录检查名称，仍需要连接成功并具备发现权限。显式选择无扩展名的文件时加路径，例如 <code>--conf ./my-config</code>。</p>
+<p><code>update</code> 分别检查配置和规范。配置 revision 不变时，独立更新的规范仍可生效。<code>update --force</code> 完整重拉并校验选中的远端定义。某份配置有依赖检查失败时保留旧版本。</p>
 <pre><code class="language-bash">skill-cli import https://api.example.com/openapi.json --name work --type openapi --url https://api.example.com
 skill-cli import https://api.example.com/openapi.json --name work --type openapi --replace
 skill-cli list work --refresh
@@ -299,8 +312,8 @@ skill-cli --config https://directory.example.com/api/v1/skill-configs/weekly-rep
 skill-cli --config ./weekly-report.json describe
 </code></pre>
 <p>call 直接使用完整 ProviderConfig，保留 allow、headers、OAuth、pagination，不经逐项来源导入。远端信任规则仍有效：不能选择本机 Keyring/env/命令或启动 stdio。配置/spec 的来源鉴权与业务鉴权独立，不自动把来源 token 发给业务或其他 origin。</p>
-<p>每条命令独立完整 GET 配置，原生 CLI 无条件缓存；服务器支持 ETag API 条件请求，但每次先重新授权。schema 检查/业务网络请求另计。--config 不安装、不与默认注册表合并，当前新配置读取不使用 --catalog。</p>
-<p>当前只实现 GET /api/v1/skill-configs/{name} 和 GET /api/v1/skill-configs/{name}/providers/{provider}/openapi。--config URL list/search 是在已加载配置内检查 Provider/工具，不是浏览配置集合。已知规范 URL 可独立 import，只取规范一次；整套策略使用完整 --config。未来 Skill 列表、Skill 元数据、配置列表尚未实现，cursor 只属于未来列表；说明/包可通过静态 URL 提供。完整五条规划和当前状态见 <a href="https://github.com/wolvever/skill-cli/blob/main/docs/skill-config-directory.zh-CN.md">API 清单</a> · <a href="skill-config-directory.html">HTML</a>。</p>
+<p>直接传远端 URL 时，每条命令完整 GET 配置。需要反复使用时先 <code>import URL --name NAME</code>，再用 <code>--conf NAME</code> 选择本地安装。<code>update</code> 使用可用的 ETag 检查配置和规范，服务端每次先重新授权。</p>
+<p>配置示例服务提供 GET /api/v1/skills/{name}/skillconf 和 GET /api/v1/providers/{name}/openapi，保留既有 /api/v1/skill-configs 读取路径。--config URL list/search 是在已加载配置内检查 Provider/工具，不是浏览配置集合。已知规范 URL 可独立 import，只取规范一次；整套策略使用完整 --config。未来 Skill 列表、Skill 元数据、配置列表尚未实现，cursor 只属于未来列表；说明/包可通过静态 URL 提供。完整五条规划和当前状态见 <a href="https://github.com/wolvever/skill-cli/blob/main/docs/skill-config-directory.zh-CN.md">API 清单</a> · <a href="skill-config-directory.html">HTML</a>。</p>
 <p>已发布 v0.3 /api/v1/skills 的 --catalog 高级执行协议与未来真实 Skill 元数据路由冲突，启用未来 API 前需要迁移或另用版本/路径。其 OAuth、operation/revision/invoke 不是当前配置对象的读取模型。</p>
 </section><section id="section-9"><h2 id="9">9. 存储、升级和支持范围</h2>
 <table>

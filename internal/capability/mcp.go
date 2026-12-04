@@ -56,7 +56,7 @@ func (p *mcpProvider) Validate(ctx context.Context, op string, args map[string]a
 			return validateMCPSchema(cap.InputSchema, args)
 		}
 	}
-	return NewFault("NOT_FOUND", "unknown operation", "List the provider and use an exact tool ID.", nil)
+	return NewFault("NOT_FOUND", "unknown operation", "List the provider and use an exact tool ID.", ErrOperationNotFound)
 }
 func validateMCPSchema(inputSchema any, args map[string]any) error {
 	raw, err := json.Marshal(inputSchema)

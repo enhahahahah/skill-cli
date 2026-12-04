@@ -1,6 +1,6 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="skill-cli 技术设计：本机注册表、渐进发现、统一调用、凭据与可选网关边界。"><title>skill-cli 技术设计 · 架构与交互图</title><style>
 :root{--ink:#233e50;--muted:#5b7180;--line:#dce5eb;--blue:#165ea8}*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:24px}body{margin:0;color:var(--ink);background:#fff;font:16px/1.85 system-ui,"Microsoft YaHei",sans-serif}a{color:var(--blue);text-underline-offset:3px}header{border-bottom:1px solid var(--line);background:#f5f8fb}.bar{max-width:1160px;margin:auto;padding:17px 30px;display:flex;gap:24px;align-items:center}.brand{font:700 21px Consolas,monospace;text-decoration:none;color:var(--ink)}.bar span{color:var(--muted);font-size:14px}.bar a:last-child{margin-left:auto;font-size:14px}.page{max-width:1160px;margin:auto;padding:28px 30px 70px}main{max-width:1040px}h1{font-size:34px;line-height:1.5;font-weight:650;margin:10px 0 20px}h2{font-size:26px;line-height:1.6;margin:0 0 18px;font-weight:650}h3{font-size:20px;margin:26px 0 12px}p{margin:12px 0 19px}section{padding:30px 0;border-bottom:1px solid var(--line)}section:first-child{padding-top:0}.intro{font-size:13px;color:var(--muted)}.tools{display:flex;gap:12px;margin:18px 0}.tools input{flex:1;min-width:0;padding:8px 12px;border:1px solid #aebec9;border-radius:5px;font:inherit}button{font:14px system-ui;cursor:pointer;background:white;border:1px solid #b6c7d4;border-radius:5px;padding:8px 12px;color:var(--ink)}details{border:1px solid var(--line);border-radius:6px;background:#f8fafc;padding:16px 20px;margin:22px 0}summary{cursor:pointer;font-weight:650}nav{display:grid;grid-template-columns:1fr 1fr;gap:6px 22px;margin-top:13px}nav a{font-size:14px;text-decoration:none}pre{position:relative;overflow:auto;padding:42px 18px 18px;margin:20px 0 26px;border:1px solid var(--line);border-radius:6px;background:#f5f7fa;font:14px/1.7 Consolas,monospace}code{background:#eff3f6;padding:2px 4px;font:0.9em Consolas,monospace;border-radius:3px}pre code{font:inherit;background:none;padding:0}.copy{position:absolute;right:9px;top:7px;font-size:12px;padding:3px 10px}.table-wrap{overflow:auto}table{border-collapse:collapse;width:100%;font-size:14px;margin:18px 0 25px}th,td{border:1px solid var(--line);text-align:left;vertical-align:top;padding:10px 12px}th{background:#f4f7fa}.diagram{margin:24px 0;border:1px solid var(--line);border-radius:8px;padding:12px;overflow:auto;background:white}.diagram svg{display:block;width:100%;height:auto;min-width:680px}.zoom{display:block;margin:10px 0 0 auto;font-size:12px}li{margin:7px 0}dialog{width:min(1500px,96vw);max-height:94vh;padding:18px;border:1px solid var(--line);border-radius:9px}dialog::backdrop{background:#1a304bb8}dialog img{display:block;width:100%;height:auto}dialog .close{position:sticky;top:0;display:block;margin-left:auto;background:white;z-index:1}#empty{padding:15px;background:#fff5db}footer{color:var(--muted);font-size:13px;padding-top:25px}button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #81b4ef;outline-offset:3px}#notice{position:fixed;right:20px;bottom:20px;background:#243d50;color:#fff;border-radius:5px;padding:8px 15px}#notice:empty{display:none}@media(max-width:650px){.page,.bar{padding-left:17px;padding-right:17px}.bar{flex-wrap:wrap;gap:12px}nav{grid-template-columns:1fr}h1{font-size:28px}h2{font-size:23px}.tools{flex-wrap:wrap}.tools input{flex-basis:100%}pre{font-size:12px}.diagram{padding:6px}}@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}@media print{header,.tools,details,.copy,.zoom,dialog,#notice{display:none}.page{padding:0}section[hidden]{display:block!important}.diagram svg{min-width:0}.diagram{break-inside:avoid;border:0;padding:0}h2,h3{break-after:avoid}pre{white-space:pre-wrap;padding:12px}a{color:inherit}section{padding:20px 0}}
-</style></head><body><header><div class="bar"><a class="brand" href="#design">skill-cli</a><span>技术设计 / 架构与交互图</span><a href="expert-guide.html">使用手册</a></div></header><div class="page"><p class="intro">技术设计文档 · 原生 CLI、本机安装与可选网关</p><div class="tools"><input id="filter" type="search" aria-label="搜索设计章节" placeholder="搜索：API、版本、缓存、撤权、BM25…"><button id="print" type="button">打印 / 保存 PDF</button></div><details open><summary>图示索引（5 张）</summary><nav><a href="#figure-native-runtime-architecture">skill-cli 原生架构与内部模块</a><a href="#figure-native-install-flow">导入服务：校验后安装</a><a href="#figure-native-discovery-flow">渐进发现：先摘要，再一个 schema</a><a href="#figure-native-call-flow">统一 call：检查与执行一次</a><a href="#figure-skill-config-directory-flow">一个 Config：本机文件或完整 URL</a></nav></details><details><summary>文档目录</summary><nav><a href="#1">1. 核心路径与边界</a><a href="#2">2. 总体架构</a><a href="#3-runtime">3. 模块与 Runtime 的关系</a><a href="#4">4. 导入与本地安装</a><a href="#5">5. 渐进发现与检索</a><a href="#6">6. 统一调用与协议执行</a><a href="#7">7. 凭据与信任边界</a><a href="#8">8. 可选目录与网关</a><a href="#9">9. 支持范围与验证</a></nav></details><p id="empty" hidden>没有找到匹配章节。</p><main id="design"><section><h1 id="skill-cli">skill-cli 技术设计：本机安装、渐进发现与统一调用</h1>
+</style></head><body><header><div class="bar"><a class="brand" href="#design">skill-cli</a><span>技术设计 / 架构与交互图</span><a href="expert-guide.html">使用手册</a></div></header><div class="page"><p class="intro">技术设计文档 · 原生 CLI、本机安装与可选网关</p><div class="tools"><input id="filter" type="search" aria-label="搜索设计章节" placeholder="搜索：API、版本、缓存、撤权、BM25…"><button id="print" type="button">打印 / 保存 PDF</button></div><details open><summary>图示索引（5 张）</summary><nav><a href="#figure-native-runtime-architecture">skill-cli 原生架构与内部模块</a><a href="#figure-native-install-flow">导入服务：校验后安装</a><a href="#figure-native-discovery-flow">渐进发现：先摘要，再一个 schema</a><a href="#figure-native-call-flow">统一 call：检查与执行一次</a><a href="#figure-skill-config-directory-flow">配置与规范独立发布</a></nav></details><details><summary>文档目录</summary><nav><a href="#1">1. 核心路径与边界</a><a href="#2">2. 总体架构</a><a href="#3-runtime">3. 模块与 Runtime 的关系</a><a href="#4">4. 导入与本地安装</a><a href="#5">5. 渐进发现与检索</a><a href="#6">6. 统一调用与协议执行</a><a href="#7">7. 凭据与信任边界</a><a href="#8">8. 可选目录与网关</a><a href="#9">9. 支持范围与验证</a></nav></details><p id="empty" hidden>没有找到匹配章节。</p><main id="design"><section><h1 id="skill-cli">skill-cli 技术设计：本机安装、渐进发现与统一调用</h1>
 <p>skill-cli 的核心是独立运行的原生 CLI。服务定义通过 import 安装到当前 profile；本机目录承担渐进发现，Runtime 统一执行 MCP/OpenAPI/HTTP。普通流程无需远端插件网关，也不需要配置一个默认远端来源来补齐缺失提供方。</p>
 <p>本文描述实现边界、模块和交互。远端目录、代理和本机 serve 为独立可选能力，不能改变原生命令的来源或身份。使用方式见<a href="usage.zh-CN.md">使用手册</a>，HTML 图示见<a href="architecture.html">架构文档</a>。</p>
 </section><section><h2 id="1">1. 核心路径与边界</h2>
@@ -203,7 +203,7 @@
 <text x="30" y="42" class="title">导入服务：校验后安装</text>
 <rect x="30" y="85" width="1060" height="90" rx="8" fill="#f4f8fb"/>
 <text x="47" y="116" class="heading">明确来源 · import SOURCE</text>
-<text x="47" y="145" class="detail">MCP 入口 / OpenAPI、Swagger JSON-YAML；--name / --type 可明确指定</text>
+<text x="47" y="145" class="detail">Skill Conf / MCP 入口 / OpenAPI、Swagger；--name / --type 可明确指定</text>
 <path d="M560 175V220" class="line"/>
 <rect x="30" y="220" width="1060" height="115" rx="8" fill="#edf7f4"/>
 <text x="47" y="251" class="heading">检测与候选验证</text>
@@ -213,7 +213,7 @@
 <path d="M790 335V390" class="line"/>
 <rect x="30" y="390" width="510" height="140" rx="8" fill="#f4f8fb"/>
 <text x="47" y="421" class="heading">默认安装当前 profile</text>
-<text x="47" y="450" class="detail">providers/&lt;name&gt;.json：定义 / 来源 / Capability</text>
+<text x="47" y="450" class="detail">bundles/&lt;hash&gt;.json：配置 / 来源 / 快照映射</text>
 <text x="47" y="475" class="detail">specs/&lt;hash&gt;.json：规范快照</text>
 <text x="47" y="500" class="detail">重名需 --replace；失败保留旧记录</text>
 <rect x="580" y="390" width="510" height="140" rx="8" fill="#f4f8fb"/>
@@ -224,17 +224,19 @@
 <path d="M285 530V575H560V610" class="line"/>
 <rect x="30" y="610" width="1060" height="80" rx="8" fill="#f4f8fb"/>
 <text x="47" y="641" class="heading">本机渐进发现</text>
-<text x="47" y="670" class="detail">公开可缓存目录离线读取；敏感来源实时探测；更新规范需明确重导入</text>
+<text x="47" y="670" class="detail">默认读取已安装配置；--conf NAME 缩小范围；update 检查远端版本</text>
 </svg><button class="zoom" type="button">放大图示</button></figure>
 <p>import SOURCE 自动识别支持的定义，--name 明确稳定名称，--type 明确格式。默认安装当前 profile；--out FILE 导出隔离配置，不修改已安装注册表。重名替换需确认，失败保留可用版本。</p>
 <p>OpenAPI/Swagger 由 kin-openapi 解析和规范化。外部引用禁用；内部引用经过同一 schema 校验路径。下载来源与业务 servers 是独立地址：来源认证仅用于固定来源，业务鉴权仅用于最终业务请求，禁止重定向/跨来源秘密转发。</p>
-<p>规范快照按内容摘要保存，避免同一文件部分覆盖。更新远端规范需要重新导入；--refresh 只明确检查当前已安装定义对应的目录，不意味着静默重新安装或下载更新。</p>
+<p>规范快照按内容摘要保存。Skill Conf 导入把完整配置、来源、快照映射和可缓存的发现结果提交为一条安装记录，所有 Provider 检查通过后一次性发布。配置中的原始 spec URL 保持可追踪，运行时映射到已安装的本地快照，并按原 spec URL 解析相对 servers。</p>
+<p>默认发现汇总当前 profile 内的安装记录，显式 --conf NAME 仅选择一个安装配置。重名检查与提交在同一把安装锁下完成，避免已有目标改指向。update 分别检查配置和各 spec 的 ETag，配置 revision 未改变时也检查 spec。update --force 重新下载和校验；失败保留对应安装记录。upgrade 负责 CLI 二进制。</p>
 <h3 id="_2">注册表与磁盘布局</h3>
 <pre><code class="language-text">用户配置根 / skill-cli
   settings.json
   profiles/
     default/ 或 &lt;不可变 profile ID&gt;/
       providers/&lt;name&gt;.json   # 定义、来源、可持久化 Capability
+      bundles/&lt;hash&gt;.json   # 整份配置与依赖快照映射
       specs/&lt;sha256&gt;.json    # 本地规范快照
 
 OS 凭据服务                 # Keyring 与 OAuth 会话
@@ -319,36 +321,36 @@ OS 凭据服务                 # Keyring 与 OAuth 会话
 <p>使用时秘密进入内存、HTTP Header 或可信子进程环境；没有同 OS 用户进程隔离、可靠内存擦除或防调试保证。删除本地副本不等于撤销上游。开放流/stdio 的旧凭据需重启；OAuth 请求前刷新不代表 401 后可以重放。</p>
 <p>Unix 私有文件用 0600/目录 0700，Windows 输出暂存设置当前用户受保护 ACL。结果库是用户显式保存的本地明文副本，profile 分区与 TTL 不是远端撤权机制。</p>
 </section><section><h2 id="8">8. 可选目录与网关</h2>
-<h3 id="skill-api">Skill 与配置 API：当前两条，未来三条</h3>
-<p>Skill 的说明/包与可执行 Provider 配置分开，但共享同一个 Skill 名。weekly-report 的元数据将通过 config.url 指向 /api/v1/skill-configs/weekly-report；config 对象只保留 url。一个配置含一个或多个具名 Provider，每个 Provider 有多个 Capability；Skill 与配置的正整数 revision 可独立维护。</p>
+<h3 id="skill-conf-openapi">Skill Conf 与独立 OpenAPI 发布</h3>
+<p>Skill 的说明/包与可执行 Provider 配置分开，但共享同一个 Skill 名。weekly-report 的元数据将通过 config.url 指向 /api/v1/skills/weekly-report/skillconf；config 对象只保留 url。一个配置含一个或多个具名 Provider，每个 Provider 有多个 Capability；Skill 与配置的正整数 revision 可独立维护。</p>
 <figure class="diagram" id="figure-skill-config-directory-flow"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 825" role="img" aria-labelledby="skill-config-directory-flow-title skill-config-directory-flow-desc">
-<title id="skill-config-directory-flow-title">一个 Config：本机文件或完整 URL</title><desc id="skill-config-directory-flow-desc">当前两条 GET：配置与完整规范；原生加载不安装、不转换策略。</desc>
+<title id="skill-config-directory-flow-title">配置与规范独立发布</title><desc id="skill-config-directory-flow-desc">同一份规范可被多个 Skill Conf 引用。</desc>
 <defs><marker id="skill-config-directory-flow-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10" fill="#527589"/></marker></defs>
 <style>text{font-family:system-ui,'Microsoft YaHei','PingFang SC',sans-serif;fill:#203c4e}.title{font-size:25px;font-weight:700}.heading{font-size:20px;font-weight:650}.detail{font-size:17px}.note{font-size:16px;fill:#506d7e}.line{fill:none;stroke:#527589;stroke-width:2;marker-end:url(#skill-config-directory-flow-arrow)}rect{stroke:#9bb3c3;stroke-width:1.3}</style>
 <rect x="1" y="1" width="1118" height="823" rx="12" fill="white"/>
-<text x="30" y="42" class="title">一个 Config：本机文件或完整 URL</text>
+<text x="30" y="42" class="title">配置与规范独立发布</text>
 <rect x="30" y="80" width="1060" height="95" rx="8" fill="#f4f8fb"/>
-<text x="47" y="111" class="heading">--config FILE 或 /api/v1/skill-configs/weekly-report</text>
-<text x="47" y="140" class="detail">同一对象：可选 name / 正整数 revision / description + providers</text>
+<text x="47" y="111" class="heading">GET /api/v1/skills/{name}/skillconf</text>
+<text x="47" y="140" class="detail">配置包含 name / revision / providers；Provider 自带完整 spec URL</text>
 <path d="M560 175V215" class="line"/>
 <rect x="30" y="215" width="1060" height="110" rx="8" fill="#f4f8fb"/>
-<text x="47" y="246" class="heading">describe：安全配置 / Provider 摘要</text>
-<text x="47" y="275" class="detail">仅安全元数据和存在性提示；不取秘密，不打印 Header / env / command 值</text>
-<text x="47" y="300" class="detail">Provider.operation describe 才获取完整操作 schema；摘要不是原配置快照</text>
+<text x="47" y="246" class="heading">GET /api/v1/providers/{name}/openapi</text>
+<text x="47" y="275" class="detail">完整 JSON/YAML 文档；网关名与 CLI 本地 Provider 名独立</text>
+<text x="47" y="300" class="detail">配置和规范各自支持 ETag；下载鉴权先于条件请求</text>
 <path d="M560 325V365" class="line"/>
 <rect x="30" y="365" width="1060" height="115" rx="8" fill="#f4f8fb"/>
-<text x="47" y="396" class="heading">原生 Runtime：完整配置直接执行</text>
-<text x="47" y="425" class="detail">allow / headers / OAuth / pagination 保留；远端信任规则仍执行</text>
-<text x="47" y="450" class="detail">OpenAPI：GET /{name}/providers/{provider}/openapi 完整 JSON/YAML</text>
+<text x="47" y="396" class="heading">import：验证后一次性安装</text>
+<text x="47" y="425" class="detail">按来源认证下载，按规范解析业务地址；MCP 检查工具发现</text>
+<text x="47" y="450" class="detail">保留原配置、来源和依赖快照；失败保留旧安装</text>
 <path d="M560 480V520" class="line"/>
 <rect x="30" y="520" width="1060" height="110" rx="8" fill="#edf7f4"/>
-<text x="47" y="551" class="heading">native call · 不写注册表、不丢失策略</text>
-<text x="47" y="580" class="detail">下载来源鉴权与业务鉴权独立，不跨来源自动转发</text>
-<text x="47" y="605" class="detail">显式 --out 导出完整规范化配置到私有文件，不等于安全摘要</text>
+<text x="47" y="551" class="heading">describe / search / call：默认读取当前 profile</text>
+<text x="47" y="580" class="detail">--conf NAME 只选一个本地安装；操作摘要按需呈现</text>
+<text x="47" y="605" class="detail">直接用 --conf URL 时仍读取远端配置</text>
 <rect x="30" y="670" width="1060" height="105" rx="8" fill="#f4f8fb"/>
-<text x="47" y="701" class="heading">每命令完整配置 GET；当前 CLI 不做 ETag 缓存</text>
-<text x="47" y="730" class="detail">服务端仍先重新授权再304；已知规范 URL 可一次 GET 导入</text>
-<text x="47" y="755" class="detail">未来 Skill / 配置列表尚未实现；旧 --catalog /skills 需独立迁移</text>
+<text x="47" y="701" class="heading">update 更新安装配置；upgrade 更新程序</text>
+<text x="47" y="730" class="detail">update 分开检查配置与规范版本；--force 完整重拉</text>
+<text x="47" y="755" class="detail">旧 --catalog 模式使用独立的高级执行协议</text>
 </svg><button class="zoom" type="button">放大图示</button></figure>
 <table>
 <thead>
@@ -375,22 +377,22 @@ OS 凭据服务                 # Keyring 与 OAuth 会话
 <td>配置摘要列表/搜索</td>
 </tr>
 <tr>
-<td>GET /api/v1/skill-configs/{name}</td>
+<td>GET /api/v1/skills/{name}/skillconf</td>
 <td>当前实现</td>
 <td>name / 正整数 revision / description / providers</td>
 </tr>
 <tr>
-<td>GET /api/v1/skill-configs/{name}/providers/{provider}/openapi</td>
+<td>GET /api/v1/providers/{name}/openapi</td>
 <td>当前实现</td>
-<td>一个 Provider 的完整 JSON/YAML 规范</td>
+<td>与 Skill 独立发布的完整 JSON/YAML 规范</td>
 </tr>
 </tbody>
 </table>
-<p>当前只有最后两条 GET：已知名称 describe，或直接导入已知完整规范 URL。集合浏览 API 尚未实现；--config URL 的原生 list/search 仍可检查已加载配置内的 Provider/工具，不请求集合。未来 cursor 是上页最后一个 Skill 名，属于未来集合接口，不用于当前读取；Skill instructions/package 通过未来 URL 指向静态存储，不要求另增下载 API。响应没有 schema_version、visibility_id 或公开 sources。</p>
+<p>当前发布最后两条 GET，示例网关保留原有的 /api/v1/skill-configs 路由。配置中的 spec 可以引用任意符合信任规则的规范地址。集合浏览 API 尚未实现；--config URL 的原生 list/search 仍可检查已加载配置内的 Provider/工具，不请求集合。未来 cursor 是上页最后一个 Skill 名，属于未来集合接口，不用于当前读取；Skill instructions/package 通过未来 URL 指向静态存储，不要求另增下载 API。schema_version 可选。响应没有 visibility_id 或公开 sources。</p>
 <p>当前详情与规范先重新鉴权/授权，再比较 If-None-Match，未授权不返回304。规范是真实完整 JSON/YAML，不是操作摘要或本机路径。public_url 固定，不相信 Host/X-Forwarded-*；只读配置指定的自包含规范文件，格式不按 Accept 协商。</p>
 <p>本机文件和远端完整配置使用同一 Config：可选 name/revision/description 加 providers。普通 providers-only 配置仍兼容；提供元数据时带合法 name 和正整数 revision。--config FILE/URL 直接加载且隔离于默认注册表，不自动安装。</p>
 <p>无目标 describe 给安全配置摘要，describe Provider 给简要投影，describe Provider.operation 获取 schema。安全投影不解析秘密，不原样打印命令、文件或模板等敏感值，也不保证是完整配置快照；完整规范化导出使用 --config URL --out 私有文件。call 使用完整 ProviderConfig，保留 allow/headers/OAuth/pagination，不经过来源转换或逐项导入建议。</p>
-<p>Config/spec 都走原生下载来源绑定和远端信任校验，禁止本机秘密来源/stdio 等远端指令。私有同源配置和规范可共享一个明确 source-auth origin 引用；业务凭据独立，不自动跨源转发。原生 URL 加载每命令完整 GET，不实现 CLI ETag 缓存；服务端条件 GET 仍先重新授权。已知完整规范 URL 可独立 import 一次 GET，但不等同于加载整套策略。--catalog 仅保留已发布旧执行协议，不用于这条配置读取路径。</p>
+<p>Config/spec 都走原生下载来源绑定和远端信任校验，禁止本机秘密来源/stdio 等远端指令。私有同源配置和规范可共享一个明确 source-auth origin 引用；业务凭据独立，不自动跨源转发。原生 URL 加载每命令完整 GET。已安装配置通过 update 做条件 GET，服务端先重新授权。已知完整规范 URL 可独立 import 一次 GET，但不等同于加载整套策略。--catalog 仅保留已发布旧执行协议，不用于这条配置读取路径。</p>
 <p>完整清单与例子见 <a href="skill-config-directory.zh-CN.md">Skill 与配置 API</a> · <a href="skill-config-directory.html">HTML</a>。</p>
 <h3 id="_5">既有远端执行目录：独立显式模式</h3>
 <p>v0.3 /api/v1/skills 高级执行客户端具有以下旧接口，与未来 Skill 元数据的同名路径冲突。启用未来 Skill API 前必须迁移或另用版本/路径，不能混合解释；下表不是当前两条配置 GET 或五条新规划 API 的组成：</p>

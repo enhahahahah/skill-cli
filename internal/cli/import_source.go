@@ -47,7 +47,7 @@ func inferredName(title, source string) string {
 func unifiedImportCommand(o *options) *cobra.Command {
 	var name, kind, out, spec, endpoint, transport string
 	var replace, reference, clearURL bool
-	cmd := &cobra.Command{Use: "import <source>", Short: "Install an OpenAPI spec or MCP endpoint into the selected profile", Args: cobra.ExactArgs(1)}
+	cmd := &cobra.Command{Use: "import <source>", Short: "Install a configuration, OpenAPI spec or service endpoint into the selected profile", Args: cobra.ExactArgs(1)}
 	cmd.RunE = func(c *cobra.Command, args []string) error {
 		// Existing explicit imports remain usable, but are not the normal installation path.
 		legacyNamed := false
@@ -88,6 +88,7 @@ func unifiedImportCommand(o *options) *cobra.Command {
 		}
 		kind = strings.TrimPrefix(kind, "ype=")
 		var data []byte
+		var sourceETag string
 		var meta struct {
 			OpenAPI string `yaml:"openapi"`
 			Swagger string `yaml:"swagger"`
@@ -97,9 +98,11 @@ func unifiedImportCommand(o *options) *cobra.Command {
 		}
 		remote := strings.HasPrefix(source, "https://") || strings.HasPrefix(source, "http://")
 
-		if kind == "" || kind == "openapi" {
+		if kind == "" || kind == "openapi" || kind == "config" {
 			if remote {
-				data, err = hostutil.Fetch(ctx, source, o.maxBytes)
+				var got hostutil.SourceVersion
+				got, err = hostutil.FetchVersionedSource(ctx, source, o.maxBytes, "", "")
+				data, sourceETag = got.Data, got.ETag
 			} else {
 				var f *os.File
 				f, err = os.Open(source)
@@ -110,6 +113,9 @@ func unifiedImportCommand(o *options) *cobra.Command {
 			}
 			if err != nil {
 				var httpErr *hostutil.SourceHTTPError
+				if kind == "config" {
+					return bundleSourceError(err)
+				}
 				if !remote || !errors.As(err, &httpErr) || (httpErr.Status != 400 && httpErr.Status != 404 && httpErr.Status != 405) {
 					return err
 				}
@@ -118,10 +124,14 @@ func unifiedImportCommand(o *options) *cobra.Command {
 				return capability.InvalidArgument("spec exceeds max-bytes")
 			}
 			if err == nil {
-				if kind == "" {
+				if kind == "" || kind == "config" {
 					var object map[string]json.RawMessage
-					if json.Unmarshal(data, &object) == nil && object["providers"] != nil && object["openapi"] == nil && object["swagger"] == nil {
-						return capability.InvalidArgument("source is a provider configuration; use skill-cli --config SOURCE describe instead of import")
+					configured := json.Unmarshal(data, &object) == nil && object["providers"] != nil && object["openapi"] == nil && object["swagger"] == nil
+					if configured || kind == "config" {
+						if endpoint != "" || clearURL {
+							return capability.InvalidArgument("configure business URLs in the configuration providers")
+						}
+						return installBundle(c, ctx, o, source, hostutil.SourceVersion{Data: data, ETag: sourceETag}, name, out, replace, reference)
 					}
 				}
 				err = yaml.Unmarshal(data, &meta)
@@ -171,6 +181,9 @@ func unifiedImportCommand(o *options) *cobra.Command {
 		}
 
 		if rec, exists := records[name]; out == "" && exists && !replace {
+			if rec.bundle != "" {
+				return capability.NewFault("NAME_CONFLICT", "provider already belongs to an installed configuration", "Supply another --name.", nil)
+			}
 			if rec.Source == source {
 				return printResult(c, o, importReceipt(name, kind, len(rec.Capabilities), "installed", rec.Capabilities), nil)
 			}
@@ -310,14 +323,31 @@ func unifiedImportCommand(o *options) *cobra.Command {
 			}
 		}
 		if out == "" {
+			bundles, err := readBundles(o)
+			if err != nil {
+				return err
+			}
+			for alias := range bundles {
+				if strings.EqualFold(alias, name) {
+					return capability.NewFault("NAME_CONFLICT", "name already belongs to an installed configuration", "Supply another --name.", nil)
+				}
+			}
 			latest, err := readRegistry(o)
 			if err != nil {
 				return err
+			}
+			for existing := range latest {
+				if existing != name && strings.EqualFold(existing, name) {
+					return capability.NewFault("NAME_CONFLICT", "provider name differs only by case from an installed provider", "Supply another --name.", nil)
+				}
 			}
 			if old, ok := latest[name]; ok && old.Source != source {
 				return capability.NewFault("NAME_CONFLICT", "provider name is already installed from another source", "Supply --name; no installation was changed.", nil)
 			}
 			if old, ok := latest[name]; ok {
+				if old.bundle != "" {
+					return capability.NewFault("NAME_CONFLICT", "provider already belongs to an installed configuration", "Supply another --name.", nil)
+				}
 				if !replace {
 					return printResult(c, o, importReceipt(name, kind, len(old.Capabilities), "installed", old.Capabilities), nil)
 				}
@@ -340,6 +370,9 @@ func unifiedImportCommand(o *options) *cobra.Command {
 				}
 			}
 			caps = filtered
+			if cfg.Name == "" {
+				cfg.Name, cfg.Revision = name, 1
+			}
 			finalBytes, err := json.Marshal(cfg)
 			if err != nil {
 				return err
@@ -352,7 +385,7 @@ func unifiedImportCommand(o *options) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			record := installedProvider{1, name, source, cfg, caps}
+			record := installedProvider{SchemaVersion: 1, Name: name, Source: source, Config: cfg, Capabilities: caps, SourceETag: sourceETag}
 			if !publicInstalledCatalog(cfg.Providers[name], o) {
 				record.Capabilities = nil
 			}
@@ -374,7 +407,7 @@ func unifiedImportCommand(o *options) *cobra.Command {
 		return printResult(c, o, receipt, nil)
 	}
 	cmd.Flags().StringVar(&name, "name", "", "Override the inferred provider name")
-	cmd.Flags().StringVarP(&kind, "type", "t", "", "Optional type override: openapi, mcp or http")
+	cmd.Flags().StringVarP(&kind, "type", "t", "", "Optional type override: config, openapi, mcp or http")
 	cmd.Flags().StringVar(&out, "out", "", "Export configuration instead of installing into the profile")
 	cmd.Flags().BoolVar(&replace, "replace", false, "Replace the installed definition after validation")
 	cmd.Flags().BoolVar(&reference, "reference", false, "Keep a live spec reference rather than a snapshot")

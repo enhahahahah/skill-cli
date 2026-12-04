@@ -47,6 +47,7 @@ type registration struct {
 }
 type config struct {
 	PublicURL    string                    `json:"public_url,omitempty"`
+	OpenAPISpecs map[string]string         `json:"openapi_specs,omitempty"`
 	SkillConfigs []skillConfigRegistration `json:"skill_configs,omitempty"`
 	BackendURL   string                    `json:"backend_url"`
 	Skills       []registration            `json:"skills"`
@@ -77,6 +78,7 @@ type gateway struct {
 	front, back, view, registry string
 	client                      *http.Client
 	skillConfigs                map[string]skillConfigSnapshot
+	openAPISpecs                map[string]specSnapshot
 }
 type fault struct {
 	status int
@@ -134,8 +136,9 @@ func newGateway(cfg config, front, back string) (*gateway, error) {
 			return nil, errors.New("backend must be a trusted HTTPS origin or literal loopback HTTP origin")
 		}
 	}
-	if len(cfg.Skills) > 1000 || len(cfg.SkillConfigs) > 1000 || len(cfg.Skills) == 0 && len(cfg.SkillConfigs) == 0 {
-		return nil, errors.New("configure1-1000 providers or legacy skills")
+	if len(cfg.Skills) > 1000 || len(cfg.SkillConfigs) > 1000 || len(cfg.OpenAPISpecs) > 1000 ||
+		len(cfg.Skills)+len(cfg.SkillConfigs)+len(cfg.OpenAPISpecs) == 0 {
+		return nil, errors.New("configure 1–1000 entries per directory resource type")
 	}
 	seen := map[string]bool{}
 	for _, s := range cfg.Skills {
