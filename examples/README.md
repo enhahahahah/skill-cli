@@ -4,6 +4,7 @@
 
 | 场景 | 配置文件 | 使用步骤 |
 |---|---|---|
+| 钉钉待办 Skill 模板 | [dingtalk-todo/SKILL.md](dingtalk-todo/SKILL.md) | 用 import、describe、call 调用，部署前替换示意地址并核对操作 schema |
 | 7 个真实服务，逐个直接调用 | [real-services/](real-services/README.md)：每个服务一个 JSON，另有 [all.json](real-services/all.json) | 安装依赖、准备凭据、发现/检查/调用；无需启动插件网关 |
 | 真实服务经三个目录接口调用 | [service-gateway/runtime.json](service-gateway/runtime.json)、[gateway.json](service-gateway/gateway.json) | [chi 网关部署与 Bash / PowerShell 调用](service-gateway/README.md) |
 | 无凭据本地 MCP / SSE / OpenAPI / HTTP | [demo.json](demo.json) | [完整手册](../docs/usage.zh-CN.md)，服务端 `go run ./examples/demo-server --listen 127.0.0.1:8080` |
