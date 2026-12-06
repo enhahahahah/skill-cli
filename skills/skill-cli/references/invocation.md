@@ -4,6 +4,8 @@
 
 Call provider.operation key=value or args @file.json; JSON values infer types, string key=value preserves text. OpenAPI JSON body is under body. Use discovered IDs: an invalid operation is never permission to downgrade to raw HTTP.
 
+For OpenAPI uploads, read `requestBodyOptions` and `fileBindings` from `describe`. Use `call provider.operation --file '/body/file=local.pdf'`. Bind the entire body with `/body`, and an array item with a pointer such as `/body/files/0`. Choose a declared `--content-type` when several media types match. Use `--dry-run` to validate and inspect the selected wire format before sending.
+
 Schema call --dry-run returns validated contract/contractHash/invoked:false. Later expect-contract with identical args stops drift. Checks may start/connect MCP, not execute business, freeze state or grant approval. Raw dry-run instead checks routing/input/files without HTTP or file publication and has no schema contract.
 
 Raw call provider /path uses its configured origin/auth. Call https://host/path is an ephemeral credential-free destination, never inheriting registry credentials. Raw cannot bypass provider allowlists. Standard headers cannot override Authorization/Cookie/Host/framing; use trusted credential bindings.
@@ -28,4 +30,4 @@ For an existing tasks-enabled local Runtime: task start returns ID, status obser
 
 Trace sends bounded request/action/code/timing to stderr without args/results. Doctor is offline unless connect explicitly probes metadata/starts stdio, never business calls. Report not_checked as unverified.
 
-MCP exposes stdio/Streamable HTTP/legacy SSE tools. OpenAPI3.0/3.1 and normalized Swagger2 JSON/YAML support internal refs/documented serialization. Unsupported external refs/cookie/formData/nested formats/schema binary bindings fail. GraphQL/gRPC/generic JSON-RPC, SDK generation and native resources/prompts/tasks/subscriptions are outside the interface.
+MCP exposes stdio/Streamable HTTP/legacy SSE tools. OpenAPI 3.0/3.1/3.2 and normalized Swagger 2.0 JSON/YAML support internal references and documented request serialization. Native uploads support raw, multipart, encoded fields and the documented XML subset. External references and unsupported serializations fail validation. GraphQL/gRPC/generic JSON-RPC, SDK generation and native resources/prompts/tasks/subscriptions are outside the interface.

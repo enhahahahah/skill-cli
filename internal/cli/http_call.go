@@ -37,6 +37,7 @@ func unifiedCallCommand(o *options) *cobra.Command {
 	c.Flags().StringVar(&o.approvalCredential, "approval-credential", "", "OS keyring alias for an externally issued gateway approval token")
 	paging := addPaginationFlags(c)
 	addTransferFlags(c, o)
+	upload := addOperationUploadFlags(c)
 	h := &httpCallFlags{}
 	c.Flags().StringVarP(&h.method, "request", "X", "", "Explicit HTTP method")
 	c.Flags().StringArrayVarP(&h.headers, "header", "H", nil, "HTTP header Name:value; managed credentials/routing cannot be overridden")
@@ -48,17 +49,23 @@ func unifiedCallCommand(o *options) *cobra.Command {
 	c.RunE = func(c *cobra.Command, a []string) error {
 		raw := strings.HasPrefix(a[0], "http://") || strings.HasPrefix(a[0], "https://") || len(a) > 1 && strings.HasPrefix(a[1], "/")
 		if raw {
+			if upload.active(c) {
+				return capability.InvalidArgument("file bindings and media selection require call provider.operation")
+			}
 			if c.Flags().Changed("args") || len(stringsArgs) > 0 || expected != "" || o.invocationID != "" || o.approvalCredential != "" {
 				return capability.InvalidArgument("raw HTTP uses curl flags, without operation args, contract or catalog invocation flags")
 			}
 			return runHTTPCall(c, o, a, h, paging, dry)
 		}
-		if transferActive(c, o) {
+		if rawHTTPFlagsChanged(c) || !upload.active(c) && c.Flags().Changed("transfer-max-bytes") {
 			return capability.InvalidArgument("HTTP flags require call provider /path or call URL; named operations never fall back to raw HTTP")
 		}
 		args, err := invocationArgs(c, a[1:], stringsArgs, argsText, o.maxBytes)
 		if err != nil {
 			return err
+		}
+		if upload.active(c) {
+			return runOperationUpload(c, o, a[0], args, upload, dry, expected)
 		}
 		action := "call"
 		if dry {

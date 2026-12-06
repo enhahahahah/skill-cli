@@ -1,0 +1,143 @@
+openapi: 3.1.0
+info:
+  title: OpenAPI upload examples
+  version: '1'
+paths:
+  /uploads/pdf:
+    put:
+      operationId: uploadPdf
+      summary: Upload PDF bytes as the complete request body
+      requestBody:
+        required: true
+        content:
+          application/pdf: {}
+      responses:
+        '200': {description: File digest}
+  /uploads/attach:
+    post:
+      operationId: attach
+      summary: Upload named multipart attachments with JSON metadata
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [attachments, metadata]
+              properties:
+                title: {type: string}
+                attachments:
+                  type: array
+                  items: {}
+                  minItems: 1
+                metadata:
+                  type: object
+                  required: [category]
+                  properties:
+                    category: {type: string}
+            encoding:
+              attachments: {contentType: application/pdf}
+              metadata: {contentType: application/json}
+      responses:
+        '200': {description: Part digests and headers}
+  /uploads/ingest:
+    post:
+      operationId: ingest
+      summary: Ingest a Base64 file as JSON or form data
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/EncodedFile'}
+          application/x-www-form-urlencoded:
+            schema: {$ref: '#/components/schemas/EncodedFile'}
+      responses:
+        '200': {description: Decoded file digest}
+  /uploads/form:
+    post:
+      operationId: uploadForm
+      summary: Upload a Base64 file as a URL-encoded form
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: {$ref: '#/components/schemas/EncodedFile'}
+      responses:
+        '200': {description: Decoded digest and form encoding details}
+  /uploads/text:
+    post:
+      operationId: uploadText
+      summary: Upload a Base64 file as the entire plain-text body
+      requestBody:
+        required: true
+        content:
+          text/plain:
+            schema:
+              type: string
+              contentEncoding: base64
+      responses:
+        '200': {description: Decoded file digest}
+  /uploads/xml:
+    post:
+      operationId: uploadXml
+      summary: Embed a Base64 file inside an XML document
+      requestBody:
+        required: true
+        content:
+          application/xml:
+            schema:
+              type: object
+              xml: {name: Upload}
+              required: [title, file]
+              properties:
+                title: {type: string}
+                file:
+                  type: string
+                  contentEncoding: base64
+                  contentMediaType: application/pdf
+      responses:
+        '200': {description: Decoded file and title digests}
+  /uploads/container:
+    post:
+      operationId: uploadContainer
+      summary: Upload a pre-serialized binary bundle
+      requestBody:
+        required: true
+        content:
+          application/vnd.skill-cli.bundle:
+            schema: {contentMediaType: application/vnd.skill-cli.bundle}
+      responses:
+        '200': {description: Bundle digest}
+  /uploads/params/{pathFile}:
+    post:
+      operationId: importSmall
+      summary: Upload tiny Base64URL files in query, path, and header fields
+      parameters:
+        - name: file
+          in: query
+          required: true
+          schema: {$ref: '#/components/schemas/EncodedArgument'}
+        - name: pathFile
+          in: path
+          required: true
+          schema: {$ref: '#/components/schemas/EncodedArgument'}
+        - name: X-Upload-File
+          in: header
+          required: true
+          schema: {$ref: '#/components/schemas/EncodedArgument'}
+      responses:
+        '200': {description: Decoded file digest for each parameter}
+components:
+  schemas:
+    EncodedFile:
+      type: object
+      required: [file]
+      properties:
+        filename: {type: string}
+        file:
+          type: string
+          contentEncoding: base64
+          contentMediaType: application/pdf
+    EncodedArgument:
+      type: string
+      contentEncoding: base64url

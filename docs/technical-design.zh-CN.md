@@ -117,7 +117,22 @@ schema dry-run 校验输入并返回 contractHash/完整契约/invoked:false；e
 
 ### 文件与结果
 
-显式本地文件只在 native raw 路径打开，不序列化给远端网关。上传保留普通文件描述符并检查变化；multipart 预计算有界 wire 大小。下载以固定内存块计数/摘要，私有同目录暂存后原子发布，不默认覆盖、不采用远端文件名。
+OpenAPI 上传使用同一份操作定义驱动 describe、dry-run 和 call。Skill Conf 记录 Provider、spec 引用和策略。已安装配置通过快照映射读取原始 spec，解析器从操作的媒体类型、schema 和 encoding 推导文件位置。describe 仅展示当前操作的媒体选择和绑定规则。其结果可随符合缓存条件的 Capability 保存，更新规范时重建。
+
+CLI 将明确传入的 JSON Pointer 与已打开的常规文件传入原生 Runtime。网关 Request 数据结构无需表达本机文件路径。Runtime 校验 Provider 白名单和契约摘要。OpenAPI 适配器解释文件字段、确定传输表示，复用统一请求构造器处理业务地址、路径、参数和凭据。
+
+| 请求形态 | 规范中的依据 |
+|---|---|
+| 原始字节、文本或预制容器 | requestBody.content 的媒体类型与 body schema |
+| 命名 multipart | properties、数组 items、encoding 与 part 媒体类型 |
+| 有序 multipart | OpenAPI 3.2 的 prefixItems、prefixEncoding、itemEncoding |
+| JSON、表单、编码文本 | format: byte 或 contentEncoding，结合容器媒体类型 |
+| 结构化 XML | schema 和支持的 xml 映射 |
+| query、path、header | parameters 的 schema 编码与位置，经过现有参数序列化器 |
+
+原始文件和二进制 part 使用有界流。结构化编码受请求预算限制。文件路径、序列化体、上传参数值和凭据不进入上传计划与 trace。Dry-run 组装和校验同一请求，但不发送业务请求。契约摘要包含选定表示与绑定方式，字节内容完整性由传输校验和或业务协议处理。预签名、分片和续传各自依照服务协议组织多次调用。
+
+文件绑定和手工 HTTP 传输都在本机打开显式指定的文件，并保留普通文件描述符以检查变化。Multipart 在发送前计算完整请求体大小。手工 HTTP 下载以固定内存块计数并计算摘要，使用同目录暂存文件原子发布，默认保护已有文件并由调用方指定文件名。
 
 output-file 是 JSON 信封，o 是原始下载；二者不混用。字段选择和结果库处理 JSON，仍缓冲且有 max-bytes 上限，不是无界流式 JSON。输出失败必须保留原结果状态、invocation_attempted 与已有恢复 ID，不能诱导模型重新提交 mutation。
 
@@ -181,7 +196,7 @@ serve 在回环绑定一套 Runtime/身份，验证 Host/Origin/token。它复�
 
 ## 9. 支持范围与验证
 
-MCP 使用官方 Go SDK：stdio、Streamable HTTP、旧 SSE 的工具发现/调用。OpenAPI 使用 kin-openapi 支持 3.0/3.1 及规范化 Swagger 2.0；内部引用、JSON 和受支持参数序列化走同一校验路径。GraphQL、gRPC、通用 JSON-RPC、SDK 生成和原生 MCP resources/prompts/tasks/subscriptions 尚未暴露。
+MCP 使用官方 Go SDK，支持 stdio、Streamable HTTP 和旧 SSE 的工具发现与调用。OpenAPI 使用 kin-openapi 解析 3.0、3.1、3.2 和已规范化的 Swagger 2.0。支持内部引用、JSON、所列参数序列化和上传格式。3.2 的有序 multipart 由上传模块解析。GraphQL、gRPC、通用 JSON-RPC、SDK 生成和原生 MCP resources/prompts/tasks/subscriptions 尚未暴露。
 
 重要验证包括：隔离配置与 profile 不串源，导入失败不破坏旧定义，离线公共目录不连接，敏感来源不持久化，名称建议不代执行，schema ID 不降级，完整 URL 不继承秘密，dry-run 零业务调用，输入/契约失败零执行，实际断连单次请求，文件预算/权限/原子覆盖与错误完整性。
 

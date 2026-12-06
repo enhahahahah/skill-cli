@@ -13,7 +13,7 @@
 
 服务端在 `openapi_specs` 中注册规范名称和本机文件，各 Skill Conf 内的 OpenAPI Provider 用 `openapi_ref` 引用。响应将引用转换为完整 `spec` URL，CLI 根据该地址下载。示例中的 `github` 配置用 `github` 作为本地 Provider 名，`仓库查询` 配置用 `仓库`，两者指向同一份规范。MCP 和 HTTP Provider 直接提供其服务 URL。旧版配置详情和嵌套规范下载路径仍可用，旧配置中的 `openapi_file` 也可继续加载。
 
-本目录的 `skill-configs.json` 和 `fixtures/github.yaml` 可以直接启动。规范文件路径相对配置文件解析。启动时读取并验证自包含 OpenAPI 3.0/3.1 JSON/YAML。单规范上限 16 MiB，规范快照合计 64 MiB，每个配置最多 32 个 Provider，最多 1,000 个配置和 1,000 个独立规范。修改配置或规范文件后重启服务以发布新快照。
+本目录的 `skill-configs.json` 和 `fixtures/github.yaml` 可以直接启动。规范文件路径相对配置文件解析。启动时读取并验证自包含 OpenAPI 3.0/3.1/3.2 JSON/YAML。单规范上限 16 MiB，规范快照合计 64 MiB，每个配置最多 32 个 Provider，最多 1,000 个配置和 1,000 个独立规范。修改配置或规范文件后重启服务以发布新快照。
 
 ## 启动配置目录
 

@@ -32,7 +32,10 @@ func transferActive(c *cobra.Command, o *options) bool {
 	if c.Name() != "call" || o.transfer == nil {
 		return false
 	}
-	for _, name := range []string{"upload-file", "form", "output", "transfer-max-bytes", "request", "header", "json", "data", "data-binary", "data-urlencode", "get"} {
+	return rawHTTPFlagsChanged(c) || c.Flags().Changed("transfer-max-bytes")
+}
+func rawHTTPFlagsChanged(c *cobra.Command) bool {
+	for _, name := range []string{"upload-file", "form", "output", "request", "header", "json", "data", "data-binary", "data-urlencode", "get"} {
 		if c.Flags().Changed(name) {
 			return true
 		}

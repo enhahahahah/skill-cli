@@ -239,7 +239,53 @@ skill-cli --config examples/demo.json call rest /pets/42 -G --data-urlencode ver
 
 ## 5. 文件、结果与错误
 
-### 文件传输
+### 按 OpenAPI 操作上传
+
+在仓库根目录启动本地示例服务。以下命令在 Bash 和 PowerShell 中相同。
+
+如果在 Windows 上使用 Git Bash，先运行 `export MSYS2_ARG_CONV_EXCL='*'`，让 `/body` 等绑定路径保持原样。
+
+```bash
+go run ./examples/demo-server --listen 127.0.0.1:8080
+```
+
+先用 `describe` 查看操作接收的媒体类型和文件字段，再用 `--file '/字段路径=本地文件'` 传入文件。路径以调用参数对象为根。例如 `/body` 是完整请求体，`/body/file` 是请求体中的字段，`/body/attachments/0` 是数组的第一项。普通参数仍用 `--args` 传入。示例使用小文本文件检验封装和字节传输，服务端返回格式、字节数与 SHA-256。
+
+```bash
+skill-cli --conf examples/openapi-uploads/providers.json describe uploads.uploadPdf
+skill-cli --conf examples/openapi-uploads/providers.json call uploads.uploadPdf --file '/body=examples/openapi-uploads/sample.txt' --dry-run
+skill-cli --conf examples/openapi-uploads/providers.json call uploads.uploadPdf --file '/body=examples/openapi-uploads/sample.txt'
+```
+
+以下每条命令覆盖一种请求形态。JSON 和表单字段需要 Base64 时，CLI 依照规范转换文件，调用方直接传路径。
+
+```bash
+# 命名 multipart，两个附件同名，并带 JSON 元数据 part
+skill-cli --conf examples/openapi-uploads/providers.json call uploads.attach --args '@examples/openapi-uploads/metadata.json' --file '/body/attachments/0=examples/openapi-uploads/sample.txt' --file '/body/attachments/1=examples/openapi-uploads/sample.txt'
+# OpenAPI 3.2 有序 multipart
+skill-cli --conf examples/openapi-uploads/providers.json call ordered.uploadMixed --args '@examples/openapi-uploads/ordered-metadata.json' --file '/body/1=examples/openapi-uploads/sample.txt'
+skill-cli --conf examples/openapi-uploads/providers.json call ordered.uploadRelated --args '@examples/openapi-uploads/ordered-metadata.json' --file '/body/1=examples/openapi-uploads/sample.txt'
+# JSON 字段接收 Base64。该操作还支持其他媒体类型，显式选择 JSON
+skill-cli --conf examples/openapi-uploads/providers.json call uploads.ingest --content-type application/json --file '/body/file=examples/openapi-uploads/sample.txt'
+# URL 编码表单和整个编码文本体
+skill-cli --conf examples/openapi-uploads/providers.json call uploads.uploadForm --file '/body/file=examples/openapi-uploads/sample.txt'
+skill-cli --conf examples/openapi-uploads/providers.json call uploads.uploadText --file '/body=examples/openapi-uploads/sample.txt'
+# XML 字段和已序列化的完整二进制请求体
+skill-cli --conf examples/openapi-uploads/providers.json call uploads.uploadXml --args '@examples/openapi-uploads/xml-metadata.json' --file '/body/file=examples/openapi-uploads/sample.txt'
+skill-cli --conf examples/openapi-uploads/providers.json call uploads.uploadContainer --file '/body=examples/openapi-uploads/sample.txt'
+# 极小文件编码到 query、path 和 header
+skill-cli --conf examples/openapi-uploads/providers.json call uploads.importSmall --file '/file=examples/openapi-uploads/sample.txt' --file '/pathFile=examples/openapi-uploads/sample.txt' --file '/X-Upload-File=examples/openapi-uploads/sample.txt'
+# Swagger 2.0 文件表单
+skill-cli --conf examples/openapi-uploads/providers.json call legacyUpload.uploadFile --file '/body/file=examples/openapi-uploads/sample.txt'
+```
+
+`describe` 的 `requestBodyOptions` 列出媒体类型、对应的 `bodySchema` 和 `fileBindings`。示例中的 `/body/attachments/*` 表示数组元素，调用时填上具体下标。当多个媒体类型都支持同一绑定时，用 `--content-type` 选择。文件位置和 schema 允许时，可用 `--file-encoding '/body/file=data-url'` 指定编码。支持 `raw`、`base64`、`base64url`、`base64url-padded`、`data-url`、`hex`、`text` 和 `bytes`。其中 `data-url` 要求字段声明 `contentMediaType`，`text` 要求 UTF-8，`bytes` 对应整数数组。完整 XML、Protobuf 或自定义容器可按声明的媒体类型发送已序列化的文件。结构化 XML 支持明确描述的元素、属性与数组映射。
+
+Multipart 支持规范声明的具体 part 媒体类型和受支持的固定 part 头。需要嵌套 multipart 或自定义 MIME 封装时，先构造完整请求体，再走下节的手工 HTTP 传输。
+
+上传计划只返回目标、媒体类型、文件绑定位置、字节数与 `contractHash` 等元数据。需要固定契约时，确认计划后在相同命令上换用 `--expect-contract HASH`。默认传输预算为 64 MiB，最多绑定 32 个文件。源文件总量与编码后的请求体各自校验，结构化编码另有 64 MiB 缓冲上限。URL 与上传参数头适用 8 KiB 上限。预签名上传、分片和断点续传按上游协议逐步调用。
+
+### 手工 HTTP 文件传输
 
 **Bash：**
 
@@ -259,7 +305,7 @@ skill-cli --config examples/demo.json call rest /files/multipart -F 'attachment=
 skill-cli --config examples/demo.json call rest /files/download -o ./download.bin
 ```
 
-只有显式参数打开文件，不解释业务 JSON 中的路径。文件传输仅原生模式，不把路径发给网关、目录、分页或任务服务。schema binary 参数绑定不在此范围。
+本机文件通过原生模式下显式文件参数打开。传给服务的是编码后的字段或文件字节。预签名 PUT 可把签发方返回的 URL 作为此次 HTTP 调用的目标，并使用它要求的请求头。
 
 o 保存原始响应，output-file 保存 JSON，不能同用。父目录需存在；默认不覆盖，明确替换普通文件时加 overwrite；o - 不把二进制写 stdout。服务端文件名不参与路径选择。
 
@@ -464,6 +510,6 @@ skill-cli upgrade
 
 独立程序从固定 GitHub wolvever/skill-cli 正式 Releases 获取平台文件与校验和，检查摘要、格式、架构、版本后替换，失败尝试恢复；Go/包管理器安装走原渠道，不后台强更。校验和不替代发布者签名。
 
-支持 MCP stdio/Streamable HTTP/旧 SSE 工具，OpenAPI 3.0/3.1 与规范化 Swagger 2.0 JSON/YAML。kin-openapi 解析内部引用、JSON body、query form/deepObject 平面参数、spaceDelimited/pipeDelimited 标量数组、path/header simple 和有界 multipart 内联文本。拒绝外部引用、cookie、Swagger formData、未知 collectionFormat、自定义 dialect、复杂嵌套 URL 序列化及 schema binary 绑定。
+支持 MCP stdio/Streamable HTTP/旧 SSE 工具，OpenAPI 3.0/3.1/3.2 与规范化 Swagger 2.0 JSON/YAML。kin-openapi 解析内部引用、JSON body、query form/deepObject 平面参数、spaceDelimited/pipeDelimited 标量数组及 path/header simple。文件上传遵循对应媒体类型和绑定规则，外部引用、cookie 参数、未知 collectionFormat、自定义 dialect 和复杂嵌套 URL 序列化会返回错误。
 
 HTTP 参数是常见 curl 风格子集。GraphQL、gRPC、通用 JSON-RPC、SDK 生成与原生 MCP resources/prompts/tasks/subscriptions 未暴露。描述、schema、注解都不证明意图或授权。

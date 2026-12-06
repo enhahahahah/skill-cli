@@ -167,7 +167,7 @@ func loadProviderSpec(filename string) ([]byte, string, any, error) {
 		return nil, errors.New("external spec access forbidden")
 	}
 	doc, e := loader.LoadFromData(raw)
-	if e != nil || doc == nil || (!strings.HasPrefix(doc.OpenAPI, "3.0.") && !strings.HasPrefix(doc.OpenAPI, "3.1.")) {
+	if e != nil || doc == nil || (!strings.HasPrefix(doc.OpenAPI, "3.0.") && !strings.HasPrefix(doc.OpenAPI, "3.1.") && !strings.HasPrefix(doc.OpenAPI, "3.2.")) {
 		return fail()
 	}
 	if doc.JSONSchemaDialect != "" && doc.JSONSchemaDialect != "https://spec.openapis.org/oas/3.1/dialect/base" && doc.JSONSchemaDialect != "https://json-schema.org/draft/2020-12/schema" {

@@ -1,0 +1,21 @@
+swagger: '2.0'
+info:
+  title: Swagger 2.0 file upload example
+  version: '1'
+paths:
+  /uploads/legacy:
+    post:
+      operationId: uploadFile
+      summary: Upload a Swagger 2.0 formData file
+      consumes: [multipart/form-data]
+      produces: [application/json]
+      parameters:
+        - name: file
+          in: formData
+          required: true
+          type: file
+        - name: title
+          in: formData
+          type: string
+      responses:
+        '200': {description: Part digests and headers}

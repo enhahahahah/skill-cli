@@ -11,6 +11,7 @@
 | OpenAPI 快照 / 引用 / 单独改地址 | [openapi-import/pets.json](openapi-import/pets.json)、[reference.json](openapi-import/reference.json) | [省略 --url、--reference、--clear-url 的完整步骤](openapi-import/README.md) |
 | 异步任务与持续等待 | [async-tasks.json](async-tasks.json) | [提交、wait --follow、超时恢复与取消](async-tasks/README.md) |
 | 原始文件、multipart 上传与流式下载 | [http-files/config.json](http-files/config.json) | [完整双 shell 示例](http-files/README.md) |
+| 按 OpenAPI 操作上传文件 | [openapi-uploads/providers.json](openapi-uploads/providers.json) | [完整双 shell 示例](../docs/usage.zh-CN.md#按-openapi-操作上传)，服务端 `go run ./examples/demo-server --listen 127.0.0.1:8080` |
 | 目录 OAuth、短期令牌、撤销 | [catalog-oauth.json](catalog-oauth.json) | [配置模板与无账号本地认证演示](catalog-oauth/README.md) |
 | MCP OAuth | [oauth.json](oauth.json) | [OAuth 手册](../docs/oauth.md)；真实服务需具备相应个人/组织授权 |
 | 个人腾讯文档 / GitHub MCP | [personal-mcp.json](personal-mcp.json) | [手册的个人账号示例](../docs/usage.zh-CN.md#个人账号示例腾讯文档与-github) |
