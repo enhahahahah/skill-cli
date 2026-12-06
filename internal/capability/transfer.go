@@ -112,6 +112,7 @@ func transferUnknown() error {
 type uploadBody struct {
 	mu     sync.Mutex
 	reader io.Reader
+	closer io.Closer
 	hash   hash.Hash
 	bytes  int64
 	closed bool
@@ -135,6 +136,9 @@ func (b *uploadBody) Close() error {
 	defer b.mu.Unlock()
 	if !b.closed {
 		b.closed = true
+		if b.closer != nil {
+			return b.closer.Close()
+		}
 	}
 	return nil
 }
@@ -166,6 +170,35 @@ func (b *boundedDownload) Write(p []byte) (int, error) {
 	return n, e
 }
 
+func validateTransferBudget(o TransferOptions) error {
+	if o.MaxBytes < 1 || o.MaxBytes > 1<<30 || o.UploadLength < 0 || o.UploadLength > o.MaxBytes {
+		return InvalidArgument("invalid transfer byte budget or upload length")
+	}
+	return nil
+}
+
+func guardUploadBody(body io.ReadCloser) *uploadBody {
+	return &uploadBody{reader: body, closer: body, hash: sha256.New()}
+}
+
+func attachTransferUpload(req *http.Request, o TransferOptions) (*uploadBody, error) {
+	if o.Upload == nil {
+		return nil, nil
+	}
+	if _, _, err := mime.ParseMediaType(o.ContentType); err != nil || len(o.ContentType) > 512 {
+		return nil, InvalidArgument("raw upload requires a valid explicit content-type")
+	}
+	body := &uploadBody{reader: o.Upload, hash: sha256.New()}
+	req.Body = body
+	if o.UploadLength == 0 {
+		req.Body = http.NoBody
+	}
+	req.ContentLength = o.UploadLength
+	req.GetBody = nil
+	req.Header.Set("Content-Type", o.ContentType)
+	return body, nil
+}
+
 func (r *Runtime) Transfer(ctx context.Context, request Request, o TransferOptions) (result TransferResult, err error) {
 	ctx, cancel := context.WithCancel(ctx)
 	stop := context.AfterFunc(r.lifetime, cancel)
@@ -173,26 +206,16 @@ func (r *Runtime) Transfer(ctx context.Context, request Request, o TransferOptio
 	defer cancel()
 	finish := r.metrics.begin("request")
 	defer func() { finish(err) }()
-	if o.MaxBytes < 1 || o.MaxBytes > 1<<30 || o.UploadLength < 0 || o.UploadLength > o.MaxBytes {
-		return result, InvalidArgument("invalid transfer byte budget or upload length")
+	if e := validateTransferBudget(o); e != nil {
+		return result, e
 	}
 	req, cfg, e := r.transferRequest(ctx, request, o.Upload != nil)
 	if e != nil {
 		return result, e
 	}
-	var body *uploadBody
-	if o.Upload != nil {
-		if _, _, e = mime.ParseMediaType(o.ContentType); e != nil || len(o.ContentType) > 512 {
-			return result, InvalidArgument("raw upload requires a valid explicit content-type")
-		}
-		body = &uploadBody{reader: o.Upload, hash: sha256.New()}
-		req.Body = body
-		if o.UploadLength == 0 {
-			req.Body = http.NoBody
-		}
-		req.ContentLength = o.UploadLength
-		req.GetBody = nil
-		req.Header.Set("Content-Type", o.ContentType)
+	body, e := attachTransferUpload(req, o)
+	if e != nil {
+		return result, e
 	}
 	req.GetBody = nil
 	req.Close = true

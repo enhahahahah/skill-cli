@@ -44,12 +44,13 @@ skill-cli call https://httpbin.org/anything --json '{"message":"hello"}'
 
 Common HTTP flags follow curl spelling: `-X`, `-H`, `--json`, `-d`, `--data-binary`, `-G`, `--data-urlencode`, `-F`, `-T`, and `-o`. Inspect `skill-cli capabilities call` for the installed command contract. Raw HTTP bypasses an operation schema, not destination or credential checks. An operation allowlist disables raw calls to that provider.
 
-Operational stdout is one JSON envelope; failures exit nonzero. `--pretty` is for humans. An MCP wrapper reporting success can still carry a service-specific business failure inside its result: inspect both. Calls never automatically replay after a timeout, disconnect, or rejected authorization.
+Ordinary calls write one JSON envelope to stdout. HTTP streaming with `-N` writes the response stream to stdout and diagnostics to stderr. Failures exit nonzero. An MCP wrapper reporting success can still carry a service-specific business failure inside its result. Calls never automatically replay after a timeout, disconnect, or rejected authorization.
 
 ## What is included
 
 - MCP stdio, Streamable HTTP and legacy SSE; OpenAPI 3.0/3.1/3.2 and normalized Swagger 2.0 JSON/YAML; raw HTTP.
 - OpenAPI file bindings use `call provider.operation --file '/body/file=./report.pdf'`. Inspect the declared media and file fields with `describe`. See the [upload walkthrough](docs/usage.zh-CN.md#按-openapi-操作上传).
+- Use `call provider.operation -N --stream-format ndjson` to read SSE one event per line. Set `--idle-timeout` to bound the gap between events. See the [SSE walkthrough](docs/usage.zh-CN.md#sse-实时响应).
 - Progressive discovery with local BM25, bounded Chinese tokenization and explicit terminology aliases; no model download, database or search service.
 - Local provider/spec/capability installation, isolated explicit configurations and named profiles.
 - Environment/keyring/secret-manager credential references; explicit MCP and optional catalog OAuth, PKCE, device consent, refresh and revocation.

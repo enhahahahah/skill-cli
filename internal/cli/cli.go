@@ -63,15 +63,19 @@ func Run() int {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
 	root := NewCommand()
-	if err := root.ExecuteContext(ctx); err != nil {
+	if command, err := root.ExecuteContextC(ctx); err != nil {
 		var printed *printedError
 		if !errors.As(err, &printed) {
 			var fault *capability.Fault
 			if !errors.As(err, &fault) && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 				err = capability.InvalidArgument(err.Error())
 			}
-			pretty, _ := root.PersistentFlags().GetBool("pretty")
-			fmt.Fprintln(os.Stdout, string(formatJSON(capability.Encode(nil, err), pretty)))
+			if streamEnabled(command) {
+				_ = printStreamError(command, nil, err)
+			} else {
+				pretty, _ := root.PersistentFlags().GetBool("pretty")
+				fmt.Fprintln(os.Stdout, string(formatJSON(capability.Encode(nil, err), pretty)))
+			}
 		}
 		return 1
 	}
@@ -92,7 +96,8 @@ func newCommandWithStore(store credentials.Store) *cobra.Command {
 
 Start with list, search, describe, then call. Operational results are one JSON
 envelope on stdout: {"ok":true,"data":...} or {"ok":false,"error":...}.
-Failures exit 1, including MCP isError results. Help and version are plain text.
+Failures exit 1, including MCP isError results. With call -N, stdout carries the
+stream and errors go to stderr. Help and version are plain text.
 Calls are never automatically replayed. A timeout may have an unknown outcome.`
 	root.PersistentFlags().StringVar(&o.profile, "profile", "", "Use a named profile instead of the saved active profile")
 	root.PersistentFlags().StringVar(&o.catalogURL, "catalog", "", "Advanced skill invocation service, e.g. https://gateway.example.com/api/v1/skills")
@@ -114,7 +119,13 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 	root.PersistentFlags().Int64Var(&o.catalogMaxBytes, "catalog-max-bytes", 16<<20, "Total serialized in-memory catalog budget on the runtime host")
 	root.PersistentFlags().IntVar(&o.discoveryConcurrency, "discovery-concurrency", 4, "Maximum parallel provider discovery operations, 1-32")
 	root.PersistentFlags().DurationVar(&o.providerTimeout, "provider-timeout", 10*time.Second, "Per-provider metadata deadline; 0 uses only the overall request deadline")
-	root.PersistentPreRunE = func(c *cobra.Command, _ []string) error {
+	root.PersistentPreRunE = func(c *cobra.Command, _ []string) (result error) {
+		if streamEnabled(c) {
+			defer func() { result = printStreamError(c, nil, result) }()
+			if err := validateStreamOutput(c); err != nil {
+				return err
+			}
+		}
 		if c != root && (root.Flags().Changed("out") || root.Flags().Changed("sha256")) {
 			return capability.InvalidArgument("configuration --out/--sha256 must be used without a subcommand")
 		}
@@ -129,7 +140,7 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 			}
 			return validateOutput(o)
 		}
-		if !transferActive(c, o) {
+		if !streamEnabled(c) && !transferActive(c, o) {
 			if err := validateOutput(o); err != nil {
 				return err
 			}
@@ -213,6 +224,9 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 		}
 		if o.invocationID != "" && !catalog.ValidInvocationID(o.invocationID) {
 			return capability.InvalidArgument("invocation-id must be inv_ followed by32 lowercase hex digits")
+		}
+		if streamEnabled(c) {
+			return nil
 		}
 		return preflightOutput(c.Context(), o)
 	}

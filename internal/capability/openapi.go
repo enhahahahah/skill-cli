@@ -302,6 +302,7 @@ func (p *openAPIProvider) Describe(_ context.Context, id string) (Capability, er
 	if len(upload) > 0 {
 		result.RequestBodyOptions = upload
 	}
+	result.ResponseStreams = describeResponseStreams(o, p.definitions)
 	return result, nil
 }
 func scalar(v any) (string, error) {

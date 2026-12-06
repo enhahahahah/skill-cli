@@ -217,6 +217,7 @@ provider.operation 是 schema 操作；provider /path 或 HTTP(S) URL 是原始 
 | -F field=value / -F field=@file | multipart 字面字段/文件 |
 | -T file / --upload-file | 原始文件上传，默认 PUT |
 | -o file / --output | 私有原子下载，stdout 是 JSON 回执 |
+| -N / --no-buffer | 收到响应体就写入 stdout，适合 SSE 等流式响应 |
 
 body/form 默认 POST，T 默认 PUT，X 覆盖。互斥 body 模式不能混用。raw 没有操作 schema，不接受 expect-contract；raw dry-run 检查路由、文件与大小等约束，不发 HTTP、不发布文件。
 
@@ -236,6 +237,53 @@ skill-cli --config examples/demo.json call rest /pets/42 -G --data-urlencode ver
 ```
 
 鉴权放在 provider headers/Keyring/环境引用配置，不把 token 写进 H、业务参数或 URL。
+
+### SSE 实时响应
+
+从仓库根目录启动示例服务。另开一个终端运行后面的命令。Bash 和 PowerShell 使用同一组命令。
+
+```bash
+go run ./examples/demo-server --listen 127.0.0.1:8080
+```
+
+先检查操作的 `responseStreams`。OpenAPI 操作声明 `text/event-stream` 后，`call -N` 会请求该媒体类型。
+
+```bash
+skill-cli --conf examples/openapi-sse/providers.json describe jobs.watchProgress
+skill-cli --conf examples/openapi-sse/providers.json call jobs.watchProgress jobId=42 -N
+```
+
+`-N` 把响应体实时写入 stdout。Agent 和脚本可加 `--stream-format ndjson`，按行读取完整事件。事件的 `data` 保留为字符串，示例中它包含 JSON。POST 操作也可以接收 SSE 响应。
+
+```bash
+skill-cli --conf examples/openapi-sse/providers.json call jobs.watchProgress jobId=42 -N --stream-format ndjson --idle-timeout 90s
+skill-cli --conf examples/openapi-sse/providers.json call jobs.startJob --args '@examples/openapi-sse/start-job.json' -N --stream-format ndjson
+skill-cli call http://127.0.0.1:8080/jobs/42/events -N -H 'Accept: text/event-stream'
+```
+
+NDJSON 示例会先输出两条进度，最后输出完成事件。
+
+```jsonl
+{"id":"41","event":"progress","data":"{\"percent\":20}"}
+{"id":"42","event":"progress","data":"{\"percent\":60}"}
+{"id":"43","event":"completed","data":"{\"resultId\":\"r123\"}"}
+```
+
+默认给配置加载、连接和等待响应头留 30 秒。收到响应头后，SSE 默认最多等 90 秒收到第一条完整且数据非空的事件，之后每收到一条这样的事件重新计时。注释心跳、半条事件和空数据事件都不会重置计时。即使服务每 15 秒发一次心跳，连续 90 秒没有业务事件仍会返回 `STREAM_IDLE_TIMEOUT`。
+
+示例服务每隔约 700 毫秒推送下一条事件。用 200 毫秒的空闲时限测试失败路径，第一条进度仍可读取，等待下一条时命令退出并报告 `STREAM_IDLE_TIMEOUT`。
+
+```bash
+skill-cli --conf examples/openapi-sse/providers.json call jobs.watchProgress jobId=42 -N --stream-format ndjson --idle-timeout 200ms
+```
+
+流式模式默认没有总时限。若调用最多只能运行两分钟，在命令上加 `--timeout 2m`。直接 HTTP 响应为其他媒体类型时，`-N` 也能实时输出，显式设置的空闲时限按收到字节重新计时。`--idle-timeout` 和 `--stream-format` 都需与 `-N` 一起使用。普通 `call` 仍在总时限内读取完整响应，再输出一个 JSON 信封。
+
+stdout 只输出流数据，可以用 shell 重定向保存。CLI 在 stderr 输出 JSON 错误，失败时返回非零退出码。事件流含有效 ID 时，`data.lastEventId` 可用于定位最后处理的事件。`--max-bytes` 在 SSE 模式限制单条事件或单行的大小，整个事件流可以超过该预算。若把输出交给另一个进程，该进程需要持续读取。下游停止读取时，系统管道可能阻塞写入，取消网络请求无法解除该阻塞。
+
+流式调用通过本机 CLI 执行，搭配 `--conf` 选择配置，支持直接访问配置内的 HTTP 服务。需要检查调用契约或保存普通调用的 JSON 信封时，使用不带 `-N` 的命令。若操作同时接收文件并返回 SSE，可以把本章的 `-N` 与下章的 `--file` 一起使用。
+
+已经收到的事件可以继续使用。服务端正常关闭连接代表传输结束，任务是否完成由业务事件或状态接口决定。发生中断后，先保存已收到的事件 ID，再按服务文档查询进度或续读。直接 HTTP 调用可以按服务约定传入 `-H 'Last-Event-ID: 42'`。CLI 不会自动重新提交 POST。
 
 ## 5. 文件、结果与错误
 

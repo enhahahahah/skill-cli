@@ -254,6 +254,7 @@ func summaryCapabilities(caps []capability.Capability, full bool) []capability.C
 		out[i].InputSchema = nil
 		out[i].OutputSchema = nil
 		out[i].RequestBodyOptions = nil
+		out[i].ResponseStreams = nil
 		if !full {
 			out[i].Annotations = nil
 		}

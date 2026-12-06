@@ -1,0 +1,56 @@
+openapi: 3.2.0
+info:
+  title: Demo job events
+  version: 1.0.0
+paths:
+  /jobs/{jobId}/events:
+    get:
+      operationId: watchProgress
+      summary: Watch progress until the demo job completes.
+      parameters:
+        - in: path
+          name: jobId
+          required: true
+          schema: {type: integer, minimum: 1}
+      responses:
+        '200':
+          $ref: '#/components/responses/Progress'
+  /jobs:
+    post:
+      operationId: startJob
+      summary: Start a demo job and stream its progress.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [jobId]
+              properties:
+                jobId: {type: integer, minimum: 1}
+      responses:
+        '200':
+          $ref: '#/components/responses/Progress'
+components:
+  responses:
+    Progress:
+      description: Progress events followed by a completion event and a closed response.
+      content:
+        text/event-stream:
+          itemSchema:
+            $ref: '#/components/schemas/ProgressEvent'
+  schemas:
+    ProgressEvent:
+      type: object
+      required: [event, data]
+      properties:
+        id: {type: string}
+        event: {type: string, enum: [progress, completed]}
+        data:
+          type: string
+          contentMediaType: application/json
+          contentSchema:
+            type: object
+            properties:
+              percent: {type: integer, minimum: 0, maximum: 100}
+              resultId: {type: string}
