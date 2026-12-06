@@ -14,6 +14,7 @@ import (
 
 type Capability struct {
 	RequestBodyOptions []uploadMediaDescription `json:"requestBodyOptions,omitempty"`
+	ResponseStreams    []ResponseStream         `json:"responseStreams,omitempty"`
 	ID                 string                   `json:"id"`
 	Description        string                   `json:"description,omitempty"`
 	Protocol           string                   `json:"protocol"`

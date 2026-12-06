@@ -6,6 +6,8 @@ Call provider.operation key=value or args @file.json; JSON values infer types, s
 
 For OpenAPI uploads, read `requestBodyOptions` and `fileBindings` from `describe`. Use `call provider.operation --file '/body/file=local.pdf'`. Bind the entire body with `/body`, and an array item with a pointer such as `/body/files/0`. Choose a declared `--content-type` when several media types match. Use `--dry-run` to validate and inspect the selected wire format before sending.
 
+For HTTP SSE, inspect `responseStreams` with `describe`, then run `call provider.operation -N --stream-format ndjson --idle-timeout 90s`. Each stdout line is one event and its `data` is a string. Omit `--stream-format ndjson` for raw response bytes. Complete events with nonempty data reset the idle timer. The stream has a total deadline only when you pass `--timeout`. Read failures on stderr, keep event IDs already received, and check the upstream task status before calling a mutation again.
+
 Schema call --dry-run returns validated contract/contractHash/invoked:false. Later expect-contract with identical args stops drift. Checks may start/connect MCP, not execute business, freeze state or grant approval. Raw dry-run instead checks routing/input/files without HTTP or file publication and has no schema contract.
 
 Raw call provider /path uses its configured origin/auth. Call https://host/path is an ephemeral credential-free destination, never inheriting registry credentials. Raw cannot bypass provider allowlists. Standard headers cannot override Authorization/Cookie/Host/framing; use trusted credential bindings.
@@ -20,7 +22,7 @@ Budget defaults64MiB/max1GiB; MIME overhead counts before dispatch. Source descr
 
 ## Business status, results and recovery
 
-Stdout is one envelope. Nonzero/ok:false includes MCP isError and can carry corrective data. Some servers return vendor API failure inside content text JSON without isError: inspect that supplier's code/status. DingTalk errcode88 is permission failure, errcode0 success for that API; do not assume every server uses these fields or every text block is JSON.
+Ordinary calls write one envelope to stdout. Nonzero/ok:false includes MCP isError and can carry corrective data. Some servers return vendor API failure inside content text JSON without isError: inspect that supplier's code/status. DingTalk errcode88 is permission failure, errcode0 success for that API; do not assume every server uses these fields or every text block is JSON.
 
 Select uses bounded RFC6901 paths relative to data; missing fields fail, original errors stay failures. Output-file privately exports JSON; store-result explicitly persists the selected envelope and returns an opaque expiring handle. Max-output-bytes bounds all printed JSON after selection; max-bytes still bounds buffered upstream JSON, not all RSS. Output failure is not permission to repeat. Local results are plaintext protected by OS permissions, not revocable upstream authorization.
 

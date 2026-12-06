@@ -38,6 +38,7 @@ func unifiedCallCommand(o *options) *cobra.Command {
 	paging := addPaginationFlags(c)
 	addTransferFlags(c, o)
 	upload := addOperationUploadFlags(c)
+	streaming := addStreamFlags(c)
 	h := &httpCallFlags{}
 	c.Flags().StringVarP(&h.method, "request", "X", "", "Explicit HTTP method")
 	c.Flags().StringArrayVarP(&h.headers, "header", "H", nil, "HTTP header Name:value; managed credentials/routing cannot be overridden")
@@ -46,7 +47,20 @@ func unifiedCallCommand(o *options) *cobra.Command {
 	c.Flags().StringArrayVar(&h.binary, "data-binary", nil, "Exact data bytes literal or @file/@- (one value)")
 	c.Flags().StringArrayVar(&h.encode, "data-urlencode", nil, "URL-encode a literal name=value; repeat")
 	c.Flags().BoolVarP(&h.get, "get", "G", false, "Send data in the URL query instead of a request body")
-	c.RunE = func(c *cobra.Command, a []string) error {
+	c.RunE = func(c *cobra.Command, a []string) (result error) {
+		if streaming.enabled {
+			defer func() { result = printStreamError(c, nil, result) }()
+		}
+		stream, err := streaming.begin(c, o)
+		if err != nil {
+			return err
+		}
+		if stream != nil {
+			defer stream.cancel()
+			if o.trace {
+				defer func() { writeTrace(c.ErrOrStderr(), stream.id, "call.stream", time.Since(stream.start), result) }()
+			}
+		}
 		raw := strings.HasPrefix(a[0], "http://") || strings.HasPrefix(a[0], "https://") || len(a) > 1 && strings.HasPrefix(a[1], "/")
 		if raw {
 			if upload.active(c) {
@@ -55,7 +69,7 @@ func unifiedCallCommand(o *options) *cobra.Command {
 			if c.Flags().Changed("args") || len(stringsArgs) > 0 || expected != "" || o.invocationID != "" || o.approvalCredential != "" {
 				return capability.InvalidArgument("raw HTTP uses curl flags, without operation args, contract or catalog invocation flags")
 			}
-			return runHTTPCall(c, o, a, h, paging, dry)
+			return runHTTPCall(c, o, a, h, paging, dry, stream)
 		}
 		if rawHTTPFlagsChanged(c) || !upload.active(c) && c.Flags().Changed("transfer-max-bytes") {
 			return capability.InvalidArgument("HTTP flags require call provider /path or call URL; named operations never fall back to raw HTTP")
@@ -63,6 +77,9 @@ func unifiedCallCommand(o *options) *cobra.Command {
 		args, err := invocationArgs(c, a[1:], stringsArgs, argsText, o.maxBytes)
 		if err != nil {
 			return err
+		}
+		if stream != nil {
+			return runOperationStream(c, o, stream, a[0], args, upload)
 		}
 		if upload.active(c) {
 			return runOperationUpload(c, o, a[0], args, upload, dry, expected)
@@ -132,7 +149,7 @@ func httpRoute(a []string) (capability.Request, *capability.Config, error) {
 	req.Path = a[1]
 	return req, nil, nil
 }
-func runHTTPCall(c *cobra.Command, o *options, a []string, h *httpCallFlags, p *paginationFlags, dry bool) error {
+func runHTTPCall(c *cobra.Command, o *options, a []string, h *httpCallFlags, p *paginationFlags, dry bool, stream *streamInvocation) error {
 	req, direct, err := httpRoute(a)
 	if err != nil {
 		return err
@@ -193,7 +210,7 @@ func runHTTPCall(c *cobra.Command, o *options, a []string, h *httpCallFlags, p *
 			return capability.InvalidArgument("json must contain one valid JSON value")
 		}
 		req.Body = payload
-		if _, explicit := req.Headers["Accept"]; !explicit {
+		if _, explicit := req.Headers["Accept"]; !explicit && stream == nil {
 			req.Headers["Accept"] = "application/json"
 		}
 		if req.Headers["Content-Type"] == "" {
@@ -281,7 +298,15 @@ func runHTTPCall(c *cobra.Command, o *options, a []string, h *httpCallFlags, p *
 		}
 		return execute(c, o, req)
 	}
-	ctx, cancel := context.WithTimeout(c.Context(), o.timeout)
+	var ctx context.Context
+	var cancel context.CancelFunc
+	fail := func(err error) error { return printResult(c, o, nil, err) }
+	if stream == nil {
+		ctx, cancel = context.WithTimeout(c.Context(), o.timeout)
+	} else {
+		ctx, cancel = stream.startupContext()
+		fail = func(err error) error { return stream.startupError(err) }
+	}
 	defer cancel()
 	cfg := capability.Config{}
 	if direct != nil {
@@ -289,13 +314,13 @@ func runHTTPCall(c *cobra.Command, o *options, a []string, h *httpCallFlags, p *
 	} else {
 		cfg, err = loadSelectedConfig(ctx, o)
 		if err != nil {
-			return printResult(c, o, nil, err)
+			return fail(err)
 		}
 	}
 	r := newRuntime(cfg, o)
 	defer r.Close()
 	if err = r.ValidateTransfer(ctx, req, hasUpload); err != nil {
-		return printResult(c, o, nil, err)
+		return fail(err)
 	}
 	var reader io.Reader
 	var length int64
@@ -305,7 +330,7 @@ func runHTTPCall(c *cobra.Command, o *options, a []string, h *httpCallFlags, p *
 	if f.upload != "" || len(f.forms) > 0 || len(f.files) > 0 {
 		reader, length, kind, check, cleanup, err = transferPayload(f)
 		if err != nil {
-			return printResult(c, o, nil, err)
+			return fail(err)
 		}
 	} else if hasUpload {
 		reader = bytes.NewReader(payload)
@@ -314,15 +339,25 @@ func runHTTPCall(c *cobra.Command, o *options, a []string, h *httpCallFlags, p *
 	}
 	defer cleanup()
 	if length > f.maxBytes || int64(len(req.Body)) > f.maxBytes-length {
-		return printResult(c, o, nil, capability.InvalidArgument("HTTP body exceeds transfer-max-bytes"))
+		return fail(capability.InvalidArgument("HTTP body exceeds transfer-max-bytes"))
 	}
 	if reader != nil {
 		if _, _, err := mime.ParseMediaType(kind); err != nil || len(kind) > 512 {
-			return printResult(c, o, nil, capability.InvalidArgument("invalid upload Content-Type"))
+			return fail(capability.InvalidArgument("invalid upload Content-Type"))
 		}
 	}
 	if err := check(); err != nil {
-		return printResult(c, o, nil, capability.InvalidArgument("upload source changed"))
+		return fail(capability.InvalidArgument("upload source changed"))
+	}
+	if stream != nil {
+		if err := stream.ready(); err != nil {
+			return err
+		}
+		if reader != nil {
+			stream.options.Upload = &capability.TransferOptions{Upload: reader, UploadLength: length, ContentType: kind, MaxBytes: f.maxBytes, CheckUpload: check}
+		}
+		data, err := r.StreamHTTP(stream.ctx, req, stream.options)
+		return printStreamError(c, data, err)
 	}
 	if dry {
 		return printResult(c, o, map[string]any{"valid": true, "invoked": false, "method": req.Method, "body_bytes": length + int64(len(req.Body)), "schema_validated": false}, nil)

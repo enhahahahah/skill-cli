@@ -105,7 +105,7 @@ BM25 由 Go 代码实现，不使用外部搜索库。名称、说明、参数�
 
 ### 命令路由
 
-call provider.operation 按 schema 执行；call provider /path 或完整 HTTP URL 执行 raw HTTP。raw 接受 curl 常见的 X/H/json/data/data-binary/G/data-urlencode/F/T/o，仍保持一条 JSON stdout。完整 URL 是无凭据临时定义，绝不按主机名猜测并继承 Keyring 或 Header。
+call provider.operation 按 schema 执行。call provider /path 或完整 HTTP URL 执行 raw HTTP。普通调用输出一条 JSON 信封，显式传入 `-N` 时实时输出 HTTP 响应。完整 URL 使用无凭据临时定义。
 
 raw 没有操作 schema，但仍受目的地址、路径、Header、大小和凭据来源检查。提供方非空 allow 禁止 raw，不能绕过操作白名单。未知 schema ID 不自动降级成 URL/HTTP。普通 Header 不能覆盖鉴权、Cookie、Host、framing。
 
@@ -114,6 +114,26 @@ raw 没有操作 schema，但仍受目的地址、路径、Header、大小和凭
 schema dry-run 校验输入并返回 contractHash/完整契约/invoked:false；expect-contract 在执行前检查一致性。MCP 可以为检查建立连接或启动 stdio，不发业务调用。raw dry-run 只验证路由/文件/输入等约束，没有 schema 契约，不发 HTTP、不发布文件。
 
 契约包括保守的定义和目标信息，描述变化也可能使摘要变化。摘要不签发权限、冻结远端状态或证明幂等。业务调用不自动重试；超时、断连、任务取消及输出失败可能已有上游效果。
+
+### HTTP 流式响应与 SSE
+
+OpenAPI 响应的 `responses.*.content.text/event-stream` 声明 SSE。完整 `describe` 展示 `responseStreams`，包含响应状态、媒体类型与可用的 OpenAPI 3.2 `itemSchema`。事件 schema 通过 spec 读取。Skill Conf 保留 spec 引用。列表和搜索使用操作摘要。 [OpenAPI 3.2 规范](https://spec.openapis.org/oas/v3.2.0.html#special-considerations-for-server-sent-events)
+
+`call -N` 和普通调用复用目的地址、白名单、请求构造及凭据处理。流式执行使用独立的 HTTP/1.1 连接，以避免复用连接时底层传输自动重发。对声明 SSE 的 OpenAPI 操作，执行器请求 `text/event-stream` 并校验成功响应的媒体类型。SSE 使用未压缩响应。直接 HTTP 调用也可用 `-N` 实时转发字节。流式模式直接由本机 CLI 写 stdout，适用于从本地或远端读取的配置。`--gateway` 和 `--catalog` 继续使用各自的 JSON 执行接口。
+
+流式输出与 dry-run、契约比较、分页、原子文件下载和 JSON 输出选项互斥。要保存连续流数据，调用方可以使用 shell 重定向。请求超时与流空闲超时独立控制，各自接收正数时长。
+
+| 定时器 | 起点 | 结束或续期 |
+|---|---|---|
+| 启动，默认 30 秒 | 开始调用 | 收到响应头后解除 |
+| SSE 事件空闲，默认 90 秒 | 收到响应头 | 解析出带非空 data 的完整事件时续期 |
+| 总时限 | 开始调用 | 流式模式仅在显式指定 `--timeout` 后启用 |
+
+原样输出按收到的字节写入。NDJSON 按完整事件写入，解析器处理 CR、LF、CRLF、注释、多行 data 与事件 ID。注释、数据为空的事件和未结束的事件不能延长空闲时限。`--max-bytes` 控制单条 SSE 事件或行的大小。普通非 SSE 响应使用 `-N` 时，显式设置的空闲时限按收到字节计算。 [SSE 解析规则](https://html.spec.whatwg.org/multipage/server-sent-events.html#parsing-an-event-stream)
+
+stdout 专用于响应数据，输出使用有界缓冲和同步写入。如果下游停止读取，操作系统的管道写入可能阻塞。超时或取消会终止 HTTP 请求，阻塞的 stdout 写入须由下游恢复读取或关闭管道才会解除。错误使用 stderr 的 JSON 信封和非零退出码，包含已知的响应状态、读取字节数、解析事件数及 `lastEventId`。
+
+超时或断连后不重新发送原请求。调用方可以利用业务任务 ID 或事件 ID，按上游协议重建观察连接。HTTP 正常 EOF 代表传输结束，业务完成由上游约定判断。
 
 ### 文件与结果
 
@@ -196,7 +216,7 @@ serve 在回环绑定一套 Runtime/身份，验证 Host/Origin/token。它复�
 
 ## 9. 支持范围与验证
 
-MCP 使用官方 Go SDK，支持 stdio、Streamable HTTP 和旧 SSE 的工具发现与调用。OpenAPI 使用 kin-openapi 解析 3.0、3.1、3.2 和已规范化的 Swagger 2.0。支持内部引用、JSON、所列参数序列化和上传格式。3.2 的有序 multipart 由上传模块解析。GraphQL、gRPC、通用 JSON-RPC、SDK 生成和原生 MCP resources/prompts/tasks/subscriptions 尚未暴露。
+MCP 使用官方 Go SDK，支持 stdio、Streamable HTTP 和旧 SSE 的工具发现与调用。OpenAPI 使用 kin-openapi 解析 3.0、3.1、3.2 和已规范化的 Swagger 2.0。支持内部引用、JSON、所列参数序列化、上传格式和显式 SSE 流式响应。3.2 的有序 multipart 由上传模块解析。GraphQL、gRPC、通用 JSON-RPC、SDK 生成和原生 MCP resources/prompts/tasks/subscriptions 尚未暴露。
 
 重要验证包括：隔离配置与 profile 不串源，导入失败不破坏旧定义，离线公共目录不连接，敏感来源不持久化，名称建议不代执行，schema ID 不降级，完整 URL 不继承秘密，dry-run 零业务调用，输入/契约失败零执行，实际断连单次请求，文件预算/权限/原子覆盖与错误完整性。
 

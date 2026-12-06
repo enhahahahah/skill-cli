@@ -309,6 +309,7 @@ func compactCapability(cap Capability, full bool) Capability {
 	cap.InputSchema = nil
 	cap.OutputSchema = nil
 	cap.RequestBodyOptions = nil
+	cap.ResponseStreams = nil
 	if !full {
 		cap.Description = compactDescription(cap.Description, 180)
 		cap.Annotations = nil

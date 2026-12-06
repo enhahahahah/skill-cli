@@ -25,7 +25,7 @@
 <path d="M560 535V580" class="line"/>
 <rect x="30" y="580" width="1060" height="100" rx="8" fill="#f4f8fb"/>
 <text x="47" y="611" class="heading">结果与错误</text>
-<text x="47" y="640" class="detail">一条 JSON 信封 / 非零失败；检查服务商业务 code</text>
-<text x="47" y="665" class="detail">字段选择 / 保存回执不改变原错误；下载私有原子发布</text>
+<text x="47" y="640" class="detail">普通调用输出 JSON 信封；HTTP -N 实时输出响应体或 SSE 事件</text>
+<text x="47" y="665" class="detail">流式诊断走 stderr；检查服务商业务 code 或完成事件</text>
 <text x="30" y="745" class="note">超时、断连、取消、输出失败可能已有上游效果：保留任务 / 调用 ID，不能自动重放 mutation。</text>
 </svg>
