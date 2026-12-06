@@ -13,12 +13,13 @@ import (
 )
 
 type Capability struct {
-	ID           string `json:"id"`
-	Description  string `json:"description,omitempty"`
-	Protocol     string `json:"protocol"`
-	InputSchema  any    `json:"inputSchema,omitempty"`
-	OutputSchema any    `json:"outputSchema,omitempty"`
-	Annotations  any    `json:"annotations,omitempty"`
+	RequestBodyOptions []uploadMediaDescription `json:"requestBodyOptions,omitempty"`
+	ID                 string                   `json:"id"`
+	Description        string                   `json:"description,omitempty"`
+	Protocol           string                   `json:"protocol"`
+	InputSchema        any                      `json:"inputSchema,omitempty"`
+	OutputSchema       any                      `json:"outputSchema,omitempty"`
+	Annotations        any                      `json:"annotations,omitempty"`
 }
 type Provider interface {
 	Discover(context.Context) ([]Capability, error)

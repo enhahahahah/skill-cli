@@ -253,6 +253,7 @@ func summaryCapabilities(caps []capability.Capability, full bool) []capability.C
 	for i := range out {
 		out[i].InputSchema = nil
 		out[i].OutputSchema = nil
+		out[i].RequestBodyOptions = nil
 		if !full {
 			out[i].Annotations = nil
 		}

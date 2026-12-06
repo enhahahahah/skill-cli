@@ -3,6 +3,7 @@ package capability
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -29,6 +30,7 @@ type openAPIProvider struct {
 	limit          int64
 	definitions    openapi3.Schemas
 	jsonSchema2020 bool
+	specDigest     string
 }
 
 func (r *Runtime) resolvedOpenAPIConfig(ctx context.Context, name string) (ProviderConfig, error) {
@@ -87,8 +89,8 @@ func newOpenAPI(ctx context.Context, c ProviderConfig, limit int64) (provider Pr
 		}
 		return nil, err
 	}
-	if !strings.HasPrefix(doc.OpenAPI, "3.0.") && !strings.HasPrefix(doc.OpenAPI, "3.1.") {
-		return nil, errors.New("only OpenAPI 3.0.x/3.1.x and normalized Swagger 2.0 JSON/YAML are supported")
+	if !strings.HasPrefix(doc.OpenAPI, "3.0.") && !strings.HasPrefix(doc.OpenAPI, "3.1.") && !strings.HasPrefix(doc.OpenAPI, "3.2.") {
+		return nil, errors.New("only OpenAPI 3.0.x/3.1.x/3.2.x and normalized Swagger 2.0 JSON/YAML are supported")
 	}
 	if doc.JSONSchemaDialect != "" && doc.JSONSchemaDialect != "https://spec.openapis.org/oas/3.1/dialect/base" && doc.JSONSchemaDialect != "https://json-schema.org/draft/2020-12/schema" {
 		return nil, errors.New("unsupported OpenAPI JSON Schema dialect")
@@ -137,10 +139,11 @@ func newOpenAPI(ctx context.Context, c ProviderConfig, limit int64) (provider Pr
 	if err = validateURL(c.URL); err != nil {
 		return nil, err
 	}
-	p := &openAPIProvider{cfg: c, ops: map[string]operation{}, limit: limit, jsonSchema2020: strings.HasPrefix(doc.OpenAPI, "3.1.")}
+	p := &openAPIProvider{cfg: c, ops: map[string]operation{}, limit: limit, jsonSchema2020: strings.HasPrefix(doc.OpenAPI, "3.1.") || strings.HasPrefix(doc.OpenAPI, "3.2.")}
 	if doc.Components != nil {
 		p.definitions = doc.Components.Schemas
 	}
+	p.specDigest = fmt.Sprintf("%x", sha256.Sum256(data))
 	if doc.Paths == nil {
 		return p, nil
 	}
@@ -203,8 +206,15 @@ func schemaFor(o operation, definitions openapi3.Schemas) map[string]any {
 		}
 	}
 	if b := o.op.RequestBody; b != nil && b.Value != nil {
-		if media, _ := requestMedia(b.Value.Content); media != nil {
-			props["body"] = media.Schema
+		media, kind := requestMedia(b.Value.Content)
+		if media == nil {
+			if alternatives := sortedUploadMedia(b.Value.Content); len(alternatives) == 1 {
+				kind = alternatives[0]
+				media = b.Value.Content[kind]
+			}
+		}
+		if media != nil {
+			props["body"] = schemaForUploadMedia(media, kind)
 			if b.Value.Required {
 				required = append(required, "body")
 			}
@@ -214,9 +224,13 @@ func schemaFor(o operation, definitions openapi3.Schemas) map[string]any {
 	if len(required) > 0 {
 		s["required"] = required
 	}
+	return bundleOpenAPISchema(s, definitions)
+}
+
+func bundleOpenAPISchema(schema any, definitions openapi3.Schemas) map[string]any {
 	// Bundle only transitively referenced components so the described schema is
 	// self-contained without loading unrelated API definitions into agent context.
-	b, _ := json.Marshal(s)
+	b, _ := json.Marshal(schema)
 	var root map[string]any
 	_ = json.Unmarshal(b, &root)
 	defs := map[string]any{}
@@ -279,7 +293,16 @@ func (p *openAPIProvider) Describe(_ context.Context, id string) (Capability, er
 		}
 		description += o.op.Description
 	}
-	return Capability{ID: id, Description: description, Protocol: "openapi", InputSchema: schemaFor(o, p.definitions), Annotations: map[string]any{"method": o.method, "path": o.path}}, nil
+	annotations := map[string]any{"method": o.method, "path": o.path}
+	upload := describeUpload(o, p.definitions, true)
+	if len(upload) > 0 {
+		annotations["requestBodyContractHash"] = "sha256:" + p.specDigest
+	}
+	result := Capability{ID: id, Description: description, Protocol: "openapi", InputSchema: schemaFor(o, p.definitions), Annotations: annotations}
+	if len(upload) > 0 {
+		result.RequestBodyOptions = upload
+	}
+	return result, nil
 }
 func scalar(v any) (string, error) {
 	switch v.(type) {
@@ -307,6 +330,10 @@ func (p *openAPIProvider) invoke(ctx context.Context, id string, args map[string
 	return executeHTTPRequest(req, p.cfg, p.limit)
 }
 func (p *openAPIProvider) prepareRequest(ctx context.Context, id string, args map[string]any) (result *http.Request, err error) {
+	return p.prepareRequestWithUpload(ctx, id, args, nil, nil)
+}
+
+func (p *openAPIProvider) prepareRequestWithUpload(ctx context.Context, id string, args map[string]any, upload *uploadPreparedBody, fileParams map[string]bool) (result *http.Request, err error) {
 	defer func() {
 		if err != nil {
 			var fault *Fault
@@ -347,7 +374,7 @@ func (p *openAPIProvider) prepareRequest(ctx context.Context, id string, args ma
 				return nil, fmt.Errorf("invalid argument %s: %w", v.Name, err)
 			}
 		}
-		serialized, err := serializeParameter(v, value)
+		serialized, err := serializeOpenAPIUploadParameter(v, value, fileParams[v.Name])
 		if err != nil {
 			return nil, err
 		}
@@ -380,7 +407,7 @@ func (p *openAPIProvider) prepareRequest(ctx context.Context, id string, args ma
 	}
 	var body json.RawMessage
 	contentType := "application/json"
-	if b := o.op.RequestBody; b != nil && b.Value != nil {
+	if b := o.op.RequestBody; upload == nil && b != nil && b.Value != nil {
 		value, exists := args["body"]
 		if b.Value.Required && !exists {
 			return nil, errors.New("missing required argument: body")
@@ -404,11 +431,24 @@ func (p *openAPIProvider) prepareRequest(ctx context.Context, id string, args ma
 				return nil, err
 			}
 		}
-	} else if _, exists := args["body"]; exists {
+	} else if _, exists := args["body"]; exists && upload == nil {
 		return nil, errors.New("operation has no request body")
 	}
 	if len(query) > 0 {
 		path += "?" + strings.Join(query, "&")
+	}
+	if upload != nil {
+		req, err := buildHTTPRequest(ctx, p.cfg, o.method, path, nil, headers, nil, p.limit)
+		if err != nil {
+			return nil, err
+		}
+		req.Body = http.NoBody
+		if upload.Size > 0 {
+			req.Body = io.NopCloser(upload.Reader)
+		}
+		req.ContentLength = upload.Size
+		req.Header.Set("Content-Type", upload.ContentType)
+		return req, nil
 	}
 	if contentType == "application/json" {
 		return buildHTTPRequest(ctx, p.cfg, o.method, path, body, headers, nil, p.limit)

@@ -193,7 +193,39 @@ skill-cli --config examples/demo.json call rest /pets/42 -G --data-urlencode ver
 </code></pre>
 <p>鉴权放在 provider headers/Keyring/环境引用配置，不把 token 写进 H、业务参数或 URL。</p>
 </section><section id="section-5"><h2 id="5">5. 文件、结果与错误</h2>
-<h3 id="_3">文件传输</h3>
+<h3 id="openapi">按 OpenAPI 操作上传</h3>
+<p>在仓库根目录启动本地示例服务。以下命令在 Bash 和 PowerShell 中相同。</p>
+<p>如果在 Windows 上使用 Git Bash，先运行 <code>export MSYS2_ARG_CONV_EXCL='*'</code>，让 <code>/body</code> 等绑定路径保持原样。</p>
+<pre><code class="language-bash">go run ./examples/demo-server --listen 127.0.0.1:8080
+</code></pre>
+<p>先用 <code>describe</code> 查看操作接收的媒体类型和文件字段，再用 <code>--file '/字段路径=本地文件'</code> 传入文件。路径以调用参数对象为根。例如 <code>/body</code> 是完整请求体，<code>/body/file</code> 是请求体中的字段，<code>/body/attachments/0</code> 是数组的第一项。普通参数仍用 <code>--args</code> 传入。示例使用小文本文件检验封装和字节传输，服务端返回格式、字节数与 SHA-256。</p>
+<pre><code class="language-bash">skill-cli --conf examples/openapi-uploads/providers.json describe uploads.uploadPdf
+skill-cli --conf examples/openapi-uploads/providers.json call uploads.uploadPdf --file '/body=examples/openapi-uploads/sample.txt' --dry-run
+skill-cli --conf examples/openapi-uploads/providers.json call uploads.uploadPdf --file '/body=examples/openapi-uploads/sample.txt'
+</code></pre>
+<p>以下每条命令覆盖一种请求形态。JSON 和表单字段需要 Base64 时，CLI 依照规范转换文件，调用方直接传路径。</p>
+<pre><code class="language-bash"># 命名 multipart，两个附件同名，并带 JSON 元数据 part
+skill-cli --conf examples/openapi-uploads/providers.json call uploads.attach --args '@examples/openapi-uploads/metadata.json' --file '/body/attachments/0=examples/openapi-uploads/sample.txt' --file '/body/attachments/1=examples/openapi-uploads/sample.txt'
+# OpenAPI 3.2 有序 multipart
+skill-cli --conf examples/openapi-uploads/providers.json call ordered.uploadMixed --args '@examples/openapi-uploads/ordered-metadata.json' --file '/body/1=examples/openapi-uploads/sample.txt'
+skill-cli --conf examples/openapi-uploads/providers.json call ordered.uploadRelated --args '@examples/openapi-uploads/ordered-metadata.json' --file '/body/1=examples/openapi-uploads/sample.txt'
+# JSON 字段接收 Base64。该操作还支持其他媒体类型，显式选择 JSON
+skill-cli --conf examples/openapi-uploads/providers.json call uploads.ingest --content-type application/json --file '/body/file=examples/openapi-uploads/sample.txt'
+# URL 编码表单和整个编码文本体
+skill-cli --conf examples/openapi-uploads/providers.json call uploads.uploadForm --file '/body/file=examples/openapi-uploads/sample.txt'
+skill-cli --conf examples/openapi-uploads/providers.json call uploads.uploadText --file '/body=examples/openapi-uploads/sample.txt'
+# XML 字段和已序列化的完整二进制请求体
+skill-cli --conf examples/openapi-uploads/providers.json call uploads.uploadXml --args '@examples/openapi-uploads/xml-metadata.json' --file '/body/file=examples/openapi-uploads/sample.txt'
+skill-cli --conf examples/openapi-uploads/providers.json call uploads.uploadContainer --file '/body=examples/openapi-uploads/sample.txt'
+# 极小文件编码到 query、path 和 header
+skill-cli --conf examples/openapi-uploads/providers.json call uploads.importSmall --file '/file=examples/openapi-uploads/sample.txt' --file '/pathFile=examples/openapi-uploads/sample.txt' --file '/X-Upload-File=examples/openapi-uploads/sample.txt'
+# Swagger 2.0 文件表单
+skill-cli --conf examples/openapi-uploads/providers.json call legacyUpload.uploadFile --file '/body/file=examples/openapi-uploads/sample.txt'
+</code></pre>
+<p><code>describe</code> 的 <code>requestBodyOptions</code> 列出媒体类型、对应的 <code>bodySchema</code> 和 <code>fileBindings</code>。示例中的 <code>/body/attachments/*</code> 表示数组元素，调用时填上具体下标。当多个媒体类型都支持同一绑定时，用 <code>--content-type</code> 选择。文件位置和 schema 允许时，可用 <code>--file-encoding '/body/file=data-url'</code> 指定编码。支持 <code>raw</code>、<code>base64</code>、<code>base64url</code>、<code>base64url-padded</code>、<code>data-url</code>、<code>hex</code>、<code>text</code> 和 <code>bytes</code>。其中 <code>data-url</code> 要求字段声明 <code>contentMediaType</code>，<code>text</code> 要求 UTF-8，<code>bytes</code> 对应整数数组。完整 XML、Protobuf 或自定义容器可按声明的媒体类型发送已序列化的文件。结构化 XML 支持明确描述的元素、属性与数组映射。</p>
+<p>Multipart 支持规范声明的具体 part 媒体类型和受支持的固定 part 头。需要嵌套 multipart 或自定义 MIME 封装时，先构造完整请求体，再走下节的手工 HTTP 传输。</p>
+<p>上传计划只返回目标、媒体类型、文件绑定位置、字节数与 <code>contractHash</code> 等元数据。需要固定契约时，确认计划后在相同命令上换用 <code>--expect-contract HASH</code>。默认传输预算为 64 MiB，最多绑定 32 个文件。源文件总量与编码后的请求体各自校验，结构化编码另有 64 MiB 缓冲上限。URL 与上传参数头适用 8 KiB 上限。预签名上传、分片和断点续传按上游协议逐步调用。</p>
+<h3 id="http_1">手工 HTTP 文件传输</h3>
 <p><strong>Bash：</strong></p>
 <pre><code class="language-bash">printf 'hello skill-cli\n' &gt; sample.txt
 skill-cli --config examples/demo.json call rest /files/raw -X POST -T ./sample.txt -H 'Content-Type:text/plain'
@@ -206,12 +238,12 @@ skill-cli --config examples/demo.json call rest /files/raw -X POST -T ./sample.t
 skill-cli --config examples/demo.json call rest /files/multipart -F 'attachment=@./sample.txt' -F title=demo
 skill-cli --config examples/demo.json call rest /files/download -o ./download.bin
 </code></pre>
-<p>只有显式参数打开文件，不解释业务 JSON 中的路径。文件传输仅原生模式，不把路径发给网关、目录、分页或任务服务。schema binary 参数绑定不在此范围。</p>
+<p>本机文件通过原生模式下显式文件参数打开。传给服务的是编码后的字段或文件字节。预签名 PUT 可把签发方返回的 URL 作为此次 HTTP 调用的目标，并使用它要求的请求头。</p>
 <p>o 保存原始响应，output-file 保存 JSON，不能同用。父目录需存在；默认不覆盖，明确替换普通文件时加 overwrite；o - 不把二进制写 stdout。服务端文件名不参与路径选择。</p>
 <p>下载边读边计算字节/SHA-256，先写同目录私有文件，完整后原子发布。transfer-max-bytes 默认 64 MiB，上限 1 GiB；multipart 头/boundary 计入发送前预算。最多 32 文件、64 字段，头与字面字段共不超过 1 MiB。JSON 仍受 max-bytes 限制。</p>
 <p>源必须普通文件，拒绝符号链接。保留描述符并检查大小/修改时间，但不是不可变快照，不应并发改写。上传摘要不证明服务端持久化；multipart 摘要包含完整 MIME body。</p>
 <p>回执不含本机路径；成功下载含 status、download.bytes、download.sha256、saved:true。invocation_attempted 仅表示发起调用。断连、源变化或发布失败可能已有上游效果，先检查，不因缺文件重放写操作。Unix 文件 0600，Windows 使用当前用户受保护 ACL；崩溃残留 .skill-cli-transfer-* 由操作者清理。</p>
-<h3 id="_4">选择与保存结果</h3>
+<h3 id="_3">选择与保存结果</h3>
 <pre><code class="language-bash">skill-cli --config examples/demo.json call demo.add a=2 b=3 --select /structuredContent/sum
 skill-cli --config examples/demo.json call demo.add a=2 b=3 --output-file sum.json
 skill-cli --config examples/demo.json call demo.add a=2 b=3 --store-result
@@ -221,7 +253,7 @@ skill-cli result delete result_替换为ID
 </code></pre>
 <p>select 是相对 data 的 RFC6901 路径，不执行 jq/脚本；缺字段失败，原失败不变成功。max-output-bytes 限制选择后整条 stdout，max-bytes 限制缓冲 JSON，不是总内存预算。</p>
 <p>只有显式 store-result 保存选中信封，下载只保存回执。默认 TTL 24 小时、每 profile 256 MiB，可用 result-ttl/result-quota 调整。本地明文受 OS 权限保护，不随上游撤权消失；按访问清理当前分区，删除 profile 不会后台擦除旧目录。</p>
-<h3 id="_5">判断业务结果</h3>
+<h3 id="_4">判断业务结果</h3>
 <p>多页结果需要已配置的 GET 分页映射，并明确限制页数/条数。例如使用随仓库提供的本地 demo 配置：</p>
 <pre><code class="language-bash">skill-cli --config examples/pagination.json call records /paged-records --paginate --max-pages 3 --max-items 10
 </code></pre>
@@ -243,7 +275,7 @@ skill-cli auth delete github
 </code></pre>
 <p>github 是自选别名，配置与存储同名即可。跨平台使用 Windows Credential Manager、macOS Keychain、Linux/BSD Secret Service；不可用不降级明文。同 OS 用户仍可能访问，不是隔离边界。</p>
 <p>普通 Keyring 条目上限 2,560 字节，env/command 上限 64 KiB，OAuth 分块保存。可信 credentials 可引用既有秘密管理器命令，不隐含 shell。status --check 只证明本地就绪；新 HTTP 取新值，已有流/stdio 需重启，删本地副本不撤销上游。</p>
-<h3 id="_6">飞书应用身份</h3>
+<h3 id="_5">飞书应用身份</h3>
 <p><a href="https://github.com/wolvever/skill-cli/blob/main/examples/feishu-app.json">examples/feishu-app.json</a> 用官方 stdio MCP 与应用身份，需 tenant:tenant:readonly 权限并发布生效：</p>
 <pre><code class="language-bash">npm install --prefix .skill-cli-tools --ignore-scripts --save-exact @larksuiteoapi/lark-mcp@0.5.1
 skill-cli auth set feishu-demo-app-id --from-env FEISHU_APP_ID
@@ -261,7 +293,7 @@ skill-cli --config oauth.json auth status work --oauth
 skill-cli --config oauth.json auth logout work --revoke
 </code></pre>
 <p>显式登录支持 PKCE、回环回调、声明的设备授权。预注册 secret 从 Keyring 引用；device 模式需 client_id。会话在 OS 凭据库，请求前按需刷新；401 不重放，撤销失败保留会话。普通调用不交互登录；见 <a href="https://github.com/wolvever/skill-cli/blob/main/docs/oauth.md">OAuth</a>。</p>
-<h3 id="_7">私有来源和代理</h3>
+<h3 id="_6">私有来源和代理</h3>
 <p>定义下载与业务认证独立；可信本地 source-auth 给固定来源绑定 Keyring/env，文档不能选另一来源秘密。拒绝重定向、跨来源秘密转发和来源 URL 中的凭据/query。</p>
 <pre><code class="language-bash">skill-cli auth set spec-source --from-env SPEC_TOKEN
 skill-cli config source-auth set https://specs.example.com --keyring spec-source --header Authorization
@@ -360,7 +392,7 @@ skill-cli upgrade --check
 skill-cli upgrade
 </code></pre>
 <p>独立程序从固定 GitHub wolvever/skill-cli 正式 Releases 获取平台文件与校验和，检查摘要、格式、架构、版本后替换，失败尝试恢复；Go/包管理器安装走原渠道，不后台强更。校验和不替代发布者签名。</p>
-<p>支持 MCP stdio/Streamable HTTP/旧 SSE 工具，OpenAPI 3.0/3.1 与规范化 Swagger 2.0 JSON/YAML。kin-openapi 解析内部引用、JSON body、query form/deepObject 平面参数、spaceDelimited/pipeDelimited 标量数组、path/header simple 和有界 multipart 内联文本。拒绝外部引用、cookie、Swagger formData、未知 collectionFormat、自定义 dialect、复杂嵌套 URL 序列化及 schema binary 绑定。</p>
+<p>支持 MCP stdio/Streamable HTTP/旧 SSE 工具，OpenAPI 3.0/3.1/3.2 与规范化 Swagger 2.0 JSON/YAML。kin-openapi 解析内部引用、JSON body、query form/deepObject 平面参数、spaceDelimited/pipeDelimited 标量数组及 path/header simple。文件上传遵循对应媒体类型和绑定规则，外部引用、cookie 参数、未知 collectionFormat、自定义 dialect 和复杂嵌套 URL 序列化会返回错误。</p>
 <p>HTTP 参数是常见 curl 风格子集。GraphQL、gRPC、通用 JSON-RPC、SDK 生成与原生 MCP resources/prompts/tasks/subscriptions 未暴露。描述、schema、注解都不证明意图或授权。</p></section></main><footer>skill-cli 中文使用手册 · 示例域名与程序路径按实际部署替换。页面无外部字体、图片或脚本，可离线阅读。</footer></div><div id="status" role="status" aria-live="polite"></div><script>
 let timer;function tell(t){document.getElementById('status').textContent=t;clearTimeout(timer);timer=setTimeout(()=>document.getElementById('status').textContent='',2000)}
 document.querySelectorAll('pre').forEach(pre=>{const code=pre.querySelector('code');if(!code)return;const label=document.createElement('span');label.className='language-label';label.textContent=code.className.includes('powershell')?'PowerShell':code.className.includes('json')?'JSON':'Bash / 通用命令（见正文）';const b=document.createElement('button');b.className='copy';b.textContent='复制';b.type='button';b.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(code.textContent);tell('已复制')}catch{const r=document.createRange();r.selectNodeContents(code);const s=getSelection();s.removeAllRanges();s.addRange(r);tell('文本已选中，请按 Ctrl+C / Cmd+C')}});pre.append(label,b)});

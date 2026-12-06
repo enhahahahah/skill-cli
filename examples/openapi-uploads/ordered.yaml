@@ -1,0 +1,62 @@
+openapi: 3.2.0
+info:
+  title: Ordered multipart upload examples
+  version: '1'
+paths:
+  /uploads/mixed:
+    post:
+      operationId: uploadMixed
+      summary: Upload ordered JSON and PDF parts
+      requestBody:
+        required: true
+        content:
+          multipart/mixed:
+            schema:
+              type: array
+              minItems: 2
+              maxItems: 3
+              prefixItems:
+                - type: object
+                  required: [title]
+                  properties:
+                    title: {type: string}
+                - {}
+              items: {}
+            prefixEncoding:
+              - contentType: application/json
+              - contentType: application/pdf
+            itemEncoding:
+              contentType: application/octet-stream
+      responses:
+        '200': {description: Part digests in wire order}
+  /uploads/related:
+    post:
+      operationId: uploadRelated
+      summary: Upload ordered parts with Content-ID headers
+      requestBody:
+        required: true
+        content:
+          multipart/related:
+            schema:
+              type: array
+              minItems: 2
+              maxItems: 2
+              prefixItems:
+                - type: object
+                  required: [title]
+                  properties:
+                    title: {type: string}
+                - {}
+            prefixEncoding:
+              - contentType: application/json
+                headers:
+                  Content-ID:
+                    required: true
+                    schema: {type: string, const: '<metadata>'}
+              - contentType: application/pdf
+                headers:
+                  Content-ID:
+                    required: true
+                    schema: {type: string, const: '<attachment>'}
+      responses:
+        '200': {description: Part digests and Content-ID headers}

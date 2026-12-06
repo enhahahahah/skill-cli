@@ -21,7 +21,7 @@ type flagSummary struct {
 func capabilitiesCommand(o *options) *cobra.Command {
 	return &cobra.Command{Use: "capabilities [command ...]", Short: "Inspect this executable's interface without reading configuration or connecting", RunE: func(c *cobra.Command, args []string) error {
 		if len(args) == 0 {
-			return printResult(c, o, map[string]any{"schema_version": 1, "version": effectiveVersion(), "modes": []string{"config", "gateway", "catalog"}, "mcp_transports": []string{"stdio", "http", "sse"}, "api_specs": []string{"openapi-3.0", "openapi-3.1", "swagger-2.0"}, "commands": commandSummaries(c.Root())}, nil)
+			return printResult(c, o, map[string]any{"schema_version": 1, "version": effectiveVersion(), "modes": []string{"config", "gateway", "catalog"}, "mcp_transports": []string{"stdio", "http", "sse"}, "api_specs": []string{"openapi-3.0", "openapi-3.1", "openapi-3.2", "swagger-2.0"}, "commands": commandSummaries(c.Root())}, nil)
 		}
 		selected, remaining, err := c.Root().Find(args)
 		if err != nil || len(remaining) != 0 || selected == c.Root() {

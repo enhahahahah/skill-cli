@@ -1,0 +1,19 @@
+{
+  "providers": {
+    "uploads": {
+      "type": "openapi",
+      "url": "http://127.0.0.1:8080",
+      "spec": "uploads.yaml"
+    },
+    "ordered": {
+      "type": "openapi",
+      "url": "http://127.0.0.1:8080",
+      "spec": "ordered.yaml"
+    },
+    "legacyUpload": {
+      "type": "openapi",
+      "url": "http://127.0.0.1:8080",
+      "spec": "swagger.yaml"
+    }
+  }
+}

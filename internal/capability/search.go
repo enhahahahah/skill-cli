@@ -308,6 +308,7 @@ func trigramSimilarity(a, b string) float64 {
 func compactCapability(cap Capability, full bool) Capability {
 	cap.InputSchema = nil
 	cap.OutputSchema = nil
+	cap.RequestBodyOptions = nil
 	if !full {
 		cap.Description = compactDescription(cap.Description, 180)
 		cap.Annotations = nil

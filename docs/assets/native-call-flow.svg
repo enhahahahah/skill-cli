@@ -6,8 +6,8 @@
 <text x="30" y="42" class="title">统一 call：检查与执行一次</text>
 <rect x="30" y="80" width="510" height="110" rx="8" fill="#f4f8fb"/>
 <text x="47" y="111" class="heading">provider.operation</text>
-<text x="47" y="140" class="detail">Schema 参数 / --args 文件</text>
-<text x="47" y="165" class="detail">--dry-run 返回契约摘要</text>
+<text x="47" y="140" class="detail">Schema 参数 / --file 绑定到字段</text>
+<text x="47" y="165" class="detail">--dry-run 返回媒体类型和契约摘要</text>
 <rect x="580" y="80" width="510" height="110" rx="8" fill="#f4f8fb"/>
 <text x="597" y="111" class="heading">provider /path 或完整 URL</text>
 <text x="597" y="140" class="detail">raw curl 风格参数；无操作 schema</text>
@@ -21,7 +21,7 @@
 <path d="M560 390V440" class="line"/>
 <rect x="30" y="440" width="1060" height="95" rx="8" fill="#f4f8fb"/>
 <text x="47" y="471" class="heading">适配器执行一次</text>
-<text x="47" y="500" class="detail">MCP tools/call 或 HTTP；凭据按固定目标解析；拒绝重定向</text>
+<text x="47" y="500" class="detail">MCP tools/call 或 HTTP；OpenAPI 上传按媒体类型编码；凭据绑定目标</text>
 <path d="M560 535V580" class="line"/>
 <rect x="30" y="580" width="1060" height="100" rx="8" fill="#f4f8fb"/>
 <text x="47" y="611" class="heading">结果与错误</text>

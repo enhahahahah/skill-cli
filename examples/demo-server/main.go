@@ -78,6 +78,7 @@ func main() {
 	}
 	mux := http.NewServeMux()
 	registerFileTransferDemo(mux)
+	registerOpenAPIUploadDemo(mux)
 	mux.Handle("/mcp", mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, nil))
 	mux.Handle("/sse", mcp.NewSSEHandler(func(*http.Request) *mcp.Server { return server }, nil))
 	mux.HandleFunc("GET /pets/{id}", func(w http.ResponseWriter, r *http.Request) {

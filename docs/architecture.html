@@ -283,8 +283,8 @@ OS 凭据服务                 # Keyring 与 OAuth 会话
 <text x="30" y="42" class="title">统一 call：检查与执行一次</text>
 <rect x="30" y="80" width="510" height="110" rx="8" fill="#f4f8fb"/>
 <text x="47" y="111" class="heading">provider.operation</text>
-<text x="47" y="140" class="detail">Schema 参数 / --args 文件</text>
-<text x="47" y="165" class="detail">--dry-run 返回契约摘要</text>
+<text x="47" y="140" class="detail">Schema 参数 / --file 绑定到字段</text>
+<text x="47" y="165" class="detail">--dry-run 返回媒体类型和契约摘要</text>
 <rect x="580" y="80" width="510" height="110" rx="8" fill="#f4f8fb"/>
 <text x="597" y="111" class="heading">provider /path 或完整 URL</text>
 <text x="597" y="140" class="detail">raw curl 风格参数；无操作 schema</text>
@@ -298,7 +298,7 @@ OS 凭据服务                 # Keyring 与 OAuth 会话
 <path d="M560 390V440" class="line"/>
 <rect x="30" y="440" width="1060" height="95" rx="8" fill="#f4f8fb"/>
 <text x="47" y="471" class="heading">适配器执行一次</text>
-<text x="47" y="500" class="detail">MCP tools/call 或 HTTP；凭据按固定目标解析；拒绝重定向</text>
+<text x="47" y="500" class="detail">MCP tools/call 或 HTTP；OpenAPI 上传按媒体类型编码；凭据绑定目标</text>
 <path d="M560 535V580" class="line"/>
 <rect x="30" y="580" width="1060" height="100" rx="8" fill="#f4f8fb"/>
 <text x="47" y="611" class="heading">结果与错误</text>
@@ -313,7 +313,44 @@ OS 凭据服务                 # Keyring 与 OAuth 会话
 <p>schema dry-run 校验输入并返回 contractHash/完整契约/invoked:false；expect-contract 在执行前检查一致性。MCP 可以为检查建立连接或启动 stdio，不发业务调用。raw dry-run 只验证路由/文件/输入等约束，没有 schema 契约，不发 HTTP、不发布文件。</p>
 <p>契约包括保守的定义和目标信息，描述变化也可能使摘要变化。摘要不签发权限、冻结远端状态或证明幂等。业务调用不自动重试；超时、断连、任务取消及输出失败可能已有上游效果。</p>
 <h3 id="_4">文件与结果</h3>
-<p>显式本地文件只在 native raw 路径打开，不序列化给远端网关。上传保留普通文件描述符并检查变化；multipart 预计算有界 wire 大小。下载以固定内存块计数/摘要，私有同目录暂存后原子发布，不默认覆盖、不采用远端文件名。</p>
+<p>OpenAPI 上传使用同一份操作定义驱动 describe、dry-run 和 call。Skill Conf 记录 Provider、spec 引用和策略。已安装配置通过快照映射读取原始 spec，解析器从操作的媒体类型、schema 和 encoding 推导文件位置。describe 仅展示当前操作的媒体选择和绑定规则。其结果可随符合缓存条件的 Capability 保存，更新规范时重建。</p>
+<p>CLI 将明确传入的 JSON Pointer 与已打开的常规文件传入原生 Runtime。网关 Request 数据结构无需表达本机文件路径。Runtime 校验 Provider 白名单和契约摘要。OpenAPI 适配器解释文件字段、确定传输表示，复用统一请求构造器处理业务地址、路径、参数和凭据。</p>
+<table>
+<thead>
+<tr>
+<th>请求形态</th>
+<th>规范中的依据</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>原始字节、文本或预制容器</td>
+<td>requestBody.content 的媒体类型与 body schema</td>
+</tr>
+<tr>
+<td>命名 multipart</td>
+<td>properties、数组 items、encoding 与 part 媒体类型</td>
+</tr>
+<tr>
+<td>有序 multipart</td>
+<td>OpenAPI 3.2 的 prefixItems、prefixEncoding、itemEncoding</td>
+</tr>
+<tr>
+<td>JSON、表单、编码文本</td>
+<td>format: byte 或 contentEncoding，结合容器媒体类型</td>
+</tr>
+<tr>
+<td>结构化 XML</td>
+<td>schema 和支持的 xml 映射</td>
+</tr>
+<tr>
+<td>query、path、header</td>
+<td>parameters 的 schema 编码与位置，经过现有参数序列化器</td>
+</tr>
+</tbody>
+</table>
+<p>原始文件和二进制 part 使用有界流。结构化编码受请求预算限制。文件路径、序列化体、上传参数值和凭据不进入上传计划与 trace。Dry-run 组装和校验同一请求，但不发送业务请求。契约摘要包含选定表示与绑定方式，字节内容完整性由传输校验和或业务协议处理。预签名、分片和续传各自依照服务协议组织多次调用。</p>
+<p>文件绑定和手工 HTTP 传输都在本机打开显式指定的文件，并保留普通文件描述符以检查变化。Multipart 在发送前计算完整请求体大小。手工 HTTP 下载以固定内存块计数并计算摘要，使用同目录暂存文件原子发布，默认保护已有文件并由调用方指定文件名。</p>
 <p>output-file 是 JSON 信封，o 是原始下载；二者不混用。字段选择和结果库处理 JSON，仍缓冲且有 max-bytes 上限，不是无界流式 JSON。输出失败必须保留原结果状态、invocation_attempted 与已有恢复 ID，不能诱导模型重新提交 mutation。</p>
 </section><section><h2 id="7">7. 凭据与信任边界</h2>
 <p>HTTP headers 与 stdio env 统一支持固定值、环境引用和 keyring 引用。可信本地还可用命名 command 来源连接现有秘密管理器。远端定义不决定本地秘密来源；配置/规范下载与供应商 API 认证分离。</p>
@@ -424,7 +461,7 @@ OS 凭据服务                 # Keyring 与 OAuth 会话
 <p>serve 在回环绑定一套 Runtime/身份，验证 Host/Origin/token。它复用 MCP 连接，与远端目录的能力发布职责不同。显式启用的通用任务持有 Runtime generation lease；重载时旧任务在旧 generation 完成，pending 租约和 worker 有界。</p>
 <p>任务仅内存保存，重启未知、不补发。follow 观察原 ID，总 timeout 限制整个等待；单次 wait-timeout 不延长总时限。取消/断连/unknown 不证明上游未执行。原始文件路径不交给任务或网关打开。通用任务不是原生 MCP Tasks。</p>
 </section><section><h2 id="9">9. 支持范围与验证</h2>
-<p>MCP 使用官方 Go SDK：stdio、Streamable HTTP、旧 SSE 的工具发现/调用。OpenAPI 使用 kin-openapi 支持 3.0/3.1 及规范化 Swagger 2.0；内部引用、JSON 和受支持参数序列化走同一校验路径。GraphQL、gRPC、通用 JSON-RPC、SDK 生成和原生 MCP resources/prompts/tasks/subscriptions 尚未暴露。</p>
+<p>MCP 使用官方 Go SDK，支持 stdio、Streamable HTTP 和旧 SSE 的工具发现与调用。OpenAPI 使用 kin-openapi 解析 3.0、3.1、3.2 和已规范化的 Swagger 2.0。支持内部引用、JSON、所列参数序列化和上传格式。3.2 的有序 multipart 由上传模块解析。GraphQL、gRPC、通用 JSON-RPC、SDK 生成和原生 MCP resources/prompts/tasks/subscriptions 尚未暴露。</p>
 <p>重要验证包括：隔离配置与 profile 不串源，导入失败不破坏旧定义，离线公共目录不连接，敏感来源不持久化，名称建议不代执行，schema ID 不降级，完整 URL 不继承秘密，dry-run 零业务调用，输入/契约失败零执行，实际断连单次请求，文件预算/权限/原子覆盖与错误完整性。</p>
 <p>基准需区分发现召回/排序精度、业务参数/结果正确率、总模型 token 和实际调用次数。字段选择只将选中内容交给模型时才节约上下文；本机索引不是业务成功证明。</p></section></main><footer>原生 CLI 与可选目录 · <a href="technical-design.zh-CN.md">Markdown 原文</a> · 图示已内嵌，无外部字体、图片或脚本依赖，可离线阅读。</footer></div><dialog id="zoom-dialog" aria-label="放大图示"><button class="close" type="button">关闭 · Esc</button><img alt=""></dialog><div id="notice" role="status" aria-live="polite"></div><script>
 const modal=document.getElementById('zoom-dialog'),img=modal.querySelector('img');document.querySelectorAll('.zoom').forEach(b=>b.addEventListener('click',()=>{const svg=b.parentElement.querySelector('svg');img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg.outerHTML);img.alt=svg.querySelector('title')?.textContent||'架构与交互图';modal.showModal()}));modal.querySelector('.close').addEventListener('click',()=>modal.close());modal.addEventListener('close',()=>img.removeAttribute('src'));
