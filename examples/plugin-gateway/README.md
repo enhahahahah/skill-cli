@@ -37,11 +37,11 @@ go run ./examples/plugin-gateway
 ```bash
 export SKILL_GATEWAY_TOKEN=local-demo-token-0123456789
 skill-cli catalog use http://127.0.0.1:8788/api/v1/skills --token-env SKILL_GATEWAY_TOKEN
-skill-cli search add
-skill-cli list demo
-skill-cli describe demo.add
-skill-cli call demo.add a=2 b=3
-skill-cli call demo.echo text=hello
+skill-cli --catalog http://127.0.0.1:8788/api/v1/skills search add
+skill-cli --catalog http://127.0.0.1:8788/api/v1/skills list demo
+skill-cli --catalog http://127.0.0.1:8788/api/v1/skills describe demo.add
+skill-cli --catalog http://127.0.0.1:8788/api/v1/skills call demo.add a=2 b=3
+skill-cli --catalog http://127.0.0.1:8788/api/v1/skills call demo.echo text=hello
 ```
 
 **PowerShell：**
@@ -49,16 +49,16 @@ skill-cli call demo.echo text=hello
 ```powershell
 $env:SKILL_GATEWAY_TOKEN = 'local-demo-token-0123456789'
 skill-cli catalog use http://127.0.0.1:8788/api/v1/skills --token-env SKILL_GATEWAY_TOKEN
-skill-cli search add
-skill-cli list demo
-skill-cli describe demo.add
-skill-cli call demo.add a=2 b=3
-skill-cli call demo.echo text=hello
+skill-cli --catalog http://127.0.0.1:8788/api/v1/skills search add
+skill-cli --catalog http://127.0.0.1:8788/api/v1/skills list demo
+skill-cli --catalog http://127.0.0.1:8788/api/v1/skills describe demo.add
+skill-cli --catalog http://127.0.0.1:8788/api/v1/skills call demo.add a=2 b=3
+skill-cli --catalog http://127.0.0.1:8788/api/v1/skills call demo.echo text=hello
 ```
 
 加法结果的 `data` 为 `{"sum":5}`，echo 为 `{"text":"hello"}`。加 `--pretty` 可以格式化 JSON。演示结束后执行 `skill-cli catalog clear`，清除保存的演示目录选择。
 
-这里使用 **catalog use** 连接 `/api/v1/skills`。`--gateway` 用于连接 `skill-cli serve` 的 `/v1/invoke`，是另一套本机执行接口。
+这里使用 **catalog use** 保存 `/api/v1/skills` 的目录鉴权设置；每条发现与调用命令仍通过 `--catalog` 显式选择该目录，不加时命令读取本机已安装的 Provider。`--gateway` 用于连接 `skill-cli serve` 的 `/v1/invoke`，是另一套本机执行接口。
 
 ## 3. 服务端处理顺序
 

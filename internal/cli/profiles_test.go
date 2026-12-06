@@ -177,6 +177,7 @@ func (s *profileStore) Delete(k string) error        { return s.values.Delete(k)
 
 func TestProfilesOAuthSessionAndRuntimeIsolation(t *testing.T) {
 	t.Setenv("SKILL_CLI_HOME", t.TempDir())
+	t.Setenv("SKILL_CLI_CACHE_DIR", t.TempDir())
 	mustProfile(t, "config", "profiles", "create", "a")
 	mustProfile(t, "config", "profiles", "create", "b")
 	var auth string

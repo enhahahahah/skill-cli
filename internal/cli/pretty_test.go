@@ -10,6 +10,7 @@ import (
 )
 
 func TestPrettyProviderListAndOAuthStatus(t *testing.T) {
+	t.Setenv("SKILL_CLI_CACHE_DIR", t.TempDir())
 	path := filepath.Join(t.TempDir(), "config.json")
 	if e := os.WriteFile(path, []byte(`{"providers":{"docs":{"type":"mcp","transport":"http","url":"https://mcp.example.com/mcp","oauth":{}}}}`), 0600); e != nil {
 		t.Fatal(e)

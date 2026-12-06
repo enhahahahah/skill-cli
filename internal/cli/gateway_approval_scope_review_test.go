@@ -18,8 +18,7 @@ func TestReviewApprovalSecretNeverLeaksThroughAutomaticRevisionReload(t *testing
 		t.Run(reflected, func(t *testing.T) {
 			home := t.TempDir()
 			t.Setenv("SKILL_CLI_HOME", home)
-			t.Setenv("XDG_CACHE_HOME", home)
-			t.Setenv("LOCALAPPDATA", home)
+			t.Setenv("SKILL_CLI_CACHE_DIR", home)
 			const approval = "automatic-reload-approval-secret-sentinel"
 			var invoked atomic.Bool
 			var posts, gets atomic.Int32

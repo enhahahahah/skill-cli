@@ -3,10 +3,12 @@ package catalog_test
 import (
 	"context"
 	"encoding/json"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -324,5 +326,39 @@ func TestConcurrentCachePublication(t *testing.T) {
 	wg.Wait()
 	if full.Load() != 1 {
 		t.Fatal("cache publication/revalidation was not serialized", full.Load())
+	}
+}
+
+func TestDefaultCacheDirectoryFollowsRelocatedCacheRoot(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("ETag", `"r7"`)
+		w.Header().Set("X-Skill-Visibility-ID", "view-a")
+		w.Write([]byte(skillBody))
+	}))
+	defer srv.Close()
+	root := t.TempDir()
+	t.Setenv("SKILL_CLI_CACHE_DIR", root)
+	c, e := catalog.New(catalog.Options{BaseURL: srv.URL + "/api/v1/skills", Token: "synthetic"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = c.Get(context.Background(), "demo"); e != nil {
+		t.Fatal(e)
+	}
+	var published []string
+	filepath.WalkDir(root, func(path string, d fs.DirEntry, e error) error {
+		if e == nil && !d.IsDir() && d.Name() == "current.json" {
+			published = append(published, path)
+		}
+		return nil
+	})
+	if len(published) != 1 {
+		t.Fatal("cache was not published under the relocated root", published)
+	}
+	if runtime.GOOS != "windows" {
+		info, e := os.Stat(published[0])
+		if e != nil || info.Mode().Perm() != 0600 {
+			t.Fatal("catalog cache is not private", info, e)
+		}
 	}
 }

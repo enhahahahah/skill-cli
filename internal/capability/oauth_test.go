@@ -48,6 +48,7 @@ func (s *oauthStore) Delete(k string) error {
 }
 
 func TestOAuthRuntimeIsNoninteractiveAndNeverReplaysRejectedCall(t *testing.T) {
+	t.Setenv("SKILL_CLI_CACHE_DIR", t.TempDir())
 	for _, transport := range []string{"http", "sse"} {
 		t.Run(transport, func(t *testing.T) { testOAuthTransport(t, transport) })
 	}

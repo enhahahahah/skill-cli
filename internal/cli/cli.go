@@ -59,8 +59,31 @@ type options struct {
 	proxy, noProxy                                    string
 }
 
+// interruptContext turns Ctrl+C into ordinary context cancellation. Go 1.26
+// cancels signal.NotifyContext with a signal-specific cause, which downstream
+// checks for context.Canceled would report as a request error such as
+// INVALID_ARGUMENT instead of CANCELLED.
+func interruptContext() (context.Context, context.CancelFunc) {
+	signals, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, cancel := context.WithCancel(context.WithoutCancel(signals))
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		select {
+		case <-signals.Done():
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	return ctx, func() {
+		stop()
+		cancel()
+		<-done
+	}
+}
+
 func Run() int {
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, cancel := interruptContext()
 	defer cancel()
 	root := NewCommand()
 	if command, err := root.ExecuteContextC(ctx); err != nil {
@@ -82,7 +105,7 @@ func Run() int {
 	return 0
 }
 func NewCommand() *cobra.Command {
-	return newCommandWithStore(credentials.OSStore{})
+	return newCommandWithStore(credentials.DefaultStore())
 }
 func newCommandWithStore(store credentials.Store) *cobra.Command {
 	o := &options{credentialStore: store}

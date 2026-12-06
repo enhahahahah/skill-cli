@@ -1,7 +1,8 @@
 """Compiled CLI credential checks against a local HTTP fixture.
 
 No provider account or real user secret is read. --keyring additionally creates,
-rotates and deletes one randomly named synthetic OS keyring item.
+rotates and deletes one randomly named synthetic item in the secret store: the
+OS keyring, or owner-only files when SKILL_CLI_SECRET_STORE=file is set.
 """
 import argparse
 import json
@@ -9,16 +10,19 @@ import os
 import pathlib
 import secrets
 import subprocess
+import sys
 import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
+
+from keychain_fixture import add_keychain_argument,keychain_from_argv
 
 ROOT=pathlib.Path(__file__).resolve().parent.parent
 CLI=ROOT/'bin'/('skill-cli.exe' if os.name=='nt' else 'skill-cli')
 FLAGS={'creationflags':subprocess.CREATE_NO_WINDOW} if os.name=='nt' else {}
 
 def main():
-    parser=argparse.ArgumentParser();parser.add_argument('--keyring',action='store_true',help='Exercise the real OS keyring with one disposable synthetic item');args=parser.parse_args()
+    parser=argparse.ArgumentParser();parser.add_argument('--keyring',action='store_true',help='Exercise the real OS keyring with one disposable synthetic item');add_keychain_argument(parser);args=parser.parse_args()
     alias='smoke-'+secrets.token_hex(12);initial='synthetic-'+secrets.token_urlsafe(24);rotated='synthetic-'+secrets.token_urlsafe(24)
     env=dict(os.environ,SKILL_CLI_SMOKE_SECRET=initial);expected=[initial];calls=[];cases=[]
     class Handler(BaseHTTPRequestHandler):
@@ -40,6 +44,7 @@ def main():
         cases.append(case);return output
     try:
         with tempfile.TemporaryDirectory(prefix='skill-cli-credentials-') as temp:
+            env.update(SKILL_CLI_HOME=temp,SKILL_CLI_CACHE_DIR=temp)
             cfg=pathlib.Path(temp)/'providers.json'
             source={'source':'keyring'} if args.keyring else {'source':'env','env':'SKILL_CLI_SMOKE_SECRET'}
             cfg.write_text(json.dumps({'credentials':{alias:source},'providers':{'fixture':{'type':'http','url':'http://127.0.0.1:'+str(server.server_port),'headers':{'Authorization':'Bearer ${keyring:'+alias+'}' if args.keyring else 'Bearer ${SKILL_CLI_SMOKE_SECRET}'}}}}),encoding='utf-8')
@@ -67,6 +72,7 @@ def main():
             result=subprocess.run([str(CLI),'auth','delete',alias],capture_output=True,text=True,encoding='utf-8',timeout=20,env=env,**FLAGS)
             if result.returncode:raise RuntimeError('Disposable keyring item cleanup failed: '+alias)
         server.shutdown();server.server_close();thread.join(timeout=2)
-    print(json.dumps({'ok':True,'backend':'OS keyring' if args.keyring else 'environment','cases':cases,'provider_requests':len(calls),'secrets_in_output':False,'temporary_keyring_item_removed':True if args.keyring else None}))
+    print(json.dumps({'ok':True,'backend':('file store' if os.environ.get('SKILL_CLI_SECRET_STORE','').lower()=='file' else 'OS keyring') if args.keyring else 'environment','cases':cases,'provider_requests':len(calls),'secrets_in_output':False,'temporary_keyring_item_removed':True if args.keyring else None}))
 
-if __name__=='__main__':main()
+if __name__=='__main__':
+    with keychain_from_argv(sys.argv[1:]):main()

@@ -1,4 +1,5 @@
-"""Compiled CLI OAuth catalog fixture. Uses a unique temporary profile/home and OS keyring.
+"""Compiled CLI OAuth catalog fixture. Uses a unique temporary profile/home and, by default,
+the OS keyring; --secret-store file keeps the session in owner-only files instead.
 No real provider credentials, external network, browser, or production identity server.
 """
 import argparse
@@ -6,16 +7,21 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import threading
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs
 
+from keychain_fixture import add_keychain_argument, keychain_from_argv
+
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("binary")
+    parser.add_argument("--secret-store", choices=["keyring", "file"], default="keyring", help="where the OAuth session is kept")
+    add_keychain_argument(parser)
     args = parser.parse_args()
     binary = str(Path(args.binary).resolve())
     state = {"refreshes": 0, "posts": 0, "revokes": 0, "reject": False}
@@ -73,7 +79,10 @@ def main():
     calls = 0
     with tempfile.TemporaryDirectory(prefix="skill-cli-catalog-oauth-") as home:
         env = os.environ.copy()
-        env.update(SKILL_CLI_HOME=home, XDG_CACHE_HOME=home, LOCALAPPDATA=home)
+        env.update(SKILL_CLI_HOME=home, SKILL_CLI_CACHE_DIR=home)
+        if args.secret_store == "file":
+            env["SKILL_CLI_SECRET_STORE"] = "file"
+        secrets = Path(home)/"secrets"
         def run(*argv, ok=True):
             nonlocal calls
             calls += 1
@@ -91,6 +100,11 @@ def main():
             run("catalog", "auth", "discover")
             run("catalog", "auth", "status")
             run("catalog", "auth", "login", "--device", "--login-timeout", "10s")
+            if args.secret_store == "file":
+                stored = [path for path in secrets.iterdir()]
+                assert stored, "login did not save the session in the file store"
+                if os.name != "nt":  # Windows protects the files with an ACL instead of a mode.
+                    assert all(path.stat().st_mode & 0o777 == 0o600 for path in stored), "session files are not owner-only"
             run("--catalog", resource, "search", "math", "--limit", "1")
             run("--catalog", resource, "describe", "demo.add")
             run("--catalog", resource, "call", "demo.add")
@@ -101,17 +115,22 @@ def main():
             run("catalog", "auth", "logout", "--revoke")
             assert state["revokes"] == 2
             assert run("catalog", "auth", "status")["data"]["state"] == "logged_out"
-            for path in Path(home).rglob("*"):
-                if path.is_file():
-                    body = path.read_bytes()
-                    for secret in (b"synthetic-catalog-A", b"synthetic-catalog-B", b"synthetic-catalog-refresh", b"synthetic-hidden-device"):
-                        assert secret not in body, "secret persisted outside OS keyring"
+            if args.secret_store == "file":
+                assert not list(secrets.iterdir()), "logout left session files behind"
+            else:
+                for path in Path(home).rglob("*"):
+                    if path.is_file():
+                        body = path.read_bytes()
+                        for secret in (b"synthetic-catalog-A", b"synthetic-catalog-B", b"synthetic-catalog-refresh", b"synthetic-hidden-device"):
+                            assert secret not in body, "secret persisted outside OS keyring"
         finally:
             subprocess.run([binary, "catalog", "auth", "logout"], env=env, capture_output=True, timeout=15)
             server.shutdown()
             server.server_close()
             thread.join(timeout=5)
-    print(f"PASS: {calls} compiled catalog OAuth calls; device consent, real OS keyring, refresh, three APIs, 401 no replay, revoke, no plaintext")
+    print(f"PASS: {calls} compiled catalog OAuth calls; device consent, {args.secret_store} secret store, refresh, three APIs, 401 no replay, revoke, "
+          + ("session removed on logout" if args.secret_store == "file" else "no plaintext"))
 
 if __name__ == "__main__":
-    main()
+    with keychain_from_argv(sys.argv[1:]):
+        main()

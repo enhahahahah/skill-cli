@@ -12,8 +12,7 @@ import (
 
 func TestCatalogSourceDirectoryDoesNotImportOrInvoke(t *testing.T) {
 	t.Setenv("SKILL_CLI_HOME", t.TempDir())
-	t.Setenv("LOCALAPPDATA", t.TempDir())
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("SKILL_CLI_CACHE_DIR", t.TempDir())
 	var gets, posts, sources atomic.Int32
 	source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		sources.Add(1)

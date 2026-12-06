@@ -43,7 +43,7 @@ def main():
             'issues':{'type':'openapi','spec':str(ROOT/'examples/issues-api.json'),'url':base},
         }}
         path=tmp/'config.json';path.write_text(json.dumps(config),encoding='utf-8')
-        env=dict(os.environ,SKILL_CLI_GATEWAY_TOKEN=secrets.token_urlsafe(32))
+        env=dict(os.environ,SKILL_CLI_GATEWAY_TOKEN=secrets.token_urlsafe(32),SKILL_CLI_HOME=str(tmp/'home'))
         server=subprocess.Popen([str(DEMO),'--listen',base.removeprefix('http://')],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,**flags)
         service=None;rows=[]
         try:

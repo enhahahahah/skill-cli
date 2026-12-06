@@ -11,6 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/wolvever/skill-cli/internal/capability"
+	"github.com/wolvever/skill-cli/internal/hostutil"
 	"github.com/wolvever/skill-cli/internal/outputs"
 	"github.com/wolvever/skill-cli/internal/resultstore"
 	"github.com/wolvever/skill-cli/internal/taskqueue"
@@ -78,11 +79,9 @@ func resultStore(o *options) (*resultstore.Store, error) {
 	base := os.Getenv("SKILL_CLI_HOME")
 	if base == "" {
 		var e error
-		base, e = os.UserCacheDir()
-		if e != nil {
+		if base, e = hostutil.CacheRoot(); e != nil {
 			return nil, e
 		}
-		base = filepath.Join(base, "skill-cli")
 	}
 	ttl, quota := o.resultTTL, o.resultQuota
 	if ttl == 0 {

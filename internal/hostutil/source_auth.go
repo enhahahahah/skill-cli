@@ -71,7 +71,7 @@ func NewSourceAccess(bindings map[string]SourceBinding, store credentials.Store)
 	}
 	a := &SourceAccess{bindings: map[string]SourceBinding{}, store: store}
 	if a.store == nil {
-		a.store = credentials.OSStore{}
+		a.store = credentials.DefaultStore()
 	}
 	for origin, b := range bindings {
 		if err := ValidateSourceBinding(origin, b); err != nil {

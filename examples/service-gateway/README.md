@@ -241,7 +241,7 @@ node --test dingtalk-memory.test.mjs
 真实只读测试在仓库根目录运行。先把本模块编译到 `bin/service-gateway`（Windows 加 `.exe`），再执行：
 
 ```bash
-python scripts/service_gateway_live.py --only github.get_me,feishu_app.tenant_v2_tenant_query,dingtalk.getDepartmentDetail
+python3 scripts/service_gateway_live.py --only github.get_me,feishu_app.tenant_v2_tenant_query,dingtalk.getDepartmentDetail
 ```
 
 脚本生成两条临时本地网关令牌、启动并清理自己的两个进程，仅报告状态、基本结果检查、耗时，不输出账号资料、正文、令牌或 vendor 日志。需要上述依赖与凭据。默认 CI 不访问真实服务。

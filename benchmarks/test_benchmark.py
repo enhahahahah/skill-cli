@@ -1,4 +1,5 @@
 """Harness tests use fake model responses; they are never model benchmark results."""
+import ast
 import copy
 import json
 import pathlib
@@ -6,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from harness import BENCH,Peer,ReplayMetrics,cli,replay
+from harness import BENCH,ROOT,Peer,ReplayMetrics,cli,replay
 from metrics import aggregate,paired_bootstrap,selection
 from model_runner import API,BudgetExceeded,cli_dispatch,episode,summarize
 
@@ -107,5 +108,15 @@ class ReplayAndRunnerTest(unittest.TestCase):
                 return {'choices':[{'message':{'role':'assistant','content':None,'tool_calls':[{'id':'1','function':{'name':'discover','arguments':'{"query":"echo"}'}}]}}]},dict(input_tokens=100,cached_input_tokens=0,output_tokens=10,reasoning_tokens=0,usd=.001)
         with tempfile.TemporaryDirectory() as tmp,replay(self.snapshot,tmp) as cfg,Peer(cfg) as peer:
             row=episode(Fake(),'native_progressive',dict(id='test',group='exact',prompt='Select echo',gold_tools=['fixture.echo']),self.snapshot['catalogs']['fixture'],peer,cfg);self.assertEqual(row['usage']['input_tokens'],100);self.assertEqual(row['usage']['usd'],.001);self.assertIn('BudgetExceeded',row['error'])
+
+class PythonCompatibilityTest(unittest.TestCase):
+    def test_scripts_stay_runnable_on_python_39(self):
+        # macOS ships Python 3.9, where Path.write_text/read_text accept no newline argument.
+        offenders=[]
+        for folder in ['scripts','benchmarks','docs']:
+            for path in sorted((ROOT/folder).rglob('*.py')):
+                for node in ast.walk(ast.parse(path.read_text(encoding='utf-8'))):
+                    if isinstance(node,ast.Call) and isinstance(node.func,ast.Attribute) and node.func.attr in {'write_text','read_text'} and any(k.arg=='newline' for k in node.keywords):offenders.append(f'{path.relative_to(ROOT)}:{node.lineno}')
+        self.assertEqual(offenders,[])
 
 if __name__=='__main__':unittest.main()

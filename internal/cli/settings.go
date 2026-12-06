@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/gofrs/flock"
+	"github.com/wolvever/skill-cli/internal/credentials"
 	"github.com/wolvever/skill-cli/internal/hostutil"
 	"github.com/wolvever/skill-cli/internal/oauthclient"
 )
@@ -30,14 +31,9 @@ type settings struct {
 }
 
 func settingsPath() (string, error) {
-	base := os.Getenv("SKILL_CLI_HOME")
-	if base == "" {
-		var e error
-		base, e = os.UserConfigDir()
-		if e != nil {
-			return "", e
-		}
-		base = filepath.Join(base, "skill-cli")
+	base, e := credentials.SettingsRoot()
+	if e != nil {
+		return "", e
 	}
 	return filepath.Join(base, "settings.json"), nil
 }

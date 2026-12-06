@@ -103,8 +103,8 @@ func catalogAuthTestHome(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("SKILL_CLI_HOME", home)
-	t.Setenv("XDG_CACHE_HOME", home)
-	t.Setenv("LOCALAPPDATA", home)
+	// macOS ignores XDG_CACHE_HOME and LOCALAPPDATA; this knob works on every OS.
+	t.Setenv("SKILL_CLI_CACHE_DIR", home)
 	return home
 }
 func catalogAuthRun(t *testing.T, store testStore, args ...string) (string, error) {

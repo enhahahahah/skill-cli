@@ -121,11 +121,11 @@ func New(o Options) (*Client, error) {
 		return nil, fault("INVALID_ARGUMENT", "invalid catalog byte limit", "Use a byte limit between 1 and 1073741824.")
 	}
 	if o.CacheDir == "" {
-		root, err := os.UserCacheDir()
+		root, err := hostutil.CacheRoot()
 		if err != nil {
 			return nil, fault("CONFIG_ERROR", "cannot locate catalog cache directory", "Configure a writable cache directory.")
 		}
-		o.CacheDir = filepath.Join(root, "skill-cli", "registries")
+		o.CacheDir = filepath.Join(root, "registries")
 	}
 	var h http.Client
 	if o.Client != nil {

@@ -34,6 +34,7 @@ func TestReviewBoundedStoredReceiptRetainsGatewayInvocationID(t *testing.T) {
 
 func TestReviewStaleContractNeverReadsApprovalCredential(t *testing.T) {
 	t.Setenv("SKILL_CLI_HOME", t.TempDir())
+	t.Setenv("SKILL_CLI_CACHE_DIR", t.TempDir())
 	t.Setenv("REVIEW_CATALOG_TOKEN", "temporary-broker-token")
 	store := &approvalScopeStore{}
 	posts := 0

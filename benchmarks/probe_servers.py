@@ -35,5 +35,5 @@ def main():
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
         for row in pool.map(probe,CANDIDATES):
             rows.append(row);print(row['name'],row['ok'],len(row.get('tools',[])),row.get('error'),flush=True)
-    (BENCH/'artifacts/server-probes-10.json').write_text(json.dumps(dict(captured_at=datetime.datetime.now(datetime.timezone.utc).isoformat(),method='one public unauthenticated MCP tools/list per candidate; no tools invoked',rows=rows),indent=2)+'\n',encoding='utf-8',newline='\n')
+    (BENCH/'artifacts/server-probes-10.json').write_bytes((json.dumps(dict(captured_at=datetime.datetime.now(datetime.timezone.utc).isoformat(),method='one public unauthenticated MCP tools/list per candidate; no tools invoked',rows=rows),indent=2)+'\n').encode('utf-8'))
 if __name__=='__main__':main()

@@ -31,3 +31,18 @@ func AtomicWrite(path string, data []byte, mode os.FileMode) error {
 	}
 	return os.Rename(name, path)
 }
+
+// CacheRoot is the per-user directory for catalog caches, OAuth locks and
+// stored results. SKILL_CLI_CACHE_DIR relocates it; macOS has no standard
+// environment variable for the user cache directory. Processes that refresh
+// one OAuth session must share this directory, because its lock lives here.
+func CacheRoot() (string, error) {
+	if base := os.Getenv("SKILL_CLI_CACHE_DIR"); base != "" {
+		return base, nil
+	}
+	root, err := os.UserCacheDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(root, "skill-cli"), nil
+}

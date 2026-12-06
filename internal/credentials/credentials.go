@@ -19,6 +19,10 @@ import (
 const Service = "skill-cli"
 const MaxSecretBytes = 64 << 10
 
+// MaxStoredBytes bounds every stored item, in the OS keyring and in the file
+// store alike, so behavior does not depend on the selected backend.
+const MaxStoredBytes = 2560
+
 type Definition struct {
 	Source  string   `json:"source"`
 	Env     string   `json:"env,omitempty"`
@@ -70,7 +74,7 @@ type OSStore struct{}
 func (OSStore) Get(name string) (string, error) { return keyring.Get(Service, name) }
 func (OSStore) Set(name, value string) error {
 	// Keep items portable and below macOS security's interactive command limit.
-	if len(value) > 2560 {
+	if len(value) > MaxStoredBytes {
 		return keyring.ErrSetDataTooBig
 	}
 	return keyring.Set(Service, name, value)
@@ -78,11 +82,15 @@ func (OSStore) Set(name, value string) error {
 func (OSStore) Delete(name string) error { return keyring.Delete(Service, name) }
 
 func backendError(err error) error {
+	var own *Error
+	if errors.As(err, &own) {
+		return err
+	}
 	if errors.Is(err, keyring.ErrNotFound) {
-		return failure("CREDENTIAL_NOT_FOUND", "credential not found in the OS keyring", "Store it with skill-cli auth set NAME --stdin, or use an env/command source on a headless host.")
+		return failure("CREDENTIAL_NOT_FOUND", "credential not found in the secret store", "Store it with skill-cli auth set NAME --stdin, or use an env/command source on a headless host.")
 	}
 	if errors.Is(err, keyring.ErrSetDataTooBig) {
-		return failure("INVALID_ARGUMENT", "credential exceeds the OS keyring item limit", "Stored tokens are limited to 2560 bytes for portability; use an env or command source for larger values.")
+		return failure("INVALID_ARGUMENT", "credential exceeds the stored item limit", "Stored tokens are limited to 2560 bytes for portability; use an env or command source for larger values.")
 	}
 	return failure("CREDENTIAL_STORE_UNAVAILABLE", "OS credential store is unavailable or locked", "Unlock the OS keyring, or configure an env/command source; no plaintext fallback is used.")
 }
@@ -109,12 +117,12 @@ type Resolver struct {
 
 func New(defs map[string]Definition, store Store) *Resolver {
 	if store == nil {
-		store = OSStore{}
+		store = DefaultStore()
 	}
 	return &Resolver{defs, store}
 }
 
-// StoreBackend shares the trusted host's configured OS store with the separate
+// StoreBackend shares the trusted host's configured secret store with the separate
 // OAuth session manager. It never exports credentials through CLI or gateway.
 func (r *Resolver) StoreBackend() Store { return r.store }
 func (r *Resolver) Resolve(ctx context.Context, name string) (string, error) {

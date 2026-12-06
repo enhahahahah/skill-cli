@@ -7,9 +7,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -319,5 +322,80 @@ func TestBindingAndLockCancellation(t *testing.T) {
 	_, e = m.Token(ctx)
 	if !errors.Is(e, context.DeadlineExceeded) {
 		t.Fatal(e)
+	}
+}
+
+func TestDefaultLockDirectoryFollowsRelocatedCacheRoot(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("SKILL_CLI_CACHE_DIR", root)
+	m, e := New("https://mcp.example.com/mcp", "test", Config{Scopes: []string{"read"}}, &memoryStore{values: map[string]string{}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	unlock, e := m.lock(context.Background())
+	if e != nil {
+		t.Fatal(e)
+	}
+	unlock()
+	var locks []string
+	filepath.WalkDir(root, func(path string, d fs.DirEntry, e error) error {
+		if e == nil && !d.IsDir() && d.Name() == m.key+".lock" {
+			locks = append(locks, path)
+		}
+		return nil
+	})
+	if len(locks) != 1 {
+		t.Fatal("OAuth lock was not created under the relocated root", locks)
+	}
+}
+
+// A later process, such as a gateway, must find the session where the login
+// left it without any OS keyring: login, refresh rotation and logout all use
+// the same file store.
+func TestLoginRefreshAndLogoutThroughFileStore(t *testing.T) {
+	f := newFixture(t)
+	dir := t.TempDir()
+	store := credentials.FileStore{Dir: filepath.Join(dir, "settings", "secrets")}
+	config := Config{Scopes: []string{"read"}}
+	login, e := New(f.server.URL+"/mcp", "test", config, store)
+	if e != nil {
+		t.Fatal(e)
+	}
+	login.lockDir = filepath.Join(dir, "oauth-locks")
+	ctx := context.Background()
+	if e = login.Login(ctx, "http://127.0.0.1:7332/oauth/callback", f.fetch(t, nil)); e != nil {
+		t.Fatal(e)
+	}
+	later, e := New(f.server.URL+"/mcp", "test", config, store)
+	if e != nil {
+		t.Fatal(e)
+	}
+	later.lockDir = login.lockDir
+	if status, e := later.Status(ctx); e != nil || status.State != "ready" || !status.Refreshable {
+		t.Fatal("a second process did not find the stored session", status, e)
+	}
+	expired, e := later.load()
+	if e != nil {
+		t.Fatal(e)
+	}
+	expired.Token.Expiry = time.Now().Add(-time.Hour)
+	if e = later.save(expired); e != nil {
+		t.Fatal(e)
+	}
+	if token, e := later.Token(ctx); e != nil || token != "access-2" || f.refreshes.Load() != 1 {
+		t.Fatal("refresh through the file store failed", token, e)
+	}
+	rotated, e := login.load()
+	if e != nil || rotated.Token.RefreshToken != "refresh-2" {
+		t.Fatal("rotated refresh token was not persisted", e)
+	}
+	if e = later.Logout(ctx); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = login.Token(ctx); e == nil {
+		t.Fatal("logout left a usable session behind")
+	}
+	if entries, e := os.ReadDir(store.Dir); e != nil || len(entries) != 0 {
+		t.Fatal("logout left session files behind", entries, e)
 	}
 }

@@ -57,6 +57,22 @@ jobs:
         run: python scripts/catalog_smoke.py
       - if: runner.os == 'Windows'
         run: python scripts/catalog_oauth_smoke.py bin/skill-cli.exe
+      - if: runner.os == 'macOS'
+        name: Keyring smokes against the macOS Keychain (disposable default keychain)
+        run: |
+          python scripts/credential_smoke.py --keyring --isolated-keychain
+          python scripts/catalog_smoke.py --isolated-keychain
+          python scripts/catalog_oauth_smoke.py bin/skill-cli --isolated-keychain
+      - if: runner.os == 'macOS'
+        name: macOS integration points (private file modes, completion, Gatekeeper, launchd limits)
+        run: python scripts/macos_smoke.py --isolated-keychain
+      - name: File secret store on every platform (no OS keyring involved)
+        env:
+          SKILL_CLI_SECRET_STORE: file
+        run: |
+          python scripts/credential_smoke.py --keyring
+          python scripts/catalog_smoke.py
+          python scripts/catalog_oauth_smoke.py bin/skill-cli${{ runner.os == 'Windows' && '.exe' || '' }} --secret-store file
       - if: runner.os == 'Linux'
         run: go test -race ./...
       - if: runner.os == 'Linux'

@@ -40,6 +40,16 @@ export PATH="$HOME/.local/bin:$PATH"
 
 PATH 设置只影响当前终端；需要持久生效时，将对应的 export 放入自己的 shell 启动配置。下载目录保留原始发行文件与校验清单，可供核对。
 
+### macOS：浏览器下载与 Gatekeeper
+
+上面的 curl 下载不带 quarantine 属性，可以直接运行。用浏览器下载时文件会带上该属性，`install` 会把它一并复制到新文件，Gatekeeper 会在首次运行时拦截未公证的程序。安装后、首次运行前移除该属性：
+
+```bash
+xattr -d com.apple.quarantine "$HOME/.local/bin/skill-cli"
+```
+
+如果 macOS 已经拦截过一次运行，对同一个文件移除属性仍不能解除；重新从下载文件安装到另一个文件名或另一个目录，再执行上面的命令。`skill-cli upgrade` 下载的替换程序不带该属性，不受影响。
+
 ## PowerShell：Windows
 
 以下命令以 Windows x64 为例；ARM64 改用 `skill-cli_windows_arm64.exe`。

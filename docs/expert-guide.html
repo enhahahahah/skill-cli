@@ -303,7 +303,8 @@ skill-cli --config github.json call github /user
 skill-cli auth set github --from-env NEW_GITHUB_TOKEN --replace
 skill-cli auth delete github
 </code></pre>
-<p>github 是自选别名，配置与存储同名即可。跨平台使用 Windows Credential Manager、macOS Keychain、Linux/BSD Secret Service；不可用不降级明文。同 OS 用户仍可能访问，不是隔离边界。</p>
+<p>github 是自选别名，配置与存储同名即可。跨平台使用 Windows Credential Manager、macOS Keychain、Linux/BSD Secret Service；不可用时不自动降级为明文文件。同 OS 用户仍可能访问，不是隔离边界。</p>
+<p>钥匙串不可用时，设置环境变量 <code>SKILL_CLI_SECRET_STORE=file</code>：Keyring 引用、<code>auth set</code> 保存的凭据和 OAuth 会话改存到设置目录下的 <code>secrets/</code>（macOS 为 <code>~/Library/Application Support/skill-cli/secrets</code>），每项一个仅当前用户可读写的明文文件，不访问系统钥匙串。保护只来自文件权限，备份和同步工具可能复制这些文件；该变量需要在每个使用凭据的进程中设置，取值错误时返回 <code>CONFIG_ERROR</code>，不会退回钥匙串。</p>
 <p>普通 Keyring 条目上限 2,560 字节，env/command 上限 64 KiB，OAuth 分块保存。可信 credentials 可引用既有秘密管理器命令，不隐含 shell。status --check 只证明本地就绪；新 HTTP 取新值，已有流/stdio 需重启，删本地副本不撤销上游。</p>
 <h3 id="_5">飞书应用身份</h3>
 <p><a href="https://github.com/wolvever/skill-cli/blob/main/examples/feishu-app.json">examples/feishu-app.json</a> 用官方 stdio MCP 与应用身份，需 tenant:tenant:readonly 权限并发布生效：</p>
@@ -400,7 +401,11 @@ skill-cli --config ./weekly-report.json describe
 </tr>
 <tr>
 <td>OS 凭据服务</td>
-<td>token/OAuth 会话，不降级明文</td>
+<td>token/OAuth 会话，不自动降级为明文</td>
+</tr>
+<tr>
+<td>设置目录 secrets/（可选）</td>
+<td>设置 <code>SKILL_CLI_SECRET_STORE=file</code> 时的 Keyring 引用与 OAuth 会话；明文，仅靠文件权限保护</td>
 </tr>
 <tr>
 <td>用户缓存目录 oauth-locks/</td>
@@ -416,7 +421,8 @@ skill-cli --config ./weekly-report.json describe
 </tr>
 </tbody>
 </table>
-<p>SKILL_CLI_HOME 指定设置根；默认 Windows <code>%APPDATA%\skill-cli</code>，macOS <code>~/Library/Application Support/skill-cli</code>，Linux XDG_CONFIG_HOME 或 <code>~/.config/skill-cli</code>。没有 SQLite、磁盘 BM25 索引或向量服务，BM25 在内存构建。Keyring 使用时仍在内存成为明文，没有防调试/擦除/同用户进程隔离保证。</p>
+<p>SKILL_CLI_HOME 指定设置根；默认 Windows <code>%APPDATA%\skill-cli</code>，macOS <code>~/Library/Application Support/skill-cli</code>，Linux XDG_CONFIG_HOME 或 <code>~/.config/skill-cli</code>。没有 SQLite、磁盘 BM25 索引或向量服务，BM25 在内存构建。</p>
+<p>SKILL_CLI_CACHE_DIR 指定缓存根，包含 oauth-locks、registries 和未设置 SKILL_CLI_HOME 时的 results；默认 Windows <code>%LOCALAPPDATA%\skill-cli</code>，macOS <code>~/Library/Caches/skill-cli</code>，Linux XDG_CACHE_HOME 或 <code>~/.cache/skill-cli</code>。macOS 没有对应的系统环境变量，隔离的测试和沙箱使用这一变量。刷新同一个 OAuth 会话的进程必须共用该目录。Keyring 使用时仍在内存成为明文，没有防调试/擦除/同用户进程隔离保证。</p>
 <pre><code class="language-bash">skill-cli version
 skill-cli upgrade --check
 skill-cli upgrade

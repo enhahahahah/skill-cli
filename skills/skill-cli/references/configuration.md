@@ -12,7 +12,7 @@ Profiles separate registry/catalog/proxy settings and OAuth identity. Explicit k
 
 Trusted HTTP/MCP network providers use headers; stdio uses env. Values support ${VARIABLE} and ${keyring:alias}. Store a supplied token via auth set alias --from-env VARIABLE, inspect auth status alias --check, rotate with replace, remove via auth delete alias. Never put token values in CLI args, URLs or business parameters. Local readiness does not prove upstream scope.
 
-Keyring uses Windows Credential Manager, macOS Keychain or Linux Secret Service. Failure does not fall back to plaintext. Named command sources can invoke installed/authenticated secret managers without an implicit shell and with bounded output; they are trusted local configuration. Remote definitions cannot select local secrets even after export.
+Keyring uses Windows Credential Manager, macOS Keychain or Linux Secret Service. Failure does not fall back to plaintext. When `SKILL_CLI_SECRET_STORE=file` is set, these secrets are kept in owner-only plain-text files beside the settings instead. Named command sources can invoke installed/authenticated secret managers without an implicit shell and with bounded output; they are trusted local configuration. Remote definitions cannot select local secrets even after export.
 
 Source downloads and business credentials are distinct origin-pinned bindings. Do not broaden one to work around redirects. New HTTP requests resolve current secrets; existing streams/stdio require restart for rotation. Local deletion does not revoke provider tokens.
 

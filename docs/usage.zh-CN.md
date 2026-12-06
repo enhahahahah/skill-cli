@@ -414,7 +414,9 @@ skill-cli auth set github --from-env NEW_GITHUB_TOKEN --replace
 skill-cli auth delete github
 ```
 
-github 是自选别名，配置与存储同名即可。跨平台使用 Windows Credential Manager、macOS Keychain、Linux/BSD Secret Service；不可用不降级明文。同 OS 用户仍可能访问，不是隔离边界。
+github 是自选别名，配置与存储同名即可。跨平台使用 Windows Credential Manager、macOS Keychain、Linux/BSD Secret Service；不可用时不自动降级为明文文件。同 OS 用户仍可能访问，不是隔离边界。
+
+钥匙串不可用时，设置环境变量 `SKILL_CLI_SECRET_STORE=file`：Keyring 引用、`auth set` 保存的凭据和 OAuth 会话改存到设置目录下的 `secrets/`（macOS 为 `~/Library/Application Support/skill-cli/secrets`），每项一个仅当前用户可读写的明文文件，不访问系统钥匙串。保护只来自文件权限，备份和同步工具可能复制这些文件；该变量需要在每个使用凭据的进程中设置，取值错误时返回 `CONFIG_ERROR`，不会退回钥匙串。
 
 普通 Keyring 条目上限 2,560 字节，env/command 上限 64 KiB，OAuth 分块保存。可信 credentials 可引用既有秘密管理器命令，不隐含 shell。status --check 只证明本地就绪；新 HTTP 取新值，已有流/stdio 需重启，删本地副本不撤销上游。
 
@@ -543,12 +545,15 @@ call 直接使用完整 ProviderConfig，保留 allow、headers、OAuth、pagina
 | 用户配置目录 skill-cli/settings.json | profile、代理、可选目录/OAuth 引用，不存服务商 token |
 | profiles/default 或 profiles/内部ID/providers/ | 提供方 JSON 内含来源与可持久化 Capability，不是授权 |
 | 同 profile 的 specs/ | 摘要命名的规范快照，更新需明确导入 |
-| OS 凭据服务 | token/OAuth 会话，不降级明文 |
+| OS 凭据服务 | token/OAuth 会话，不自动降级为明文 |
+| 设置目录 secrets/（可选） | 设置 `SKILL_CLI_SECRET_STORE=file` 时的 Keyring 引用与 OAuth 会话；明文，仅靠文件权限保护 |
 | 用户缓存目录 oauth-locks/ | 协调锁，不存 token |
 | results/ 分区 | 明确保存的 JSON 明文，OS 权限、TTL/配额 |
 | 下载目录 .skill-cli-transfer-* | 本次暂存，崩溃残留需清理 |
 
-SKILL_CLI_HOME 指定设置根；默认 Windows `%APPDATA%\skill-cli`，macOS `~/Library/Application Support/skill-cli`，Linux XDG_CONFIG_HOME 或 `~/.config/skill-cli`。没有 SQLite、磁盘 BM25 索引或向量服务，BM25 在内存构建。Keyring 使用时仍在内存成为明文，没有防调试/擦除/同用户进程隔离保证。
+SKILL_CLI_HOME 指定设置根；默认 Windows `%APPDATA%\skill-cli`，macOS `~/Library/Application Support/skill-cli`，Linux XDG_CONFIG_HOME 或 `~/.config/skill-cli`。没有 SQLite、磁盘 BM25 索引或向量服务，BM25 在内存构建。
+
+SKILL_CLI_CACHE_DIR 指定缓存根，包含 oauth-locks、registries 和未设置 SKILL_CLI_HOME 时的 results；默认 Windows `%LOCALAPPDATA%\skill-cli`，macOS `~/Library/Caches/skill-cli`，Linux XDG_CACHE_HOME 或 `~/.cache/skill-cli`。macOS 没有对应的系统环境变量，隔离的测试和沙箱使用这一变量。刷新同一个 OAuth 会话的进程必须共用该目录。Keyring 使用时仍在内存成为明文，没有防调试/擦除/同用户进程隔离保证。
 
 ```bash
 skill-cli version

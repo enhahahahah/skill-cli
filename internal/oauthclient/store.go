@@ -15,6 +15,7 @@ import (
 
 	"github.com/gofrs/flock"
 	"github.com/wolvever/skill-cli/internal/credentials"
+	"github.com/wolvever/skill-cli/internal/hostutil"
 	"github.com/zalando/go-keyring"
 	"golang.org/x/oauth2"
 )
@@ -116,6 +117,10 @@ func storeError(e error) error {
 	if errors.Is(e, keyring.ErrNotFound) {
 		return fault("AUTH_REQUIRED", "OAuth login is required", "Run skill-cli auth login PROVIDER on the trusted host.")
 	}
+	var own *credentials.Error
+	if errors.As(e, &own) {
+		return fault(own.Code, own.Message, own.Hint)
+	}
 	return fault("CREDENTIAL_STORE_UNAVAILABLE", "OAuth OS credential storage is unavailable or locked", "Unlock the OS keyring; OAuth has no plaintext storage fallback.")
 }
 func corrupt() error {
@@ -144,11 +149,11 @@ func (m *Manager) deleteStored(text string) error {
 func (m *Manager) lock(ctx context.Context) (func(), error) {
 	dir := m.lockDir
 	if dir == "" {
-		base, e := os.UserCacheDir()
+		base, e := hostutil.CacheRoot()
 		if e != nil {
 			return nil, failed(nil, "could not locate OAuth lock directory")
 		}
-		dir = filepath.Join(base, "skill-cli", "oauth-locks")
+		dir = filepath.Join(base, "oauth-locks")
 	}
 	if e := os.MkdirAll(dir, 0700); e != nil {
 		return nil, failed(nil, "could not create OAuth lock directory")
@@ -176,7 +181,7 @@ func New(resource, profile string, cfg Config, store credentials.Store) (*Manage
 		return nil, e
 	}
 	if store == nil {
-		store = credentials.OSStore{}
+		store = credentials.DefaultStore()
 	}
 	if cfg.Network != nil {
 		cloned := *cfg.Network

@@ -22,6 +22,7 @@ func (*approvalScopeStore) Set(string, string) error { return nil }
 func (*approvalScopeStore) Delete(string) error      { return nil }
 func TestCatalogApprovalOnlyAfterValidationAndMetadataSurvivesSelection(t *testing.T) {
 	t.Setenv("SKILL_CLI_HOME", t.TempDir())
+	t.Setenv("SKILL_CLI_CACHE_DIR", t.TempDir())
 	t.Setenv("TEMP_CATALOG_TOKEN", "first-token")
 	store := &approvalScopeStore{}
 	calls := 0

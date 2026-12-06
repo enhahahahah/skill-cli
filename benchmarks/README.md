@@ -36,7 +36,7 @@ Run `python benchmarks/ranked.py` against the checked-in `artifacts/catalog-10.j
 
 ## Build and run without a model key
 
-From the repository root, build the two executables. On Windows append `.exe` to both output names:
+From the repository root, build the two executables. On Windows append `.exe` to both output names. The scripts need Python 3.9 or newer and are written as `python` below, which is `python3` on macOS and most Linux distributions:
 
 ```sh
 go build -o bin/skill-cli ./cmd/skill-cli

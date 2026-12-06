@@ -14,8 +14,7 @@ import (
 
 func TestCatalogCLIRoutingValidationAndConflict(t *testing.T) {
 	t.Setenv("SKILL_CLI_HOME", t.TempDir())
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	t.Setenv("LOCALAPPDATA", t.TempDir())
+	t.Setenv("SKILL_CLI_CACHE_DIR", t.TempDir())
 	calls, gets := 0, 0
 	conflict := false
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

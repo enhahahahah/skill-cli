@@ -9,7 +9,7 @@
 **Bash：**
 
 ```bash
-python scripts/catalog_oauth_smoke.py ./bin/skill-cli
+python3 scripts/catalog_oauth_smoke.py ./bin/skill-cli
 ```
 
 **PowerShell：**
@@ -18,7 +18,7 @@ python scripts/catalog_oauth_smoke.py ./bin/skill-cli
 python scripts/catalog_oauth_smoke.py .\bin\skill-cli.exe
 ```
 
-需要 Python 3 和可用的系统凭据库：Windows Credential Manager、macOS Keychain，或 Linux Secret Service 会话。凭据库不可用时不降级到明文。演示覆盖设备授权、短期 token 刷新、搜索/描述/调用、401 不重放，以及 refresh/access token 撤销；输出只含通过状态，不显示 token。
+需要 Python 3 和可用的系统凭据库：Windows Credential Manager、macOS Keychain，或 Linux Secret Service 会话。凭据库不可用时不降级到明文。macOS 的登录钥匙串被锁定，或其密码与登录密码不一致时，在命令末尾加 `--isolated-keychain`：脚本临时创建一个用完即删的独立钥匙串，结束后恢复原来的默认钥匙串。也可以改用 `--secret-store file`，会话保存在临时设置目录的文件中，完全不访问钥匙串。演示覆盖设备授权、短期 token 刷新、搜索/描述/调用、401 不重放，以及 refresh/access token 撤销；输出只含通过状态，不显示 token。
 
 ## 对接自己的 OAuth 网关
 

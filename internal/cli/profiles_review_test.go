@@ -13,6 +13,7 @@ import (
 )
 
 func TestProfileReviewInvalidMetadataStopsBeforeSourceFetch(t *testing.T) {
+	t.Setenv("SKILL_CLI_CACHE_DIR", t.TempDir())
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls.Add(1); fmt.Fprint(w, `{"providers":{}}`) }))
 	defer server.Close()

@@ -2,15 +2,19 @@
 
 Build bin/skill-cli first. No provider accounts or real credentials are accessed.
 """
+import argparse
 import json
 import os
 import pathlib
 import secrets
 import subprocess
+import sys
 import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
+
+from keychain_fixture import add_keychain_argument, keychain_from_argv
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CLI = ROOT / 'bin' / ('skill-cli.exe' if os.name == 'nt' else 'skill-cli')
@@ -18,6 +22,7 @@ FLAGS = {'creationflags': subprocess.CREATE_NO_WINDOW} if os.name == 'nt' else {
 
 
 def main():
+    parser = argparse.ArgumentParser(); add_keychain_argument(parser); parser.parse_args()
     token = secrets.token_urlsafe(32)
     alias = 'catalog-smoke-' + secrets.token_hex(10)
     expected = [token]
@@ -81,7 +86,7 @@ def main():
     thread.start()
     created = False
     with tempfile.TemporaryDirectory(prefix='skill-cli-catalog-smoke-') as temp:
-        env = dict(os.environ, SKILL_CLI_HOME=temp, LOCALAPPDATA=temp, XDG_CACHE_HOME=temp)
+        env = dict(os.environ, SKILL_CLI_HOME=temp, SKILL_CLI_CACHE_DIR=temp)
 
         def run(case, args, stdin=None, error=None):
             p = subprocess.run([str(CLI)] + args, input=stdin, capture_output=True, text=True, encoding='utf-8', env=env, cwd=ROOT, timeout=30, **FLAGS)
@@ -143,4 +148,5 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    with keychain_from_argv(sys.argv[1:]):
+        main()

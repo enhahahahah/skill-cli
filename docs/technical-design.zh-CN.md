@@ -83,7 +83,7 @@ OS 凭据服务                 # Keyring 与 OAuth 会话
   results/<profile 分区>/    # 显式保存的本地 JSON 明文
 ```
 
-SKILL_CLI_HOME 可以选择设置根。Windows 默认配置根为 APPDATA/skill-cli，macOS 为 Library/Application Support/skill-cli，Linux 遵循 XDG_CONFIG_HOME。结果分区/锁按各自 OS 配置或缓存规则定位；不能用图里的路径推断 token 存在普通文件。
+SKILL_CLI_HOME 可以选择设置根。Windows 默认配置根为 APPDATA/skill-cli，macOS 为 Library/Application Support/skill-cli，Linux 遵循 XDG_CONFIG_HOME。结果分区/锁按各自 OS 配置或缓存规则定位；不能用图里的路径推断 token 存在普通文件。SKILL_CLI_CACHE_DIR 可以重定位缓存根；macOS 没有对应的系统环境变量，隔离的测试与沙箱使用它。
 
 提供方记录包含 Capability 目录，不另建 SQLite 或磁盘 BM25 数据库。规范与可持久化公共元数据是明文，应避免把敏感业务内容写入说明。credential/Header/query/私有来源绑定等不满足公共缓存策略的目录不持久化，实时发现；不能宣称所有私有服务离线可用。
 
@@ -160,7 +160,7 @@ output-file 是 JSON 信封，o 是原始下载；二者不混用。字段选择
 
 HTTP headers 与 stdio env 统一支持固定值、环境引用和 keyring 引用。可信本地还可用命名 command 来源连接现有秘密管理器。远端定义不决定本地秘密来源；配置/规范下载与供应商 API 认证分离。
 
-go-keyring 使用 Windows Credential Manager、macOS Keychain、Linux/BSD Secret Service。OS 负责静态保护，CLI 无自建主密钥；失败不回退明文。OAuth access/refresh token 与较大分块会话在 OS 凭据服务，普通文件只保存配置引用与刷新锁。
+go-keyring 使用 Windows Credential Manager、macOS Keychain、Linux/BSD Secret Service。OS 负责静态保护，CLI 无自建主密钥；失败不自动回退明文。显式设置 SKILL_CLI_SECRET_STORE=file 时，Keyring 引用与 OAuth 会话改存设置目录下的 secrets/，每项一个以名称摘要命名的 0600 文件；这是操作者明知的明文选择，只依赖文件权限。OAuth access/refresh token 与较大分块会话在 OS 凭据服务，普通文件只保存配置引用与刷新锁。
 
 使用时秘密进入内存、HTTP Header 或可信子进程环境；没有同 OS 用户进程隔离、可靠内存擦除或防调试保证。删除本地副本不等于撤销上游。开放流/stdio 的旧凭据需重启；OAuth 请求前刷新不代表 401 后可以重放。
 
