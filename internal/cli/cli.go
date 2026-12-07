@@ -182,8 +182,15 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 		}
 		sourceBindings := s.SourceAuth
 		// These local-only commands must remain usable to inspect/repair settings.
-		if c.Name() == "version" || c.Name() == "upgrade" || (c.Parent() != nil && c.Parent().Name() == "source-auth") {
+		localOnly := c.Name() == "version" || c.Name() == "upgrade" || (c.Parent() != nil && c.Parent().Name() == "source-auth")
+		if localOnly {
 			sourceBindings = nil
+		}
+		if !localOnly {
+			sourceBindings, err = withCatalogBinding(sourceBindings)
+			if err != nil {
+				return err
+			}
 		}
 		access, sourceErr := hostutil.NewSourceAccess(sourceBindings, o.credentialStore)
 		if sourceErr != nil {
@@ -217,6 +224,12 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 			o.catalogCredential = s.CatalogCredential
 			o.catalogTokenEnv = s.CatalogTokenEnv
 			o.catalogOAuth = s.CatalogOAuth
+		}
+		// --catalog selects the catalog configured in catalogURLEnv: its token
+		// variable is used only when no other catalog credential source was
+		// selected, by flag or in settings.json.
+		if o.catalogTokenEnv == "" && o.catalogCredential == "" && o.catalogOAuth == nil && sameCatalogURL(o.catalogURL) {
+			o.catalogTokenEnv = catalogTokenEnv
 		}
 		if o.catalogTokenEnv != "" && (o.catalogCredential != "" || !credentials.ValidEnv(o.catalogTokenEnv)) {
 			return capability.InvalidArgument("choose exactly one catalog-credential or valid catalog-token-env")
