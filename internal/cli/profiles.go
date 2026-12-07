@@ -99,7 +99,7 @@ func profilesCommand(o *options) *cobra.Command {
 // config path, provider, server and client ID. Never write the namespace to a
 // provider document or mutate the OAuth config supplied by the user.
 func (o *options) oauthProvider(name string, p capability.ProviderConfig) capability.ProviderConfig {
-	if o.profileID == "" || p.OAuth == nil {
+	if o.profileID == "" || capability.OAuthConfig(p) == nil {
 		return p
 	}
 	original := p.OAuthProfile

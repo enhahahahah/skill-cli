@@ -114,7 +114,7 @@ func configurationRedactor(cfg capability.Config) func(string) string {
 }
 
 func safeProviderBrief(name string, p capability.ProviderConfig, redact func(string) string) providerBrief {
-	auth := p.OAuth != nil || p.BearerCredential != "" || len(p.Headers) > 0 || len(p.HeaderCredentials) > 0 || len(p.Env) > 0 || len(p.EnvCredentials) > 0
+	auth := p.OAuth != nil || len(p.AuthBindings) > 0 || p.BearerCredential != "" || len(p.Headers) > 0 || len(p.HeaderCredentials) > 0 || len(p.Env) > 0 || len(p.EnvCredentials) > 0
 	return providerBrief{Name: name, Type: p.Type, Transport: p.Transport, Description: redact(p.Description), HasURL: p.URL != "", HasSpec: p.Spec != "", LocalProcess: len(p.Command) > 0, AuthConfigured: auth, AllowlistCount: len(p.Allow)}
 }
 func describeConfiguration(c *cobra.Command, o *options, target string, refresh bool) error {

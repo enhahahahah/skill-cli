@@ -1,0 +1,26 @@
+openapi: 3.1.0
+info: {title: DingTalk department search, version: '1'}
+servers:
+  - url: https://api.dingtalk.com
+components:
+  securitySchemes:
+    AppToken: {type: apiKey, in: header, name: x-acs-dingtalk-access-token}
+paths:
+  /v1.0/contact/departments/search:
+    post:
+      operationId: searchDepartments
+      security:
+        - AppToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [queryWord]
+              properties:
+                queryWord: {type: string}
+                offset: {type: integer, minimum: 0}
+                size: {type: integer, minimum: 1}
+      responses:
+        '200': {description: Matching departments}

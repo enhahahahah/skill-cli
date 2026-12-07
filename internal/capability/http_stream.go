@@ -173,6 +173,10 @@ func executeHTTPStream(req *http.Request, cfg ProviderConfig, limit int64, optio
 	result.InvocationAttempted = true
 	response, err := client.Do(req)
 	if err != nil {
+		if authErr := preflightAuthFailure(err); authErr != nil {
+			result.InvocationAttempted = false
+			return result, authErr
+		}
 		var urlErr *url.Error
 		if errors.As(err, &urlErr) {
 			code, hint := ErrorDetails(urlErr.Err)

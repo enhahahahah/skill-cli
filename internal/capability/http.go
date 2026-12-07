@@ -30,6 +30,20 @@ type authTransport struct {
 	next http.RoundTripper
 }
 
+// requestAuthError identifies credential preflight failures. No HTTP transport
+// was called, so the result is known even for uploads and streaming requests.
+type requestAuthError struct{ error }
+
+func (e *requestAuthError) Unwrap() error { return e.error }
+
+func preflightAuthFailure(err error) error {
+	var auth *requestAuthError
+	if errors.As(err, &auth) {
+		return auth.error
+	}
+	return nil
+}
+
 func (t *authTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if t.cfg.CatalogSource != "" {
 		if e := hostutil.CatalogDestination(req.URL.String(), t.cfg.CatalogSource); e != nil {
@@ -47,39 +61,52 @@ func (t *authTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 			return nil, errors.New("cross-origin credential forwarding refused")
 		}
 	}
+	if err := t.authenticate(r); err != nil {
+		if req.Body != nil {
+			_ = req.Body.Close()
+		}
+		return nil, &requestAuthError{err}
+	}
+	hostutil.SetRequestID(r)
+	return t.next.RoundTrip(r)
+}
+
+func (t *authTransport) authenticate(r *http.Request) error {
 	if t.cfg.OAuth != nil {
 		if t.cfg.oauthManager == nil {
-			return nil, NewFault("CONFIG_ERROR", "OAuth session manager is unavailable", "Use the configured runtime on the trusted host.", nil)
+			return NewFault("CONFIG_ERROR", "OAuth session manager is unavailable", "Use the configured runtime on the trusted host.", nil)
 		}
-		token, err := t.cfg.oauthManager.Token(req.Context())
+		token, err := t.cfg.oauthManager.Token(r.Context())
 		if err != nil {
-			return nil, CredentialFault(err)
+			return CredentialFault(err)
 		}
 		r.Header.Set("Authorization", "Bearer "+token)
 	}
+	if err := applyOpenAPIAuth(r, t.cfg); err != nil {
+		return err
+	}
 	if t.cfg.BearerCredential != "" {
-		value, err := resolveCredential(req.Context(), t.cfg, t.cfg.BearerCredential)
+		value, err := resolveCredential(r.Context(), t.cfg, t.cfg.BearerCredential)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		r.Header.Set("Authorization", "Bearer "+value)
 	}
 	for name, template := range t.cfg.Headers {
-		value, err := expandBinding(req.Context(), t.cfg, template, true)
+		value, err := expandBinding(r.Context(), t.cfg, template, true)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		r.Header.Set(name, value)
 	}
 	for name, ref := range t.cfg.HeaderCredentials {
-		value, err := resolveCredential(req.Context(), t.cfg, ref)
+		value, err := resolveCredential(r.Context(), t.cfg, ref)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		r.Header.Set(name, value)
 	}
-	hostutil.SetRequestID(r)
-	return t.next.RoundTrip(r)
+	return nil
 }
 func httpClient(c ProviderConfig, limit int64) (*http.Client, error) {
 	return httpClientWithPolicy(c, limit, false)
@@ -110,6 +137,12 @@ func httpClientWithPolicy(c ProviderConfig, _ int64, oneShot bool) (*http.Client
 		}
 		var err error
 		transport, err = oauthclient.NewResourceTransport(c.URL, c.OAuth.Network)
+		if err != nil {
+			return nil, CredentialFault(err)
+		}
+	} else if oauth := OAuthConfig(c); oauth != nil && oauth.Network != nil {
+		var err error
+		transport, err = oauthclient.NewOpenAPIResourceTransport(c.URL, oauth.Network, oneShot)
 		if err != nil {
 			return nil, CredentialFault(err)
 		}
@@ -257,6 +290,10 @@ func executeHTTPRequest(req *http.Request, c ProviderConfig, limit int64) (any, 
 	defer client.CloseIdleConnections()
 	resp, err := client.Do(req)
 	if err != nil {
+		var auth *requestAuthError
+		if errors.As(err, &auth) {
+			return nil, auth
+		}
 		return nil, err
 	}
 	defer resp.Body.Close()

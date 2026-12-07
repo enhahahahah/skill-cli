@@ -15,6 +15,7 @@ import (
 type Capability struct {
 	RequestBodyOptions []uploadMediaDescription `json:"requestBodyOptions,omitempty"`
 	ResponseStreams    []ResponseStream         `json:"responseStreams,omitempty"`
+	Security           *OpenAPISecurity         `json:"security,omitempty"`
 	ID                 string                   `json:"id"`
 	Description        string                   `json:"description,omitempty"`
 	Protocol           string                   `json:"protocol"`
@@ -164,15 +165,15 @@ func (r *Runtime) loadProvider(ctx context.Context, name string, refresh bool) (
 	}()
 	c.resolver = r.credentials
 	var err error
-	if c.OAuth != nil {
+	c.onToolsChanged = func() { r.invalidateCatalog(name) }
+	if err := validateAuthBindings(c, r.config.Credentials); err != nil {
+		return nil, err
+	}
+	if OAuthConfig(c) != nil {
 		c.oauthManager, err = OAuthManager(name, c, r.credentials.StoreBackend())
 		if err != nil {
 			return nil, err
 		}
-	}
-	c.onToolsChanged = func() { r.invalidateCatalog(name) }
-	if err := validateAuthBindings(c, r.config.Credentials); err != nil {
-		return nil, err
 	}
 	var p Provider
 	switch c.Type {
@@ -512,6 +513,9 @@ func (r *Runtime) Execute(ctx context.Context, req Request) (data any, err error
 		}
 		if !ok || !(cfg.Type == "http" || cfg.Type == "openapi") {
 			return nil, InvalidArgument("request requires an http or openapi provider")
+		}
+		if err := requireNamedOpenAPIOperation(cfg); err != nil {
+			return nil, err
 		}
 		if len(cfg.Allow) > 0 {
 			return nil, NewFault("PERMISSION_DENIED", "raw requests disabled when provider has an operation allowlist", "Use call with an explicitly allowed operation.", nil)

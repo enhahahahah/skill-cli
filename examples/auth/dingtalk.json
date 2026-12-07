@@ -1,0 +1,12 @@
+{
+  "credentials": {
+    "dingtalk-app": {"source": "command", "command": ["python", "examples/auth/app-token.py", "dingtalk"]}
+  },
+  "providers": {
+    "dingtalk": {
+      "type": "openapi", "url": "https://api.dingtalk.com", "spec": "dingtalk.yaml",
+      "auth_bindings": {"AppToken": {"credential": "dingtalk-app"}},
+      "allow": ["searchDepartments"]
+    }
+  }
+}

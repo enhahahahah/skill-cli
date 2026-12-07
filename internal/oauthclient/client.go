@@ -94,7 +94,14 @@ func (m *Manager) Login(ctx context.Context, redirect string, fetch FetchCode) e
 	}
 	state := hex.EncodeToString(nonce[:])
 	verifier := oauth2.GenerateVerifier()
-	code, e := fetch(ctx, c.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier), oauth2.SetAuthURLParam("resource", d.Resource)))
+	authOptions := []oauth2.AuthCodeOption{oauth2.S256ChallengeOption(verifier)}
+	exchangeOptions := []oauth2.AuthCodeOption{oauth2.VerifierOption(verifier)}
+	if !m.openAPI {
+		resource := oauth2.SetAuthURLParam("resource", d.Resource)
+		authOptions = append(authOptions, resource)
+		exchangeOptions = append(exchangeOptions, resource)
+	}
+	code, e := fetch(ctx, c.AuthCodeURL(state, authOptions...))
 	if e != nil {
 		return failed(ctx.Err(), "OAuth consent was cancelled, denied or the callback failed")
 	}
@@ -105,7 +112,7 @@ func (m *Manager) Login(ctx context.Context, redirect string, fetch FetchCode) e
 		return failed(nil, "OAuth callback issuer did not match")
 	}
 	clientCtx := context.WithValue(ctx, oauth2.HTTPClient, h)
-	token, e := c.Exchange(clientCtx, code.Code, oauth2.VerifierOption(verifier), oauth2.SetAuthURLParam("resource", d.Resource))
+	token, e := c.Exchange(clientCtx, code.Code, exchangeOptions...)
 	if e != nil {
 		return failed(ctx.Err(), "OAuth authorization-code exchange failed")
 	}
@@ -175,13 +182,15 @@ func (m *Manager) Token(ctx context.Context) (string, error) {
 		}
 	}
 	// Add RFC 8707 resource binding on refresh as well as code exchange.
-	h.Transport = &refreshTransport{next: h.Transport, endpoint: s.OAuth.Endpoint.TokenURL, resource: s.Audience}
+	if !m.openAPI {
+		h.Transport = &refreshTransport{next: h.Transport, endpoint: s.OAuth.Endpoint.TokenURL, resource: s.Audience}
+	}
 	t, e := s.OAuth.TokenSource(context.WithValue(ctx, oauth2.HTTPClient, h), &s.Token).Token()
 	if e != nil {
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
-		return "", fault("AUTH_REQUIRED", "OAuth refresh failed; the operation was not sent", "Run auth login PROVIDER again; refresh responses are omitted to protect credentials.")
+		return "", classifyRefreshFailure(e)
 	}
 	if e = validToken(t); e != nil {
 		return "", e
@@ -194,6 +203,28 @@ func (m *Manager) Token(ctx context.Context) (string, error) {
 		return "", e
 	}
 	return t.AccessToken, nil
+}
+
+func classifyRefreshFailure(err error) error {
+	var response *oauth2.RetrieveError
+	if errors.As(err, &response) {
+		switch response.ErrorCode {
+		case "invalid_grant":
+			return fault("AUTH_REQUIRED", "OAuth grant expired or was revoked. The operation was not sent.", "Run skill-cli auth login PROVIDER on the trusted host.")
+		case "invalid_client", "unauthorized_client", "invalid_scope", "unsupported_grant_type":
+			return fault("OAUTH_FAILED", "The authorization server rejected the refresh configuration. The operation was not sent.", "Check the registered client, token endpoint authentication, and scopes.")
+		case "server_error", "temporarily_unavailable", "slow_down":
+			return refreshUnavailable()
+		}
+		if response.Response != nil && response.Response.StatusCode < 500 && response.Response.StatusCode != http.StatusTooManyRequests && response.Response.StatusCode != http.StatusRequestTimeout {
+			return fault("OAUTH_FAILED", "The authorization server rejected token refresh. The operation was not sent.", "Check the authorization server and client configuration.")
+		}
+	}
+	return refreshUnavailable()
+}
+
+func refreshUnavailable() error {
+	return fault("OAUTH_UNAVAILABLE", "OAuth refresh is temporarily unavailable. The operation was not sent.", "Check the authorization server and retry after it recovers.")
 }
 
 type refreshTransport struct {
@@ -260,6 +291,9 @@ func (m *Manager) Logout(ctx context.Context) error {
 		return e
 	}
 	defer unlock()
+	if e = m.clearDevice(); e != nil {
+		return e
+	}
 	text, e := m.store.Get(m.key)
 	if e != nil {
 		var f *credentials.Error

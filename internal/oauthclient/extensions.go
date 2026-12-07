@@ -91,6 +91,9 @@ func (m *Manager) saveLogin(d *Discovery, c oauth2.Config, token *oauth2.Token) 
 	if m.cfg.ClientSecretCredential != "" {
 		c.ClientSecret = ""
 	}
+	if e := m.clearDevice(); e != nil {
+		return e
+	}
 	return m.save(&session{Version: 1, Resource: m.resource, Audience: d.Resource, Issuer: d.Issuer, OAuth: c, Token: *token})
 }
 func authFormRequest(ctx context.Context, h *http.Client, endpoint string, c oauth2.Config, v url.Values) (*http.Response, error) {
@@ -117,6 +120,9 @@ func authFormRequest(ctx context.Context, h *http.Client, endpoint string, c oau
 // LoginDevice is explicit user consent, never a fallback during tool calls.
 // Device flow requires a pre-registered client; it never performs registration.
 func (m *Manager) LoginDevice(ctx context.Context, show func(verificationURL, userCode string) error) error {
+	if m.openAPI {
+		return fault("OAUTH_UNSUPPORTED", "OpenAPI device authorization is unavailable", "Run auth login PROVIDER --browser.")
+	}
 	if m.cfg.ClientID == "" || show == nil {
 		return fault("CONFIG_ERROR", "device login requires a registered client and consent display", "Configure client_id and redirect_url, then run auth login PROVIDER --device.")
 	}
@@ -133,53 +139,72 @@ func (m *Manager) LoginDevice(ctx context.Context, show func(verificationURL, us
 		return networkErr
 	}
 	defer h.CloseIdleConnections()
-	d, e := m.discover(ctx, h)
+	d, c, flow, e := m.startDevice(ctx, h)
 	if e != nil {
 		return e
 	}
-	if d.DeviceAuthorizationEndpoint == "" {
-		return fault("OAUTH_UNSUPPORTED", "server does not advertise device authorization", "Use browser PKCE login or a provider supporting RFC8628.")
-	}
-	c := oauth2.Config{ClientID: m.cfg.ClientID, Scopes: slices.Clone(m.cfg.Scopes), Endpoint: oauth2.Endpoint{TokenURL: d.TokenEndpoint, AuthStyle: oauth2.AuthStyleInParams}}
-	if slices.Contains(d.metadata.ScopesSupported, "offline_access") && !slices.Contains(c.Scopes, "offline_access") {
-		c.Scopes = append(c.Scopes, "offline_access")
-	}
-	if e = m.configureClientSecret(&c, d); e != nil {
-		return e
-	}
-	resp, e := authFormRequest(ctx, h, d.DeviceAuthorizationEndpoint, c, url.Values{"scope": {strings.Join(c.Scopes, " ")}, "resource": {d.Resource}})
-	if e != nil {
-		return failed(ctx.Err(), "device authorization request failed")
-	}
-	b, e := io.ReadAll(resp.Body)
-	_ = resp.Body.Close()
-	media, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
-	if e != nil || resp.StatusCode != 200 || media != "application/json" {
-		return failed(ctx.Err(), "device authorization failed")
-	}
-	var raw struct {
-		DeviceCode string `json:"device_code"`
-		UserCode   string `json:"user_code"`
-		URI        string `json:"verification_uri"`
-		Expires    int64  `json:"expires_in"`
-		Interval   int64  `json:"interval"`
-	}
-	if json.Unmarshal(b, &raw) != nil || raw.DeviceCode == "" || len(raw.DeviceCode) > 8192 || raw.UserCode == "" || len(raw.UserCode) > 256 || strings.ContainsFunc(raw.UserCode, unicode.IsControl) || raw.Expires <= 0 || raw.Expires > 86400 || raw.Interval < 0 || raw.Interval > 3600 {
-		return failed(nil, "invalid device authorization response")
-	}
-	expiresAt := time.Now().Add(time.Duration(raw.Expires) * time.Second)
-	if m.browserDestination(ctx, raw.URI) != nil {
-		return failed(ctx.Err(), "unsafe device verification destination")
-	}
-	if e = show(raw.URI, raw.UserCode); e != nil {
+	if e = show(flow.URI, flow.UserCode); e != nil {
 		return failed(ctx.Err(), "device consent display failed")
 	}
-	da := &oauth2.DeviceAuthResponse{DeviceCode: raw.DeviceCode, UserCode: raw.UserCode, VerificationURI: raw.URI, Expiry: expiresAt, Interval: raw.Interval}
+	da := &oauth2.DeviceAuthResponse{DeviceCode: flow.Code, UserCode: flow.UserCode, VerificationURI: flow.URI, Expiry: flow.ExpiresAt, Interval: flow.Interval}
 	token, e := c.DeviceAccessToken(context.WithValue(ctx, oauth2.HTTPClient, h), da, oauth2.SetAuthURLParam("resource", d.Resource))
 	if e != nil {
 		return failed(ctx.Err(), "device authorization was denied, expired or polling failed")
 	}
 	return m.saveLogin(d, c, token)
+}
+
+func (m *Manager) startDevice(ctx context.Context, h *http.Client) (*Discovery, oauth2.Config, *deviceFlow, error) {
+	d, e := m.discover(ctx, h)
+	c := oauth2.Config{}
+	if e != nil {
+		return nil, c, nil, e
+	}
+	if d.DeviceAuthorizationEndpoint == "" {
+		return nil, c, nil, fault("OAUTH_UNSUPPORTED", "server does not advertise device authorization", "Use browser PKCE login or a provider supporting RFC8628.")
+	}
+	c = oauth2.Config{ClientID: m.cfg.ClientID, Scopes: slices.Clone(m.cfg.Scopes), Endpoint: oauth2.Endpoint{TokenURL: d.TokenEndpoint, AuthStyle: oauth2.AuthStyleInParams}}
+	if slices.Contains(d.metadata.ScopesSupported, "offline_access") && !slices.Contains(c.Scopes, "offline_access") {
+		c.Scopes = append(c.Scopes, "offline_access")
+	}
+	if e = m.configureClientSecret(&c, d); e != nil {
+		return nil, c, nil, e
+	}
+	resp, e := authFormRequest(ctx, h, d.DeviceAuthorizationEndpoint, c, url.Values{"scope": {strings.Join(c.Scopes, " ")}, "resource": {d.Resource}})
+	if e != nil {
+		return nil, c, nil, failed(ctx.Err(), "device authorization request failed")
+	}
+	b, e := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	media, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+	if e != nil || resp.StatusCode != 200 || media != "application/json" {
+		return nil, c, nil, failed(ctx.Err(), "device authorization failed")
+	}
+	var raw struct {
+		DeviceCode string `json:"device_code"`
+		UserCode   string `json:"user_code"`
+		URI        string `json:"verification_uri"`
+		Complete   string `json:"verification_uri_complete"`
+		Expires    int64  `json:"expires_in"`
+		Interval   int64  `json:"interval"`
+	}
+	if json.Unmarshal(b, &raw) != nil || raw.DeviceCode == "" || len(raw.DeviceCode) > 8192 || strings.ContainsFunc(raw.DeviceCode, unicode.IsControl) || raw.UserCode == "" || len(raw.UserCode) > 256 || strings.Contains(raw.UserCode, raw.DeviceCode) || strings.ContainsFunc(raw.UserCode, unicode.IsControl) || raw.Expires <= 0 || raw.Expires > 86400 || raw.Interval < 0 || raw.Interval > 3600 {
+		return nil, c, nil, failed(nil, "invalid device authorization response")
+	}
+	if !safeDeviceURI(raw.URI, raw.DeviceCode) || m.browserDestination(ctx, raw.URI) != nil {
+		return nil, c, nil, failed(ctx.Err(), "unsafe device verification destination")
+	}
+	complete := ""
+	if raw.Complete != "" && sameDeviceOrigin(raw.URI, raw.Complete) && safeDeviceURI(raw.Complete, raw.DeviceCode) && m.browserDestination(ctx, raw.Complete) == nil {
+		complete = raw.Complete
+	}
+	now := time.Now()
+	interval := raw.Interval
+	if interval == 0 {
+		interval = 5
+	}
+	public := DeviceHandoff{URI: raw.URI, URIComplete: complete, UserCode: raw.UserCode, ExpiresAt: now.Add(time.Duration(raw.Expires) * time.Second)}
+	return d, c, &deviceFlow{DeviceHandoff: public, Code: raw.DeviceCode, Resource: d.Resource, Issuer: d.Issuer, Interval: interval, Next: now.Add(time.Duration(interval) * time.Second)}, nil
 }
 
 // RevokeLogout revokes refresh and access tokens before deleting local state.
@@ -237,6 +262,9 @@ func (m *Manager) RevokeLogout(ctx context.Context) error {
 	text, e := m.store.Get(m.key)
 	if e != nil {
 		return storeError(e)
+	}
+	if e = m.clearDevice(); e != nil {
+		return e
 	}
 	return m.deleteStored(text)
 }

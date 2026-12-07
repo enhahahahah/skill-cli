@@ -40,6 +40,9 @@ func (m *Manager) Discover(ctx context.Context) (*Discovery, error) {
 	return m.discover(ctx, h)
 }
 func (m *Manager) discover(ctx context.Context, h *http.Client) (*Discovery, error) {
+	if m.openAPI {
+		return m.discoverIssuer(ctx, h, m.cfg.Issuer, m.resource, nil)
+	}
 	req, _ := http.NewRequestWithContext(ctx, "GET", m.resource, nil)
 	req.Header.Set("Accept", "application/json, text/event-stream")
 	resp, e := h.Do(req)
@@ -112,6 +115,10 @@ func (m *Manager) discover(ctx context.Context, h *http.Client) (*Discovery, err
 			return nil, failed(nil, "configured OAuth issuer is not advertised by this resource")
 		}
 	}
+	return m.discoverIssuer(ctx, h, issuer, prm.Resource, prm.ScopesSupported)
+}
+
+func (m *Manager) discoverIssuer(ctx context.Context, h *http.Client, issuer, resource string, scopes []string) (*Discovery, error) {
 	if secureURL(issuer, localResource(m.resource)) != nil {
 		return nil, failed(nil, "unsafe OAuth issuer")
 	}
@@ -122,18 +129,18 @@ func (m *Manager) discover(ctx context.Context, h *http.Client) (*Discovery, err
 	// The pinned SDK requires PKCE metadata even for RFC8628-only issuers.
 	// Accept only an exact-issuer device document from that same bounded
 	// response; every endpoint we use is validated below and on actual dial.
-	if e != nil && capture.device != "" && capture.metadata != nil {
+	if e != nil && !m.openAPI && capture.device != "" && capture.metadata != nil {
 		asm = capture.metadata
 		e = nil
 	}
 	if e != nil || asm == nil {
 		return nil, failed(ctx.Err(), "authorization-server metadata or PKCE validation failed")
 	}
-	if capture.device == "" && !slices.Contains(asm.CodeChallengeMethodsSupported, "S256") {
+	if (m.openAPI || capture.device == "") && !slices.Contains(asm.CodeChallengeMethodsSupported, "S256") {
 		return nil, failed(nil, "authorization server must advertise PKCE S256 or device authorization")
 	}
 	endpoints := []string{asm.TokenEndpoint}
-	if asm.AuthorizationEndpoint != "" || capture.device == "" {
+	if m.openAPI || asm.AuthorizationEndpoint != "" || capture.device == "" {
 		endpoints = append(endpoints, asm.AuthorizationEndpoint)
 	}
 	for _, endpoint := range endpoints {
@@ -156,5 +163,9 @@ func (m *Manager) discover(ctx context.Context, h *http.Client) (*Discovery, err
 			}
 		}
 	}
-	return &Discovery{TokenEndpointAuthMethods: asm.TokenEndpointAuthMethodsSupported, RevocationEndpointAuthMethods: asm.RevocationEndpointAuthMethodsSupported, DeviceAuthorizationEndpoint: capture.device, RevocationEndpoint: asm.RevocationEndpoint, Resource: prm.Resource, Issuer: asm.Issuer, AuthorizationEndpoint: asm.AuthorizationEndpoint, TokenEndpoint: asm.TokenEndpoint, RegistrationEndpoint: asm.RegistrationEndpoint, ClientIDMetadataSupported: asm.ClientIDMetadataDocumentSupported, Scopes: prm.ScopesSupported, metadata: asm}, nil
+	if m.openAPI {
+		capture.device = ""
+		scopes = asm.ScopesSupported
+	}
+	return &Discovery{TokenEndpointAuthMethods: asm.TokenEndpointAuthMethodsSupported, RevocationEndpointAuthMethods: asm.RevocationEndpointAuthMethodsSupported, DeviceAuthorizationEndpoint: capture.device, RevocationEndpoint: asm.RevocationEndpoint, Resource: resource, Issuer: asm.Issuer, AuthorizationEndpoint: asm.AuthorizationEndpoint, TokenEndpoint: asm.TokenEndpoint, RegistrationEndpoint: asm.RegistrationEndpoint, ClientIDMetadataSupported: asm.ClientIDMetadataDocumentSupported, Scopes: scopes, metadata: asm}, nil
 }

@@ -53,6 +53,9 @@ func (r *Runtime) transferRequest(ctx context.Context, request Request, hasUploa
 	if e := validateAuthBindings(cfg, r.config.Credentials); e != nil {
 		return nil, cfg, e
 	}
+	if e := requireNamedOpenAPIOperation(cfg); e != nil {
+		return nil, cfg, e
+	}
 	if len(cfg.Allow) > 0 {
 		return nil, cfg, NewFault("PERMISSION_DENIED", "raw transfers disabled for operation-allowlisted providers", "Use an allowed schema-aware operation; no file was sent.", nil)
 	}
@@ -264,6 +267,10 @@ func (r *Runtime) Transfer(ctx context.Context, request Request, o TransferOptio
 		}
 		if result.Upload != nil {
 			result.Upload.SHA256 = ""
+		}
+		if authErr := preflightAuthFailure(e); authErr != nil {
+			result.InvocationAttempted = false
+			return result, authErr
 		}
 		var f *Fault
 		if errors.As(e, &f) {

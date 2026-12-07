@@ -324,6 +324,118 @@ skill-cli --config oauth.json auth status work --oauth
 skill-cli --config oauth.json auth logout work --revoke
 </code></pre>
 <p>显式登录支持 PKCE、回环回调、声明的设备授权。预注册 secret 从 Keyring 引用；device 模式需 client_id。会话在 OS 凭据库，请求前按需刷新；401 不重放，撤销失败保留会话。普通调用不交互登录；见 <a href="https://github.com/wolvever/skill-cli/blob/main/docs/oauth.md">OAuth</a>。</p>
+<h3 id="resume-device-authorization">Resume device authorization</h3>
+<p>Use this flow when your MCP server advertises a device authorization endpoint. Configure a registered client in the provider's OAuth settings before you start. For Tencent Docs, first confirm the registration and device settings with the service operator. The live discovery check confirmed the endpoints.</p>
+<p>Save <code>device.json</code> with your server URL, registered client, and issuer. The following file uses example values.</p>
+<pre><code class="language-json">{
+  &quot;providers&quot;: {
+    &quot;work&quot;: {
+      &quot;type&quot;: &quot;mcp&quot;,
+      &quot;transport&quot;: &quot;http&quot;,
+      &quot;url&quot;: &quot;https://work.example.com/mcp&quot;,
+      &quot;oauth&quot;: {
+        &quot;issuer&quot;: &quot;https://auth.example.com&quot;,
+        &quot;client_id&quot;: &quot;work-cli&quot;,
+        &quot;redirect_url&quot;: &quot;http://127.0.0.1:8765/callback&quot;
+      }
+    }
+  }
+}
+</code></pre>
+<pre><code class="language-bash">skill-cli --conf device.json auth discover work
+skill-cli --conf device.json auth login work --handoff
+skill-cli --conf device.json auth status work --flow auth_FLOW_ID
+</code></pre>
+<p>These commands work in Bash and PowerShell. A login response looks like this:</p>
+<pre><code class="language-json">{
+  &quot;ok&quot;: true,
+  &quot;data&quot;: {
+    &quot;flow_id&quot;: &quot;auth_0123456789abcdef0123456789abcdef&quot;,
+    &quot;status&quot;: &quot;user_action_required&quot;,
+    &quot;verification_uri&quot;: &quot;https://auth.example.com/device&quot;,
+    &quot;user_code&quot;: &quot;ABCD-EFGH&quot;,
+    &quot;expires_at&quot;: &quot;2026-12-07T09:00:00Z&quot;,
+    &quot;poll_after_seconds&quot;: 5
+  }
+}
+</code></pre>
+<p>Show the link and user code to the user, then release the current task. The server can also supply a prefilled link in <code>verification_uri_complete</code>. The CLI keeps the device code in the OS keyring by default. If you explicitly set <code>SKILL_CLI_SECRET_STORE=file</code>, the CLI uses that file store for the device code as well. Both commands must use the same store. When the user finishes, run the status command with the returned flow ID.</p>
+<table>
+<thead>
+<tr>
+<th>Status</th>
+<th>Action</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>user_action_required</code></td>
+<td>Ask the user to visit the verification page and follow its instructions.</td>
+</tr>
+<tr>
+<td><code>pending</code></td>
+<td>Wait at least <code>poll_after_seconds</code> before the next check.</td>
+</tr>
+<tr>
+<td><code>authorized</code></td>
+<td>Resume the original task.</td>
+</tr>
+<tr>
+<td><code>denied</code> or <code>expired</code></td>
+<td>End the pending task or start a new flow with the user's agreement.</td>
+</tr>
+<tr>
+<td><code>failed</code></td>
+<td>Check the registered client's OAuth settings before starting a new flow.</td>
+</tr>
+</tbody>
+</table>
+<p>If a status check returns <code>AUTH_FLOW_BUSY</code>, wait one second before trying again.</p>
+<p>Run both commands on the same host, under the same OS user and CLI profile. If the server uses browser PKCE instead, run <code>auth login PROVIDER --browser</code> on the host that receives the loopback callback. <a href="https://github.com/wolvever/skill-cli/blob/main/docs/auth-design.md">Authorization design and service examples</a></p>
+<h3 id="bind-openapi-security-schemes">Bind OpenAPI security schemes</h3>
+<p>Use a trusted local config with an explicit service URL. Map the scheme declared in the spec to a named credential. For example, if the spec declares <code>PartnerKey</code> as an API key in the <code>X-Partner-Key</code> header, save the following as <code>orders.json</code>. Replace the example origin and spec path with your service values.</p>
+<pre><code class="language-json">{
+  &quot;credentials&quot;: {
+    &quot;orders-key&quot;: {&quot;source&quot;: &quot;keyring&quot;}
+  },
+  &quot;providers&quot;: {
+    &quot;orders&quot;: {
+      &quot;type&quot;: &quot;openapi&quot;,
+      &quot;url&quot;: &quot;https://orders.example.com&quot;,
+      &quot;spec&quot;: &quot;./orders.yaml&quot;,
+      &quot;auth_bindings&quot;: {
+        &quot;PartnerKey&quot;: {&quot;credential&quot;: &quot;orders-key&quot;}
+      }
+    }
+  }
+}
+</code></pre>
+<pre><code class="language-bash">skill-cli auth set orders-key --from-env ORDERS_API_KEY
+skill-cli --conf orders.json describe orders.listOrders
+skill-cli --conf orders.json call orders.listOrders
+</code></pre>
+<p>For a managed OAuth scheme, add this entry inside <code>providers.orders.auth_bindings</code>. The name must match the scheme in the spec. Register the loopback URL with the issuer. Use one managed OAuth binding per provider.</p>
+<pre><code class="language-json">{
+  &quot;UserOAuth&quot;: {
+    &quot;oauth&quot;: {
+      &quot;issuer&quot;: &quot;https://auth.example.com&quot;,
+      &quot;client_id&quot;: &quot;orders-cli&quot;,
+      &quot;redirect_url&quot;: &quot;http://127.0.0.1:8765/callback&quot;,
+      &quot;scopes&quot;: [&quot;orders:read&quot;]
+    }
+  }
+}
+</code></pre>
+<pre><code class="language-bash">skill-cli --conf orders.json auth login orders --browser
+skill-cli --conf orders.json auth status orders --oauth
+</code></pre>
+<p>The CLI renews the session before a request when needed. <code>AUTH_REQUIRED</code> asks the user to sign in. <code>OAUTH_UNAVAILABLE</code> indicates a temporary token service problem.</p>
+<p>When bindings are configured, use named operations such as <code>orders.listOrders</code>. The CLI checks each operation's security requirements before it sends the request. It supports API keys in headers and bearer tokens. If more than one usable security alternative remains, set <code>auth_preference</code> to the scheme names in the preferred alternative, for example <code>["PartnerKey", "UserOAuth"]</code>.</p>
+<p>The <a href="https://github.com/wolvever/skill-cli/blob/main/examples/auth/dingtalk.json">DingTalk example</a> uses a trusted command source for a short-lived application token. Set <code>DINGTALK_APP_KEY</code> and <code>DINGTALK_APP_SECRET</code> in the environment for an app with department search permission. Use Python 3 and run from the repository root.</p>
+<pre><code class="language-bash">skill-cli --conf examples/auth/dingtalk.json describe dingtalk.searchDepartments
+skill-cli --conf examples/auth/dingtalk.json call dingtalk.searchDepartments --args '@examples/auth/search.json'
+</code></pre>
+<p>The command source gets an application token from DingTalk. The provider sends it in <code>x-acs-dingtalk-access-token</code>. The application credentials remain in the local environment. <a href="https://github.com/wolvever/skill-cli/blob/main/docs/credentials.md">Credential configuration</a></p>
 <h3 id="_6">私有来源和代理</h3>
 <p>定义下载与业务认证独立；可信本地 source-auth 给固定来源绑定 Keyring/env，文档不能选另一来源秘密。拒绝重定向、跨来源秘密转发和来源 URL 中的凭据/query。</p>
 <pre><code class="language-bash">skill-cli auth set spec-source --from-env SPEC_TOKEN

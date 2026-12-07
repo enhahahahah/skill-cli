@@ -111,6 +111,15 @@ func Validate(resource string, c Config) error {
 	return nil
 }
 
+// ValidateOpenAPI requires a local pin to a specific issuer and client.
+func ValidateOpenAPI(resource string, c Config) error {
+	issuer, err := url.Parse(c.Issuer)
+	if err != nil || c.Issuer == "" || issuer.RawQuery != "" || issuer.ForceQuery || c.ClientID == "" {
+		return fault("CONFIG_ERROR", "OpenAPI OAuth requires a configured issuer and registered client", "Set oauth.issuer, oauth.client_id and the registered loopback oauth.redirect_url in trusted local configuration.")
+	}
+	return Validate(resource, c)
+}
+
 // Profile includes the config's absolute filename and provider name. Tokens
 // cannot silently follow a changed endpoint, scope set or client registration.
 func sessionKey(resource, profile string, c Config) string {

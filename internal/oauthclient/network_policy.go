@@ -234,9 +234,12 @@ func (p *NetworkPolicy) proxyTunnel(ctx context.Context, target string, roots *x
 	success = true
 	return c, nil
 }
-func policyRoundTripper(resource string, p *NetworkPolicy, bounded bool) (http.RoundTripper, error) {
+func policyRoundTripper(resource string, p *NetworkPolicy, bounded, oneShot bool) (http.RoundTripper, error) {
 	if p == nil {
 		transport := newHTTPClient(localResource(resource)).Transport
+		if oneShot {
+			configureOneShot(transport.(*boundedTransport).next.(*http.Transport))
+		}
 		if bounded {
 			return transport, nil
 		}
@@ -267,6 +270,9 @@ func policyRoundTripper(resource string, p *NetworkPolicy, bounded bool) (http.R
 	local := localResource(resource)
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = nil
+	if oneShot {
+		configureOneShot(transport)
+	}
 	transport.TLSClientConfig = &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}
 	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
 		if p.Proxy != "" && p.ProxyDNS {
@@ -288,8 +294,16 @@ func policyRoundTripper(resource string, p *NetworkPolicy, bounded bool) (http.R
 	return &policyTransport{next: next, policy: p, local: local}, nil
 }
 
+func configureOneShot(transport *http.Transport) {
+	transport.DisableKeepAlives = true
+	protocols := new(http.Protocols)
+	protocols.SetHTTP1(true)
+	transport.Protocols = protocols
+	transport.ForceAttemptHTTP2 = false
+}
+
 func newPolicyHTTPClient(resource string, p *NetworkPolicy) (*http.Client, error) {
-	transport, e := policyRoundTripper(resource, p, true)
+	transport, e := policyRoundTripper(resource, p, true, false)
 	if e != nil {
 		return nil, e
 	}
@@ -300,6 +314,16 @@ func newPolicyHTTPClient(resource string, p *NetworkPolicy) (*http.Client, error
 // traffic. Metadata's 1MiB/20s limits must never truncate long-lived MCP/SSE.
 // Resource origins are pinned even when the policy also allows an issuer.
 func NewResourceTransport(resource string, p *NetworkPolicy) (http.RoundTripper, error) {
+	return newResourceTransport(resource, p, false)
+}
+
+// NewOpenAPIResourceTransport applies local OAuth network rules to business requests.
+// Paginated requests use one HTTP connection per page.
+func NewOpenAPIResourceTransport(resource string, p *NetworkPolicy, oneShot bool) (http.RoundTripper, error) {
+	return newResourceTransport(resource, p, oneShot)
+}
+
+func newResourceTransport(resource string, p *NetworkPolicy, oneShot bool) (http.RoundTripper, error) {
 	if p != nil {
 		copy := *p
 		copy.AllowedOrigins = append([]string(nil), p.AllowedOrigins...)
@@ -309,7 +333,7 @@ func NewResourceTransport(resource string, p *NetworkPolicy) (http.RoundTripper,
 	if secureURL(resource, localResource(resource)) != nil {
 		return nil, errors.New("unsafe OAuth resource URL")
 	}
-	transport, e := policyRoundTripper(resource, p, false)
+	transport, e := policyRoundTripper(resource, p, false, oneShot)
 	if e != nil {
 		return nil, e
 	}

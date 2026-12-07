@@ -44,26 +44,28 @@ func ValidConfigName(name string) bool {
 }
 
 type ProviderConfig struct {
-	Pagination        map[string]PaginationRule `json:"pagination,omitempty"`
-	Type              string                    `json:"type"`
-	Transport         string                    `json:"transport,omitempty"`
-	Command           []string                  `json:"command,omitempty"`
-	URL               string                    `json:"url,omitempty"`
-	Spec              string                    `json:"spec,omitempty"`
-	SpecBaseURL       string                    `json:"spec_base_url,omitempty"`
-	Headers           map[string]string         `json:"headers,omitempty"`
-	Env               map[string]string         `json:"env,omitempty"`
-	Allow             []string                  `json:"allow,omitempty"`
-	Description       string                    `json:"description,omitempty"`
-	Keywords          []string                  `json:"keywords,omitempty"`
-	SkillFiles        []string                  `json:"skill_files,omitempty"`
-	SkillDescriptions []string                  `json:"skill_descriptions,omitempty"`
-	BearerCredential  string                    `json:"bearer_credential,omitempty"`
-	HeaderCredentials map[string]string         `json:"header_credentials,omitempty"`
-	EnvCredentials    map[string]string         `json:"env_credentials,omitempty"`
-	OAuth             *oauthclient.Config       `json:"oauth,omitempty"`
-	OAuthProfile      string                    `json:"-"`
-	CatalogSource     string                    `json:"catalog_source,omitempty"`
+	Pagination        map[string]PaginationRule     `json:"pagination,omitempty"`
+	Type              string                        `json:"type"`
+	Transport         string                        `json:"transport,omitempty"`
+	Command           []string                      `json:"command,omitempty"`
+	URL               string                        `json:"url,omitempty"`
+	Spec              string                        `json:"spec,omitempty"`
+	SpecBaseURL       string                        `json:"spec_base_url,omitempty"`
+	Headers           map[string]string             `json:"headers,omitempty"`
+	Env               map[string]string             `json:"env,omitempty"`
+	Allow             []string                      `json:"allow,omitempty"`
+	Description       string                        `json:"description,omitempty"`
+	Keywords          []string                      `json:"keywords,omitempty"`
+	SkillFiles        []string                      `json:"skill_files,omitempty"`
+	SkillDescriptions []string                      `json:"skill_descriptions,omitempty"`
+	BearerCredential  string                        `json:"bearer_credential,omitempty"`
+	HeaderCredentials map[string]string             `json:"header_credentials,omitempty"`
+	EnvCredentials    map[string]string             `json:"env_credentials,omitempty"`
+	OAuth             *oauthclient.Config           `json:"oauth,omitempty"`
+	AuthBindings      map[string]OpenAPIAuthBinding `json:"auth_bindings,omitempty"`
+	AuthPreference    []string                      `json:"auth_preference,omitempty"`
+	OAuthProfile      string                        `json:"-"`
+	CatalogSource     string                        `json:"catalog_source,omitempty"`
 	sourceAccess      *hostutil.SourceAccess
 	oauthManager      *oauthclient.Manager
 	resolver          *credentials.Resolver
@@ -219,9 +221,9 @@ func ParseConfigContext(ctx context.Context, b []byte, path string) (c Config, e
 		if !ValidConfigName(name) {
 			return c, fmt.Errorf("invalid provider name %q", name)
 		}
-		if p.OAuth != nil {
-			if p.OAuth.Network != nil && p.OAuth.Network.CAFile != "" && !filepath.IsAbs(p.OAuth.Network.CAFile) {
-				p.OAuth.Network.CAFile = filepath.Join(filepath.Dir(path), p.OAuth.Network.CAFile)
+		if oauth := OAuthConfig(p); oauth != nil {
+			if oauth.Network != nil && oauth.Network.CAFile != "" && !filepath.IsAbs(oauth.Network.CAFile) {
+				oauth.Network.CAFile = filepath.Join(filepath.Dir(path), oauth.Network.CAFile)
 			}
 			absolute, e := filepath.Abs(path)
 			if remote {
