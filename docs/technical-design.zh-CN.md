@@ -162,6 +162,10 @@ HTTP headers 与 stdio env 统一支持固定值、环境引用和 keyring 引�
 
 go-keyring 使用 Windows Credential Manager、macOS Keychain、Linux/BSD Secret Service。OS 负责静态保护，CLI 无自建主密钥；失败不自动回退明文。显式设置 SKILL_CLI_SECRET_STORE=file 时，Keyring 引用与 OAuth 会话改存设置目录下的 secrets/，每项一个以名称摘要命名的 0600 文件；这是操作者明知的明文选择，只依赖文件权限。OAuth access/refresh token 与较大分块会话在 OS 凭据服务，普通文件只保存配置引用与刷新锁。
 
+See [Authorization for automated calls](auth-design.md) for device authorization across CLI processes, OpenAPI security scheme bindings, host UI handoff, and short-lived token renewal.
+
+Device authorization stores the pending code in the configured credential store. The agent host receives a flow ID and verification URL and can later check the flow in a new CLI process. OpenAPI calls select a security requirement from the operation's spec, find the matching credential bindings in local configuration, then resolve credentials before sending the business request. OAuth refresh uses the same session lock across processes and saves rotated credentials before the request proceeds.
+
 使用时秘密进入内存、HTTP Header 或可信子进程环境；没有同 OS 用户进程隔离、可靠内存擦除或防调试保证。删除本地副本不等于撤销上游。开放流/stdio 的旧凭据需重启；OAuth 请求前刷新不代表 401 后可以重放。
 
 Unix 私有文件用 0600/目录 0700，Windows 输出暂存设置当前用户受保护 ACL。结果库是用户显式保存的本地明文副本，profile 分区与 TTL 不是远端撤权机制。

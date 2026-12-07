@@ -25,6 +25,9 @@ func validateAuthBindings(c ProviderConfig, defs map[string]credentials.Definiti
 	bad := func(message string) error {
 		return NewFault("CONFIG_ERROR", message, "Correct credential references and destination bindings in the provider config.", nil)
 	}
+	if err := validateOpenAPIBindings(c, defs); err != nil {
+		return err
+	}
 	if c.OAuth != nil {
 		if c.CatalogSource != "" && (c.OAuth.Network != nil || c.OAuth.ClientSecretCredential != "") {
 			return bad("catalog providers cannot select host OAuth secrets or network policy")
@@ -127,6 +130,18 @@ func validateAuthBindings(c ProviderConfig, defs map[string]credentials.Definiti
 }
 
 func OAuthManager(name string, p ProviderConfig, store credentials.Store) (*oauthclient.Manager, error) {
+	if p.Type == "openapi" {
+		scheme, cfg := openAPIOAuthBinding(p)
+		if cfg == nil || p.CatalogSource != "" {
+			return nil, NewFault("CONFIG_ERROR", "provider has no OAuth binding", "Add an OAuth binding to this provider's trusted local configuration.", nil)
+		}
+		profile := p.OAuthProfile
+		if profile == "" {
+			profile = name
+		}
+		m, err := oauthclient.NewOpenAPI(p.URL, profile+"#"+scheme, *cfg, store)
+		return m, CredentialFault(err)
+	}
 	if p.OAuth == nil {
 		return nil, NewFault("CONFIG_ERROR", "provider has no OAuth configuration", "Add an oauth object to the remote MCP provider before running auth login.", nil)
 	}

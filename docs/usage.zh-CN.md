@@ -449,6 +449,126 @@ skill-cli --config oauth.json auth logout work --revoke
 
 显式登录支持 PKCE、回环回调、声明的设备授权。预注册 secret 从 Keyring 引用；device 模式需 client_id。会话在 OS 凭据库，请求前按需刷新；401 不重放，撤销失败保留会话。普通调用不交互登录；见 [OAuth](oauth.md)。
 
+### Resume device authorization
+
+Use this flow when your MCP server advertises a device authorization endpoint. Configure a registered client in the provider's OAuth settings before you start. For Tencent Docs, first confirm the registration and device settings with the service operator. The live discovery check confirmed the endpoints.
+
+Save `device.json` with your server URL, registered client, and issuer. The following file uses example values.
+
+```json
+{
+  "providers": {
+    "work": {
+      "type": "mcp",
+      "transport": "http",
+      "url": "https://work.example.com/mcp",
+      "oauth": {
+        "issuer": "https://auth.example.com",
+        "client_id": "work-cli",
+        "redirect_url": "http://127.0.0.1:8765/callback"
+      }
+    }
+  }
+}
+```
+
+```bash
+skill-cli --conf device.json auth discover work
+skill-cli --conf device.json auth login work --handoff
+skill-cli --conf device.json auth status work --flow auth_FLOW_ID
+```
+
+These commands work in Bash and PowerShell. A login response looks like this:
+
+```json
+{
+  "ok": true,
+  "data": {
+    "flow_id": "auth_0123456789abcdef0123456789abcdef",
+    "status": "user_action_required",
+    "verification_uri": "https://auth.example.com/device",
+    "user_code": "ABCD-EFGH",
+    "expires_at": "2026-12-07T09:00:00Z",
+    "poll_after_seconds": 5
+  }
+}
+```
+
+Show the link and user code to the user, then release the current task. The server can also supply a prefilled link in `verification_uri_complete`. The CLI keeps the device code in the OS keyring by default. If you explicitly set `SKILL_CLI_SECRET_STORE=file`, the CLI uses that file store for the device code as well. Both commands must use the same store. When the user finishes, run the status command with the returned flow ID.
+
+| Status | Action |
+| --- | --- |
+| `user_action_required` | Ask the user to visit the verification page and follow its instructions. |
+| `pending` | Wait at least `poll_after_seconds` before the next check. |
+| `authorized` | Resume the original task. |
+| `denied` or `expired` | End the pending task or start a new flow with the user's agreement. |
+| `failed` | Check the registered client's OAuth settings before starting a new flow. |
+
+If a status check returns `AUTH_FLOW_BUSY`, wait one second before trying again.
+
+Run both commands on the same host, under the same OS user and CLI profile. If the server uses browser PKCE instead, run `auth login PROVIDER --browser` on the host that receives the loopback callback. [Authorization design and service examples](auth-design.md)
+
+### Bind OpenAPI security schemes
+
+Use a trusted local config with an explicit service URL. Map the scheme declared in the spec to a named credential. For example, if the spec declares `PartnerKey` as an API key in the `X-Partner-Key` header, save the following as `orders.json`. Replace the example origin and spec path with your service values.
+
+```json
+{
+  "credentials": {
+    "orders-key": {"source": "keyring"}
+  },
+  "providers": {
+    "orders": {
+      "type": "openapi",
+      "url": "https://orders.example.com",
+      "spec": "./orders.yaml",
+      "auth_bindings": {
+        "PartnerKey": {"credential": "orders-key"}
+      }
+    }
+  }
+}
+```
+
+```bash
+skill-cli auth set orders-key --from-env ORDERS_API_KEY
+skill-cli --conf orders.json describe orders.listOrders
+skill-cli --conf orders.json call orders.listOrders
+```
+
+For a managed OAuth scheme, add this entry inside `providers.orders.auth_bindings`. The name must match the scheme in the spec. Register the loopback URL with the issuer. Use one managed OAuth binding per provider.
+
+```json
+{
+  "UserOAuth": {
+    "oauth": {
+      "issuer": "https://auth.example.com",
+      "client_id": "orders-cli",
+      "redirect_url": "http://127.0.0.1:8765/callback",
+      "scopes": ["orders:read"]
+    }
+  }
+}
+```
+
+```bash
+skill-cli --conf orders.json auth login orders --browser
+skill-cli --conf orders.json auth status orders --oauth
+```
+
+The CLI renews the session before a request when needed. `AUTH_REQUIRED` asks the user to sign in. `OAUTH_UNAVAILABLE` indicates a temporary token service problem.
+
+When bindings are configured, use named operations such as `orders.listOrders`. The CLI checks each operation's security requirements before it sends the request. It supports API keys in headers and bearer tokens. If more than one usable security alternative remains, set `auth_preference` to the scheme names in the preferred alternative, for example `["PartnerKey", "UserOAuth"]`.
+
+The [DingTalk example](../examples/auth/dingtalk.json) uses a trusted command source for a short-lived application token. Set `DINGTALK_APP_KEY` and `DINGTALK_APP_SECRET` in the environment for an app with department search permission. Use Python 3 and run from the repository root.
+
+```bash
+skill-cli --conf examples/auth/dingtalk.json describe dingtalk.searchDepartments
+skill-cli --conf examples/auth/dingtalk.json call dingtalk.searchDepartments --args '@examples/auth/search.json'
+```
+
+The command source gets an application token from DingTalk. The provider sends it in `x-acs-dingtalk-access-token`. The application credentials remain in the local environment. [Credential configuration](credentials.md)
+
 ### 私有来源和代理
 
 定义下载与业务认证独立；可信本地 source-auth 给固定来源绑定 Keyring/env，文档不能选另一来源秘密。拒绝重定向、跨来源秘密转发和来源 URL 中的凭据/query。

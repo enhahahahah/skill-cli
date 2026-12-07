@@ -25,12 +25,14 @@ type operation struct {
 	params       openapi3.Parameters
 }
 type openAPIProvider struct {
-	cfg            ProviderConfig
-	ops            map[string]operation
-	limit          int64
-	definitions    openapi3.Schemas
-	jsonSchema2020 bool
-	specDigest     string
+	cfg             ProviderConfig
+	ops             map[string]operation
+	limit           int64
+	definitions     openapi3.Schemas
+	securitySchemes openapi3.SecuritySchemes
+	security        openapi3.SecurityRequirements
+	jsonSchema2020  bool
+	specDigest      string
 }
 
 func (r *Runtime) resolvedOpenAPIConfig(ctx context.Context, name string) (ProviderConfig, error) {
@@ -139,9 +141,13 @@ func newOpenAPI(ctx context.Context, c ProviderConfig, limit int64) (provider Pr
 	if err = validateURL(c.URL); err != nil {
 		return nil, err
 	}
-	p := &openAPIProvider{cfg: c, ops: map[string]operation{}, limit: limit, jsonSchema2020: strings.HasPrefix(doc.OpenAPI, "3.1.") || strings.HasPrefix(doc.OpenAPI, "3.2.")}
+	p := &openAPIProvider{cfg: c, ops: map[string]operation{}, limit: limit, security: doc.Security, jsonSchema2020: strings.HasPrefix(doc.OpenAPI, "3.1.") || strings.HasPrefix(doc.OpenAPI, "3.2.")}
 	if doc.Components != nil {
 		p.definitions = doc.Components.Schemas
+		p.securitySchemes = doc.Components.SecuritySchemes
+	}
+	if err := p.validateAuthSchemes(); err != nil {
+		return nil, err
 	}
 	p.specDigest = fmt.Sprintf("%x", sha256.Sum256(data))
 	if doc.Paths == nil {
@@ -299,6 +305,12 @@ func (p *openAPIProvider) Describe(_ context.Context, id string) (Capability, er
 		annotations["requestBodyContractHash"] = "sha256:" + p.specDigest
 	}
 	result := Capability{ID: id, Description: description, Protocol: "openapi", InputSchema: schemaFor(o, p.definitions), Annotations: annotations}
+	if requirements := p.authRequirements(o); requirements != nil || len(p.cfg.AuthBindings) > 0 {
+		if requirements == nil {
+			requirements = openapi3.SecurityRequirements{}
+		}
+		result.Security = &OpenAPISecurity{Requirements: requirements, Managed: len(p.cfg.AuthBindings) > 0}
+	}
 	if len(upload) > 0 {
 		result.RequestBodyOptions = upload
 	}
@@ -350,6 +362,17 @@ func (p *openAPIProvider) prepareRequestWithUpload(ctx context.Context, id strin
 	}
 	if o.op.Servers != nil && len(*o.op.Servers) > 0 {
 		return nil, errors.New("operation-level servers are unsupported; configure a separate provider")
+	}
+	if len(p.cfg.AuthBindings) > 0 {
+		plan, err := p.authPlan(p.authRequirements(o))
+		if err != nil {
+			return nil, err
+		}
+		defer func() {
+			if result != nil {
+				result = withOpenAPIAuth(result, plan)
+			}
+		}()
 	}
 	path := o.path
 	query := []string{}

@@ -343,6 +343,9 @@ func paginateHTTPRequest(req *http.Request, c ProviderConfig, rule PaginationRul
 		}
 		resp, err := client.Do(req)
 		if err != nil {
+			if authErr := preflightAuthFailure(err); authErr != nil {
+				return finish(authErr)
+			}
 			return finish(err)
 		}
 		body, readErr := io.ReadAll(io.LimitReader(resp.Body, remaining+1))

@@ -13,7 +13,7 @@ import (
 )
 
 func authCommand(o *options) *cobra.Command {
-	auth := &cobra.Command{Use: "auth", Short: "Manage named credentials and explicit MCP OAuth logins", Long: "Store named secrets and OAuth sessions in the OS keyring. OAuth login uses public clients, PKCE and a loopback callback. No plaintext fallback or credential export command is provided."}
+	auth := &cobra.Command{Use: "auth", Short: "Manage named credentials and OAuth sessions", Long: "Store named secrets and OAuth sessions in the OS keyring. Use browser PKCE login for MCP and configured OpenAPI providers. For eligible MCP providers, use --device for direct consent or --handoff with auth status --flow for consent across commands."}
 	local := func() error {
 		if o.gateway != "" {
 			return capability.InvalidArgument("auth commands run on the trusted credential host; omit --gateway")
@@ -67,12 +67,13 @@ func authCommand(o *options) *cobra.Command {
 	}}
 	var check bool
 	var oauth bool
+	var flow string
 	status := &cobra.Command{Use: "status [name]", Short: "Check configured credential sources without displaying secrets", Args: cobra.MaximumNArgs(1), RunE: func(c *cobra.Command, args []string) error {
 		if err := local(); err != nil {
 			return err
 		}
-		if o.catalogURL != "" && oauth {
-			return capability.InvalidArgument("MCP OAuth commands require a native provider config; use explicit --config or catalog clear")
+		if o.catalogURL != "" && (oauth || c.Flags().Changed("flow")) {
+			return capability.InvalidArgument("OAuth commands require a native provider config. Use explicit --config or catalog clear.")
 		}
 		cfg := capability.Config{}
 		var err error
@@ -91,6 +92,26 @@ func authCommand(o *options) *cobra.Command {
 			}
 		}
 
+		if c.Flags().Changed("flow") {
+			if len(args) != 1 || flow == "" {
+				return capability.InvalidArgument("auth status --flow requires a provider and a flow ID")
+			}
+			p, ok := cfg.Providers[args[0]]
+			if !ok {
+				return printResult(c, o, nil, capability.NewFault("NOT_FOUND", "unknown OAuth provider", "Run skill-cli list.", nil))
+			}
+			m, err := capability.OAuthManager(args[0], o.oauthProvider(args[0], p), o.credentialStore)
+			if err != nil {
+				return printResult(c, o, nil, err)
+			}
+			ctx, cancel := context.WithTimeout(c.Context(), o.timeout)
+			defer cancel()
+			result, err := m.CheckDeviceHandoff(ctx, flow)
+			if err != nil && result.ID == "" {
+				return printResult(c, o, nil, capability.CredentialFault(err))
+			}
+			return printResult(c, o, result, capability.CredentialFault(err))
+		}
 		if oauth {
 			return oauthStatus(c, o, args, cfg)
 		}
@@ -129,7 +150,8 @@ func authCommand(o *options) *cobra.Command {
 	}}
 	status.Flags().BoolVar(&check, "check", false, "Also execute configured secret-manager commands to check their output (10s per command maximum)")
 	status.Flags().BoolVar(&oauth, "oauth", false, "Inspect local OAuth session state for provider names; never refresh or contact the provider")
-	status.MarkFlagsMutuallyExclusive("check", "oauth")
+	status.Flags().StringVar(&flow, "flow", "", "Continue a device handoff with at most one token endpoint poll")
+	status.MarkFlagsMutuallyExclusive("check", "oauth", "flow")
 	auth.AddCommand(set, status, remove)
 	auth.AddCommand(oauthCommands(o)...)
 	return auth

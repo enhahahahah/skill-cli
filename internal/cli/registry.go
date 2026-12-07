@@ -275,7 +275,7 @@ func publicInstalledCatalog(p capability.ProviderConfig, o *options) bool {
 	if strings.HasPrefix(p.Spec, "http://") || strings.HasPrefix(p.Spec, "https://") {
 		return false
 	}
-	return p.OAuth == nil && p.BearerCredential == "" && len(p.Headers) == 0 && len(p.HeaderCredentials) == 0 && len(p.Env) == 0 && len(p.EnvCredentials) == 0 && p.Transport != "stdio"
+	return p.OAuth == nil && len(p.AuthBindings) == 0 && p.BearerCredential == "" && len(p.Headers) == 0 && len(p.HeaderCredentials) == 0 && len(p.Env) == 0 && len(p.EnvCredentials) == 0 && p.Transport != "stdio"
 }
 func saveInstalled(o *options, rec installedProvider) error {
 	dir, err := registryDir(o)

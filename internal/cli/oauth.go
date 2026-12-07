@@ -14,9 +14,9 @@ import (
 )
 
 func oauthCommands(o *options) []*cobra.Command {
-	manager := func(ctx context.Context, name string) (*oauthclient.Manager, error) {
+	manager := func(ctx context.Context, name string, checkOpenAPI bool) (*oauthclient.Manager, error) {
 		if o.catalogURL != "" {
-			return nil, capability.InvalidArgument("MCP OAuth commands require a native provider config; use explicit --config or catalog clear")
+			return nil, capability.InvalidArgument("OAuth commands require a native provider config. Use explicit --config or catalog clear.")
 		}
 		if o.gateway != "" {
 			return nil, capability.InvalidArgument("auth commands run on the trusted host; omit --gateway")
@@ -29,10 +29,17 @@ func oauthCommands(o *options) []*cobra.Command {
 		if !ok {
 			return nil, capability.NewFault("NOT_FOUND", "unknown OAuth provider", "Run skill-cli list.", nil)
 		}
+		if checkOpenAPI && p.Type == "openapi" {
+			checkCtx, cancel := context.WithTimeout(ctx, o.timeout)
+			defer cancel()
+			if e := capability.CheckOpenAPIOAuth(checkCtx, p, o.maxBytes); e != nil {
+				return nil, e
+			}
+		}
 		return capability.OAuthManager(name, o.oauthProvider(name, p), o.credentialStore)
 	}
 	discover := &cobra.Command{Use: "discover <provider>", Short: "Inspect OAuth metadata without registering or logging in", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, a []string) error {
-		m, e := manager(c.Context(), a[0])
+		m, e := manager(c.Context(), a[0], false)
 		if e != nil {
 			return printResult(c, o, nil, e)
 		}
@@ -41,15 +48,24 @@ func oauthCommands(o *options) []*cobra.Command {
 		d, e := m.Discover(ctx)
 		return printResult(c, o, d, capability.CredentialFault(e))
 	}}
-	var browser, device bool
+	var browser, device, handoff bool
 	var loginTimeout time.Duration
-	login := &cobra.Command{Use: "login <provider>", Short: "Authorize a remote MCP provider with PKCE or explicit device consent", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, a []string) error {
+	login := &cobra.Command{Use: "login <provider>", Short: "Authorize a provider with browser PKCE or MCP device consent", Long: "Use browser PKCE for MCP or a configured OpenAPI OAuth provider. Use --device to show an MCP consent code and wait. Use --handoff to show the code and return a flow ID for auth status --flow. Both device options require a registered client and an advertised device endpoint.", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, a []string) error {
 		if loginTimeout <= 0 {
 			return capability.InvalidArgument("login-timeout must be positive")
 		}
-		m, e := manager(c.Context(), a[0])
+		m, e := manager(c.Context(), a[0], !handoff && !device)
 		if e != nil {
 			return printResult(c, o, nil, e)
+		}
+		if handoff {
+			ctx, cancel := context.WithTimeout(c.Context(), min(o.timeout, loginTimeout))
+			defer cancel()
+			result, err := m.BeginDeviceHandoff(ctx)
+			if err != nil {
+				return printResult(c, o, nil, capability.CredentialFault(err))
+			}
+			return printResult(c, o, result, nil)
 		}
 		if device {
 			ctx, cancel := context.WithTimeout(c.Context(), loginTimeout)
@@ -67,11 +83,7 @@ func oauthCommands(o *options) []*cobra.Command {
 			s, e := m.Status(ctx)
 			return printResult(c, o, map[string]any{"provider": a[0], "oauth": s}, capability.CredentialFault(e))
 		}
-		cfg, e := loadSelectedConfig(c.Context(), o)
-		if e != nil {
-			return e
-		}
-		callback, e := oauthclient.NewCallback(cfg.Providers[a[0]].OAuth.RedirectURL)
+		callback, e := oauthclient.NewCallback(m.RedirectURL())
 		if e != nil {
 			return printResult(c, o, nil, capability.CredentialFault(e))
 		}
@@ -93,10 +105,12 @@ func oauthCommands(o *options) []*cobra.Command {
 	}}
 	login.Flags().BoolVar(&browser, "browser", false, "Also open the authorization URL in the system browser")
 	login.Flags().BoolVar(&device, "device", false, "Use advertised device authorization with a pre-registered client")
-	login.Flags().DurationVar(&loginTimeout, "login-timeout", 5*time.Minute, "Deadline for explicit browser consent and local callback")
+	login.Flags().BoolVar(&handoff, "handoff", false, "Start device authorization, return the user link and exit so another process can continue")
+	login.MarkFlagsMutuallyExclusive("handoff", "browser")
+	login.Flags().DurationVar(&loginTimeout, "login-timeout", 5*time.Minute, "Deadline for browser or device login, including handoff setup")
 	var revoke bool
 	logout := &cobra.Command{Use: "logout <provider>", Short: "Delete the OAuth session; optionally revoke remote tokens first", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, a []string) error {
-		m, e := manager(c.Context(), a[0])
+		m, e := manager(c.Context(), a[0], false)
 		if e != nil {
 			return printResult(c, o, nil, e)
 		}
@@ -121,7 +135,7 @@ func oauthStatus(c *cobra.Command, o *options, args []string, cfg capability.Con
 		names = append(names, args[0])
 	} else {
 		for name, p := range cfg.Providers {
-			if p.OAuth != nil {
+			if capability.OAuthConfig(p) != nil {
 				names = append(names, name)
 			}
 		}

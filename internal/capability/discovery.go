@@ -30,7 +30,7 @@ func cacheEligible(c ProviderConfig) bool {
 	if hostutil.HasSourceBinding(sourceCtx, c.Spec) || hostutil.HasSourceBinding(sourceCtx, c.CatalogSource) {
 		return false
 	}
-	if c.OAuth != nil || c.BearerCredential != "" || len(c.Headers) > 0 || len(c.HeaderCredentials) > 0 || len(c.Env) > 0 || len(c.EnvCredentials) > 0 || c.Transport == "stdio" {
+	if OAuthConfig(c) != nil || len(c.AuthBindings) > 0 || c.BearerCredential != "" || len(c.Headers) > 0 || len(c.HeaderCredentials) > 0 || len(c.Env) > 0 || len(c.EnvCredentials) > 0 || c.Transport == "stdio" {
 		return false
 	}
 	parsed, _ := url.Parse(c.URL)

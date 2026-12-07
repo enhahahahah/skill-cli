@@ -66,6 +66,7 @@ type fixture struct {
 	badPKCE, issuerRequired          bool
 	tokenError                       bool
 	large                            bool
+	openAPI                          bool
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -105,8 +106,12 @@ func newFixture(t *testing.T) *fixture {
 	mux.HandleFunc("/token", func(w http.ResponseWriter, r *http.Request) {
 		f.tokens.Add(1)
 		_ = r.ParseForm()
-		if r.Form.Get("resource") != base+"/mcp" {
-			t.Error("resource indicator missing")
+		wantResource := base + "/mcp"
+		if f.openAPI {
+			wantResource = ""
+		}
+		if r.Form.Get("resource") != wantResource {
+			t.Error("unexpected resource indicator")
 		}
 		if r.Form.Get("client_id") != "test-client" {
 			t.Error("wrong client id")

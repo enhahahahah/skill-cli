@@ -118,6 +118,9 @@ func (p *openAPIProvider) Upload(ctx context.Context, id string, args map[string
 		return map[string]any{"target": id, "valid": true, "invoked": false, "contentType": c.mime, "wireBytes": req.ContentLength, "files": files}, nil
 	}
 	result, err := executeHTTPRequest(req, p.cfg, p.limit)
+	if authErr := preflightAuthFailure(err); authErr != nil {
+		return map[string]any{"invoked": false}, authErr
+	}
 	// A URL error may embed file-derived query or path values.
 	var urlErr *url.Error
 	if errors.As(err, &urlErr) {

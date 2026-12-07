@@ -21,12 +21,13 @@ import (
 )
 
 type session struct {
-	Version  int           `json:"version"`
-	Resource string        `json:"resource"`
-	Audience string        `json:"audience"`
-	Issuer   string        `json:"issuer"`
-	OAuth    oauth2.Config `json:"oauth"`
-	Token    oauth2.Token  `json:"token"`
+	DeviceFlowID string        `json:"device_flow_id,omitempty"`
+	Version      int           `json:"version"`
+	Resource     string        `json:"resource"`
+	Audience     string        `json:"audience"`
+	Issuer       string        `json:"issuer"`
+	OAuth        oauth2.Config `json:"oauth"`
+	Token        oauth2.Token  `json:"token"`
 }
 type manifest struct {
 	Generation string `json:"generation"`
@@ -41,8 +42,26 @@ const maxSessionBytes = 64 << 10
 // Chunks stay below the portable OS keyring item limit. Publish the manifest
 // last so a failed write cannot replace a usable refresh token with half JSON.
 func (m *Manager) load() (*session, error) {
-	text, err := m.store.Get(m.key)
+	data, err := m.loadSecure(m.key)
 	if err != nil {
+		if errors.Is(err, keyring.ErrNotFound) {
+			return nil, storeError(err)
+		}
+		return nil, err
+	}
+	var s session
+	if json.Unmarshal(data, &s) != nil || s.Version != 1 || s.Resource != m.resource || s.Audience == "" || s.OAuth.ClientID == "" || secureURL(s.OAuth.Endpoint.TokenURL, localResource(m.resource)) != nil {
+		return nil, corrupt()
+	}
+	return &s, nil
+}
+
+func (m *Manager) loadSecure(key string) ([]byte, error) {
+	text, err := m.store.Get(key)
+	if err != nil {
+		if errors.Is(err, keyring.ErrNotFound) {
+			return nil, err
+		}
 		return nil, storeError(err)
 	}
 	var index manifest
@@ -51,7 +70,7 @@ func (m *Manager) load() (*session, error) {
 	}
 	encoded := ""
 	for i := 0; i < index.Chunks; i++ {
-		piece, e := m.store.Get(chunkKey(m.key, index.Generation, i))
+		piece, e := m.store.Get(chunkKey(key, index.Generation, i))
 		if e != nil || len(piece) > chunkSize {
 			return nil, corrupt()
 		}
@@ -61,22 +80,22 @@ func (m *Manager) load() (*session, error) {
 	if e != nil || len(data) > maxSessionBytes {
 		return nil, corrupt()
 	}
-	var s session
-	if json.Unmarshal(data, &s) != nil || s.Version != 1 || s.Resource != m.resource || s.Audience == "" || s.OAuth.ClientID == "" || secureURL(s.OAuth.Endpoint.TokenURL, localResource(m.resource)) != nil {
-		return nil, corrupt()
-	}
-	return &s, nil
+	return data, nil
 }
 func chunkKey(key, generation string, i int) string {
 	return fmt.Sprintf("%s.%s.%d", key, generation, i)
 }
 func (m *Manager) save(s *session) error {
-	raw, e := json.Marshal(s)
+	return m.saveSecure(m.key, s)
+}
+
+func (m *Manager) saveSecure(key string, value any) error {
+	raw, e := json.Marshal(value)
 	if e != nil || len(raw) > maxSessionBytes {
-		return fault("OAUTH_STORE_FAILED", "OAuth session exceeds secure storage limits", "Use a provider with smaller tokens; no plaintext fallback is used.")
+		return fault("OAUTH_STORE_FAILED", "OAuth data exceeds secure storage limits", "Use a provider with smaller tokens.")
 	}
 	var old manifest
-	previous, e := m.store.Get(m.key)
+	previous, e := m.store.Get(key)
 	if e != nil && !errors.Is(e, keyring.ErrNotFound) {
 		return storeError(e)
 	}
@@ -90,25 +109,25 @@ func (m *Manager) save(s *session) error {
 	written := 0
 	cleanup := func() {
 		for i := 0; i < written; i++ {
-			_ = m.store.Delete(chunkKey(m.key, index.Generation, i))
+			_ = m.store.Delete(chunkKey(key, index.Generation, i))
 		}
 	}
 	for i := 0; i < index.Chunks; i++ {
 		end := min((i+1)*chunkSize, len(encoded))
-		if e = m.store.Set(chunkKey(m.key, index.Generation, i), encoded[i*chunkSize:end]); e != nil {
+		if e = m.store.Set(chunkKey(key, index.Generation, i), encoded[i*chunkSize:end]); e != nil {
 			cleanup()
 			return storeError(e)
 		}
 		written++
 	}
 	root, _ := json.Marshal(index)
-	if e = m.store.Set(m.key, string(root)); e != nil {
+	if e = m.store.Set(key, string(root)); e != nil {
 		cleanup()
 		return storeError(e)
 	}
 	if generationPattern.MatchString(old.Generation) && old.Chunks <= 45 {
 		for i := 0; i < old.Chunks; i++ {
-			_ = m.store.Delete(chunkKey(m.key, old.Generation, i))
+			_ = m.store.Delete(chunkKey(key, old.Generation, i))
 		}
 	}
 	return nil
@@ -127,26 +146,30 @@ func corrupt() error {
 	return fault("OAUTH_STORE_FAILED", "stored OAuth session is invalid or incomplete", "Run auth logout PROVIDER, then auth login PROVIDER.")
 }
 func (m *Manager) deleteStored(text string) error {
+	return m.deleteSecure(m.key, text)
+}
+
+func (m *Manager) deleteSecure(key, text string) error {
 	var index manifest
 	if json.Unmarshal([]byte(text), &index) != nil || !generationPattern.MatchString(index.Generation) || index.Chunks < 1 || index.Chunks > 45 {
-		if e := m.store.Delete(m.key); e != nil {
+		if e := m.store.Delete(key); e != nil {
 			return storeError(e)
 		}
 		return nil
 	}
 	// Remove the manifest first, preventing any new invocation from resolving it.
-	if e := m.store.Delete(m.key); e != nil {
+	if e := m.store.Delete(key); e != nil {
 		return storeError(e)
 	}
 	var first error
 	for i := 0; i < index.Chunks; i++ {
-		if e := m.store.Delete(chunkKey(m.key, index.Generation, i)); e != nil && !errors.Is(e, keyring.ErrNotFound) && first == nil {
+		if e := m.store.Delete(chunkKey(key, index.Generation, i)); e != nil && !errors.Is(e, keyring.ErrNotFound) && first == nil {
 			first = storeError(e)
 		}
 	}
 	return first
 }
-func (m *Manager) lock(ctx context.Context) (func(), error) {
+func (m *Manager) sessionLock() (*flock.Flock, error) {
 	dir := m.lockDir
 	if dir == "" {
 		base, e := hostutil.CacheRoot()
@@ -158,7 +181,14 @@ func (m *Manager) lock(ctx context.Context) (func(), error) {
 	if e := os.MkdirAll(dir, 0700); e != nil {
 		return nil, failed(nil, "could not create OAuth lock directory")
 	}
-	l := flock.New(filepath.Join(dir, m.key+".lock"), flock.SetPermissions(0600))
+	return flock.New(filepath.Join(dir, m.key+".lock"), flock.SetPermissions(0600)), nil
+}
+
+func (m *Manager) lock(ctx context.Context) (func(), error) {
+	l, err := m.sessionLock()
+	if err != nil {
+		return nil, err
+	}
 	ok, e := l.TryLockContext(ctx, 25*time.Millisecond)
 	if e != nil || !ok {
 		_ = l.Close()
@@ -174,6 +204,23 @@ type Manager struct {
 	cfg           Config
 	store         credentials.Store
 	lockDir       string
+	openAPI       bool
+}
+
+// RedirectURL returns the configured loopback callback for browser login.
+func (m *Manager) RedirectURL() string { return m.cfg.RedirectURL }
+
+// NewOpenAPI uses an explicitly trusted authorization server for a REST API.
+func NewOpenAPI(resource, profile string, cfg Config, store credentials.Store) (*Manager, error) {
+	if err := ValidateOpenAPI(resource, cfg); err != nil {
+		return nil, err
+	}
+	m, err := New(resource, "openapi#"+profile, cfg, store)
+	if err != nil {
+		return nil, err
+	}
+	m.openAPI = true
+	return m, nil
 }
 
 func New(resource, profile string, cfg Config, store credentials.Store) (*Manager, error) {
