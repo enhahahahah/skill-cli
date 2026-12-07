@@ -28,6 +28,7 @@ func configCommand(o *options) *cobra.Command {
 	root := &cobra.Command{Use: "config", Short: "Manage settings and configuration exports", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error { return c.Help() }}
 	root.AddCommand(sourceAuthCommand(o))
 	root.AddCommand(profilesCommand(o))
+	root.AddCommand(secretStoreCommand(o))
 	root.AddCommand(&cobra.Command{Use: "get <property>", Aliases: []string{"get-value"}, Short: "Read one saved client setting", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, a []string) error {
 		s, e := o.readSettings()
 		if e != nil {

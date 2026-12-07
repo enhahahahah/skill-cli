@@ -34,7 +34,7 @@ func unifiedCallCommand(o *options) *cobra.Command {
 	c.Flags().StringVar(&expected, "expect-contract", "", "Require the contractHash from call --dry-run")
 	c.MarkFlagsMutuallyExclusive("dry-run", "expect-contract")
 	c.Flags().StringVar(&o.invocationID, "invocation-id", "", "Remote catalog invocation correlation ID")
-	c.Flags().StringVar(&o.approvalCredential, "approval-credential", "", "OS keyring alias for an externally issued gateway approval token")
+	c.Flags().StringVar(&o.approvalCredential, "approval-credential", "", "Secret store alias for an externally issued gateway approval token")
 	paging := addPaginationFlags(c)
 	addTransferFlags(c, o)
 	upload := addOperationUploadFlags(c)

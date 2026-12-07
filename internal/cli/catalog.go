@@ -98,9 +98,9 @@ func catalogCommand(o *options) *cobra.Command {
 		})
 		return printResult(c, o, map[string]any{"catalog_source": a[0], "credential": credential, "token_env": tokenEnv, "oauth": oauthConfig != nil, "state": "saved"}, err)
 	}}
-	use.Flags().StringVar(&credential, "credential", "", "OS keyring alias; token values are never accepted")
+	use.Flags().StringVar(&credential, "credential", "", "Secret store alias; token values are never accepted")
 	use.Flags().StringVar(&tokenEnv, "token-env", "", "Environment variable name supplied by a trusted credential broker")
-	use.Flags().StringVar(&oauthFile, "oauth-config", "", "Trusted local OAuth JSON configuration; tokens are stored only in OS keyring")
+	use.Flags().StringVar(&oauthFile, "oauth-config", "", "Trusted local OAuth JSON configuration; tokens are stored only in the secret store")
 	use.MarkFlagsMutuallyExclusive("credential", "token-env", "oauth-config")
 	root.AddCommand(use, catalogAuthCommand(o))
 	root.AddCommand(&cobra.Command{Use: "status", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {

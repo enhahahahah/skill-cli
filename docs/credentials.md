@@ -1,6 +1,6 @@
 # Credential management
 
-`skill-cli` supports named secrets from the OS keyring, environment variables, and an existing secret-manager command. Config files contain references rather than values. MCP HTTP/SSE, OpenAPI calls, raw HTTP requests and MCP stdio environment bindings can use these sources. Use `headers` for HTTP requests and `env` for stdio child processes. Values accept literal text, `${ENV_NAME}`, `${ENV_NAME:-default}`, and `${keyring:name}`. Templates never execute shell commands.
+`skill-cli` supports named secrets from its secret store, environment variables, and an existing secret-manager command. The secret store keeps secrets in owner-only files by default. `config secret-store keyring` switches to the OS keyring. Config files contain references rather than values. MCP HTTP/SSE, OpenAPI calls, raw HTTP requests and MCP stdio environment bindings can use these sources. Use `headers` for HTTP requests and `env` for stdio child processes. Values accept literal text, `${ENV_NAME}`, `${ENV_NAME:-default}`, and `${keyring:name}`. Templates never execute shell commands.
 
 ## Store and use a token
 
@@ -40,7 +40,7 @@ skill-cli --config providers.json call github /user -X GET
 
 ## Direct keyring references
 
-The OS keyring is macOS Keychain, Windows Credential Manager, or Linux/BSD Secret Service over D-Bus. It is not limited to macOS. A headless Linux host needs an available, unlocked Secret Service session; there is no plaintext fallback.
+`keyring` in a configuration names the secret store. By default the store keeps each secret in an owner-only file. Run `skill-cli config secret-store keyring` to use the OS keyring instead: macOS Keychain, Windows Credential Manager, or Linux/BSD Secret Service over D-Bus. The OS keyring needs an available, unlocked Secret Service session on a headless Linux host. The two stores do not share items.
 
 After `skill-cli auth set github-work --from-env GITHUB_TOKEN`, use this provider without a top-level credential declaration:
 
@@ -56,7 +56,7 @@ After `skill-cli auth set github-work --from-env GITHUB_TOKEN`, use this provide
 }
 ```
 
-`github-work` names one item in the current OS user's `skill-cli` service namespace. `auth status github-work --check`, `auth set ... --replace` and `auth delete github-work` inspect readiness, rotate and remove that item without displaying its value. Keyring header references use the resolved business HTTP(S) origin. An explicit provider URL pins that recipient; omitting it for OpenAPI follows the selected spec servers. Remote catalogs cannot reference host environment variables or keyring items, including after configuration snapshot export.
+`github-work` names one item in the secret store for the current OS user. `auth status github-work --check`, `auth set ... --replace` and `auth delete github-work` inspect readiness, rotate and remove that item without displaying its value. Keyring header references use the resolved business HTTP(S) origin. An explicit provider URL pins that recipient; omitting it for OpenAPI follows the selected spec servers. Remote catalogs cannot reference host environment variables or keyring items, including after configuration snapshot export.
 
 ## Sources and destination bindings
 
@@ -97,29 +97,36 @@ skill-cli auth set github-work --from-env NEW_GITHUB_TOKEN --replace
 skill-cli auth delete github-work
 ```
 
-Without `--replace`, an existing keyring item is preserved. Aliases live in the OS service namespace `skill-cli` for the current OS user; use names such as `github-work` and `github-personal` to keep accounts distinct across projects. Alias names are non-secret identifiers, 1-128 characters, starting with a letter/digit and then letters, digits, dots, underscores or hyphens. Avoid multiple simultaneous writers when rotating an alias; the existence check and OS write are not a cross-process transaction.
+Without `--replace`, an existing keyring item is preserved. Aliases live in one namespace for the current OS user (`skill-cli` in the OS keyring); use names such as `github-work` and `github-personal` to keep accounts distinct across projects. Alias names are non-secret identifiers, 1-128 characters, starting with a letter/digit and then letters, digits, dots, underscores or hyphens. Avoid multiple simultaneous writers when rotating an alias; the existence check and the write are not a cross-process transaction.
 
-New outbound HTTP requests resolve the current source, including gateway requests. An already-open authenticated stream is not reauthenticated automatically. Stdio credentials are fixed when the server process starts, so restart the gateway/server to rotate those. No failed call is automatically replayed after rotation. Deleting an OS item removes the local copy; it does **not** revoke a token at the provider or cancel in-flight calls.
+New outbound HTTP requests resolve the current source, including gateway requests. An already-open authenticated stream is not reauthenticated automatically. Stdio credentials are fixed when the server process starts, so restart the gateway/server to rotate those. No failed call is automatically replayed after rotation. Deleting a stored item removes the local copy; it does **not** revoke a token at the provider or cancel in-flight calls.
 
 ## Platform and isolation limits
 
-The pinned [go-keyring v0.2.8](https://github.com/zalando/go-keyring/releases/tag/v0.2.8) adapter uses Windows Credential Manager, macOS Keychain via the system `security` command, and Linux/BSD Secret Service via D-Bus. A headless Linux image may not have a usable Secret Service. Failure is explicit; there is no automatic plaintext fallback. Use an environment or command source there, or select the file store below. An OS store can require unlocking or show an OS permission dialog; its native calls are not cancellable through the CLI request context. To avoid prompts in unattended agents, use a provisioned unlocked store or a noninteractive env/command source. On macOS, writes go through the system `security` tool to the default keychain. When that keychain is locked and cannot be unlocked with the login password, writes fail with `CREDENTIAL_STORE_UNAVAILABLE`; unlock it, provision a dedicated unlocked keychain as the default for the agent, or select the file store below. See the [adapter documentation](https://github.com/zalando/go-keyring).
+The optional OS keyring uses the pinned [go-keyring v0.2.8](https://github.com/zalando/go-keyring/releases/tag/v0.2.8) adapter: Windows Credential Manager, macOS Keychain via the system `security` command, and Linux/BSD Secret Service via D-Bus. A headless Linux image may not have a usable Secret Service. Keep the default file store there, or use an environment or command source. The OS keyring can require unlocking or show an OS permission dialog. Its native calls are not cancellable through the CLI request context. On macOS, writes go through the system `security` tool to the default keychain. When that keychain is locked and cannot be unlocked with the login password, writes fail with `CREDENTIAL_STORE_UNAVAILABLE`. See the [adapter documentation](https://github.com/zalando/go-keyring).
 
-Stored items are limited to **2,560 bytes** for predictable cross-platform behavior; env/command values can be up to **64 KiB**. Empty values, non-UTF-8 values and embedded controls are rejected. One trailing LF/CRLF from a token pipe is removed. Keyring backend details and secret-command output never appear in errors. Upstream providers and stdio servers receive their bound tokens and may echo/log their inputs; the CLI does not redact arbitrary provider response bodies or a server's own stderr.
+Stored items are limited to **2,560 bytes** for predictable cross-platform behavior; env/command values can be up to **64 KiB**. Empty values, non-UTF-8 values and embedded controls are rejected. One trailing LF/CRLF from a token pipe is removed. Store backend details and secret-command output never appear in errors. Upstream providers and stdio servers receive their bound tokens and may echo/log their inputs; the CLI does not redact arbitrary provider response bodies or a server's own stderr.
 
-OS storage protects secrets at rest according to OS policy. It is not an isolation boundary from another process running with the same user privileges. For untrusted agent code, keep the provider config and sources on a trusted gateway host; give the agent only the gateway token. `auth` commands are local-only and are rejected with `--gateway`; the gateway exposes no credential management/export operation. The gateway token itself still uses its existing environment binding and grants the configured capability set. The gateway remains single-principal, not a multitenant credential vault.
+Neither store is an isolation boundary from another process running with the same user privileges. For untrusted agent code, keep the provider config and sources on a trusted gateway host; give the agent only the gateway token. `auth` commands are local-only and are rejected with `--gateway`; the gateway exposes no credential management/export operation. The gateway token itself still uses its existing environment binding and grants the configured capability set. The gateway remains single-principal, not a multitenant credential vault.
 
-## File store
+## Secret store
 
-`SKILL_CLI_SECRET_STORE=file` keeps every `keyring` reference, `auth set` item and OAuth session in the built-in file store instead of the OS keyring. Use it on a host where the keyring is locked, missing or refuses writes.
+`skill-cli` keeps every `keyring` reference, `auth set` item and OAuth session in one secret store. The choice applies to every profile.
 
-- **Location:** `secrets/` beside `settings.json`: `%APPDATA%\skill-cli\secrets` on Windows, `~/Library/Application Support/skill-cli/secrets` on macOS, `~/.config/skill-cli/secrets` on Linux, or `SKILL_CLI_HOME/secrets` when that variable is set.
-- **Format:** one plain-text file per secret, named by a hash of its name. Writes are atomic. The directory is `0700` and files are `0600`; Windows uses a current-user-only ACL.
-- **Limits:** the same 2,560-byte item limit as the OS keyring.
-- **Scope:** set the variable for every process that stores or reads a secret, including a running `serve` gateway. Any other value fails with `CONFIG_ERROR` at first use; nothing falls back to the keyring.
+| Store | How to select it | Where secrets are kept |
+|---|---|---|
+| `file` (default) | `skill-cli config secret-store file` | Owner-only plain-text files in `secrets/` beside `settings.json` |
+| `keyring` | `skill-cli config secret-store keyring` | The OS keyring: macOS Keychain, Windows Credential Manager or Linux/BSD Secret Service |
 
-The protection is the file permission only. Any process running as the same user can read the secrets, and backups or sync tools may copy them.
+- **Show the store in use:** `skill-cli config secret-store` prints the store and where the choice comes from: `default`, `setting` or `environment`.
+- **Location of the file store:** `%APPDATA%\skill-cli\secrets` on Windows, `~/Library/Application Support/skill-cli/secrets` on macOS, `~/.config/skill-cli/secrets` on Linux, or `SKILL_CLI_HOME/secrets` when that variable is set.
+- **Format of the file store:** one plain-text file per secret, named by a hash of its name. Writes are atomic. The directory is `0700` and files are `0600`; Windows uses a current-user-only ACL.
+- **Limits:** the same 2,560-byte item limit in both stores.
+- **Environment variable:** `SKILL_CLI_SECRET_STORE=file` or `keyring` overrides the saved choice for one process. Set it for every process that stores or reads a secret, including a running `serve` gateway. Any other value fails with `CONFIG_ERROR` at first use.
+- **Existing secrets are not moved.** A secret in one store is not visible in the other. Run `auth set` or `auth login` again after a switch.
+
+The file store relies on the file permission only. Any process running as the same user can read the secrets, and backups or sync tools may copy them.
 
 ## OAuth scope
 
-An already-provisioned OAuth access token can still use named credentials. Remote MCP providers can now opt into explicit [OAuth login](oauth.md) with `oauth` configuration, protected-resource/authorization-server discovery, PKCE S256, registration, a loopback callback and session storage in the secret store (the OS keyring by default). Expired tokens refresh before a new HTTP request and persist rotation. Ordinary commands never initiate consent or replay a rejected request. See that guide for supported registration methods, limits and validation; this initial implementation does not establish full MCP OAuth compliance.
+An already-provisioned OAuth access token can still use named credentials. Remote MCP providers can now opt into explicit [OAuth login](oauth.md) with `oauth` configuration, protected-resource/authorization-server discovery, PKCE S256, registration, a loopback callback and session storage in the secret store (owner-only files by default). Expired tokens refresh before a new HTTP request and persist rotation. Ordinary commands never initiate consent or replay a rejected request. See that guide for supported registration methods, limits and validation; this initial implementation does not establish full MCP OAuth compliance.

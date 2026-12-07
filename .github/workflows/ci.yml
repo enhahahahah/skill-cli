@@ -52,13 +52,17 @@ jobs:
       - run: python scripts/async_task_smoke.py
       - run: python scripts/credential_smoke.py
       - if: runner.os == 'Windows'
-        run: python scripts/credential_smoke.py --keyring
-      - if: runner.os == 'Windows'
-        run: python scripts/catalog_smoke.py
-      - if: runner.os == 'Windows'
-        run: python scripts/catalog_oauth_smoke.py bin/skill-cli.exe
+        name: Keyring smokes against Windows Credential Manager
+        env:
+          SKILL_CLI_SECRET_STORE: keyring
+        run: |
+          python scripts/credential_smoke.py --keyring
+          python scripts/catalog_smoke.py
+          python scripts/catalog_oauth_smoke.py bin/skill-cli.exe
       - if: runner.os == 'macOS'
         name: Keyring smokes against the macOS Keychain (disposable default keychain)
+        env:
+          SKILL_CLI_SECRET_STORE: keyring
         run: |
           python scripts/credential_smoke.py --keyring --isolated-keychain
           python scripts/catalog_smoke.py --isolated-keychain

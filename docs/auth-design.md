@@ -10,7 +10,7 @@ An operator selects a service and an identity. An agent calls the service by nam
 | 2. Browser authorization with PKCE | A short-lived CLI process receives a loopback callback. The browser must reach this process. | `skill-cli --conf examples/oauth.json auth login feishu --browser` |
 | 3. Security schemes for OpenAPI operations | The OpenAPI operation declares which credentials it accepts. A local operator binds each selected scheme to a credential. | A list operation accepts an API key. A write operation requires both a user token and a partner key. |
 | 4. Authorization through a host UI | The host displays the link, code, or credential form. It can save a pending task and later resume it. | A WorkBuddy CLI connector can show a device code and let the CLI manage the credentials. |
-| 5. Static key or access token | Read the current key or token from the environment, OS keyring, or a trusted helper. Send it in the header required by the service. | Set an API key with `skill-cli auth set orders-key --from-env ORDERS_API_KEY`. |
+| 5. Static key or access token | Read the current key or token from the environment, the secret store, or a trusted helper. Send it in the header required by the service. | Set an API key with `skill-cli auth set orders-key --from-env ORDERS_API_KEY`. |
 | 6. Renew a user session | Refresh an OAuth session before a new request when the access token is near expiry. | An existing remote MCP OAuth session supplies the token for `skill-cli list feishu`. |
 | 7. Get a short-lived application token | A standard client credentials flow or a service-specific token endpoint supplies the access token. | A DingTalk application uses its own application ID and secret to request a token. |
 | 8. Use a credential helper or request signer | A trusted local command can return a token. A request-signing service can sign a completed request. | The existing command credential source can run `gh auth token --hostname github.com`. AWS SigV4 and Tencent Cloud TC3 require their respective signers. |
@@ -20,7 +20,7 @@ Tencent Docs advertised device authorization and returned `invalid_client` durin
 
 ## Device authorization without a remote service
 
-The CLI discovers the device authorization endpoint. That endpoint returns the verification URI, user code, device code, expiry, and polling interval. The CLI gives the host the URI and user code. The OS keyring holds the device code by default. If the operator sets `SKILL_CLI_SECRET_STORE=file`, the same credential store saves the device code and session in plaintext files protected by file permissions. A flow ID identifies the pending record within the selected provider and local profile.
+The CLI discovers the device authorization endpoint. That endpoint returns the verification URI, user code, device code, expiry, and polling interval. The CLI gives the host the URI and user code. The secret store holds the device code and the session. The store keeps plaintext files protected by file permissions by default. `config secret-store keyring` or `SKILL_CLI_SECRET_STORE=keyring` selects the OS keyring. A flow ID identifies the pending record within the selected provider and local profile.
 
 ```text
 Agent   -> CLI process 1 -> authorization server  Start

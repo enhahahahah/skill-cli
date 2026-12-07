@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -100,5 +101,83 @@ func TestFileSecretStoreServesAuthCommandsAndKeyringHeaders(t *testing.T) {
 	}
 	if entries, err = os.ReadDir(secrets); err != nil || len(entries) != 0 {
 		t.Fatal("a rejected store still wrote a secret", entries, err)
+	}
+}
+
+// "config secret-store" is the one command that switches the store. The choice
+// is saved at the top of settings.json and applies to every profile.
+func TestSecretStoreCommandShowsAndSwitchesTheStore(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("SKILL_CLI_HOME", home)
+	t.Setenv("SKILL_CLI_CACHE_DIR", t.TempDir())
+	t.Setenv(credentials.SecretStoreEnv, "")
+	run := func(input string, args ...string) (capability.Envelope, map[string]any) {
+		t.Helper()
+		cmd := NewCommand()
+		var out bytes.Buffer
+		cmd.SetOut(&out)
+		cmd.SetErr(&out)
+		cmd.SetIn(strings.NewReader(input))
+		cmd.SetArgs(args)
+		if err := cmd.Execute(); err != nil && out.Len() == 0 {
+			out.Write(capability.Encode(nil, err))
+		}
+		var result capability.Envelope
+		if err := json.Unmarshal(out.Bytes(), &result); err != nil {
+			t.Fatalf("not one JSON envelope: %v %s", err, out.String())
+		}
+		data, _ := result.Data.(map[string]any)
+		return result, data
+	}
+	settings := filepath.Join(home, "settings.json")
+	result, data := run("", "config", "secret-store")
+	if !result.OK || data["store"] != "file" || data["source"] != "default" || data["location"] != filepath.Join(home, "secrets") {
+		t.Fatal("a new installation uses the file store", result.Code, data)
+	}
+	if _, err := os.Stat(settings); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("showing the store must not write settings", err)
+	}
+	result, data = run("", "config", "secret-store", "keyring")
+	if !result.OK || data["store"] != "keyring" || data["source"] != "setting" || data["state"] != "saved" || data["backend"] == "" {
+		t.Fatal("switch to the OS keyring", result.Code, data)
+	}
+	if store, source := credentials.StoreSelection(); credentials.StoreName(store) != "keyring" || source != "setting" {
+		t.Fatal("a new command does not use the saved choice", credentials.StoreName(store), source)
+	}
+	document, err := os.ReadFile(settings)
+	if err != nil || !strings.Contains(string(document), `"secret_store": "keyring"`) {
+		t.Fatal("the choice is not saved at the top of settings.json", string(document), err)
+	}
+	// The environment variable has priority over the saved choice, and the
+	// command says so.
+	t.Setenv(credentials.SecretStoreEnv, "file")
+	if result, data = run("", "config", "secret-store"); !result.OK || data["store"] != "file" || data["source"] != "environment" {
+		t.Fatal("the environment variable must have priority", result.Code, data)
+	}
+	t.Setenv(credentials.SecretStoreEnv, "")
+	// An unknown value is rejected and changes nothing.
+	if result, _ = run("", "config", "secret-store", "memory"); result.OK || result.Code != "INVALID_ARGUMENT" {
+		t.Fatal(result.Code)
+	}
+	if store, _ := credentials.StoreSelection(); credentials.StoreName(store) != "keyring" {
+		t.Fatal("a rejected value changed the store", credentials.StoreName(store))
+	}
+	// Back to the file store: stored secrets go to owner-only files again.
+	if result, data = run("", "config", "secret-store", "file"); !result.OK || data["store"] != "file" || data["source"] != "setting" {
+		t.Fatal(result.Code, data)
+	}
+	if result, _ = run("file-store-sentinel\n", "auth", "set", "github", "--stdin"); !result.OK {
+		t.Fatal(result.Code)
+	}
+	stored, err := os.ReadDir(filepath.Join(home, "secrets"))
+	if err != nil || len(stored) != 1 {
+		t.Fatal("the secret was not written to the file store", stored, err)
+	}
+	// A wrong value in settings.json is a settings error, so it is not ignored.
+	if err = os.WriteFile(settings, []byte(`{"secret_store":"memory"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if result, _ = run("", "config", "secret-store"); result.OK || result.Code != "CONFIG_ERROR" {
+		t.Fatal("an invalid saved value was accepted", result.Code)
 	}
 }

@@ -13,7 +13,7 @@ import (
 )
 
 func authCommand(o *options) *cobra.Command {
-	auth := &cobra.Command{Use: "auth", Short: "Manage named credentials and OAuth sessions", Long: "Store named secrets and OAuth sessions in the OS keyring. Use browser PKCE login for MCP and configured OpenAPI providers. For eligible MCP providers, use --device for direct consent or --handoff with auth status --flow for consent across commands."}
+	auth := &cobra.Command{Use: "auth", Short: "Manage named credentials and OAuth sessions", Long: "Store named secrets and OAuth sessions in the secret store: owner-only files by default, or the OS keyring after config secret-store keyring. Use browser PKCE login for MCP and configured OpenAPI providers. For eligible MCP providers, use --device for direct consent or --handoff with auth status --flow for consent across commands."}
 	local := func() error {
 		if o.gateway != "" {
 			return capability.InvalidArgument("auth commands run on the trusted credential host; omit --gateway")
@@ -22,7 +22,7 @@ func authCommand(o *options) *cobra.Command {
 	}
 	var fromEnv string
 	var stdin, replace bool
-	set := &cobra.Command{Use: "set <name>", Short: "Store an OS keyring secret from stdin or an environment variable", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, args []string) error {
+	set := &cobra.Command{Use: "set <name>", Short: "Store a secret from stdin or an environment variable in the secret store", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, args []string) error {
 		if err := local(); err != nil {
 			return err
 		}
@@ -55,7 +55,7 @@ func authCommand(o *options) *cobra.Command {
 	set.Flags().BoolVar(&stdin, "stdin", false, "Read a single-line token from stdin, not JSON")
 	set.Flags().BoolVar(&replace, "replace", false, "Intentionally replace an existing keyring item for token rotation")
 	set.MarkFlagsMutuallyExclusive("from-env", "stdin")
-	remove := &cobra.Command{Use: "delete <name>", Short: "Remove one named OS keyring item; does not revoke the provider token", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, args []string) error {
+	remove := &cobra.Command{Use: "delete <name>", Short: "Remove one named secret from the secret store; does not revoke the provider token", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, args []string) error {
 		if err := local(); err != nil {
 			return err
 		}

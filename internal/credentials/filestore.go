@@ -3,6 +3,7 @@ package credentials
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
@@ -13,8 +14,8 @@ import (
 	"github.com/zalando/go-keyring"
 )
 
-// SecretStoreEnv selects where "keyring" references are kept. The OS keyring
-// stays the default; "file" opts into the self-contained store below.
+// SecretStoreEnv overrides the store for one process: "file" for the file
+// store below, or "keyring" for the OS keyring.
 const SecretStoreEnv = "SKILL_CLI_SECRET_STORE"
 
 // SettingsRoot is the directory that holds settings.json. SKILL_CLI_HOME
@@ -30,19 +31,73 @@ func SettingsRoot() (string, error) {
 	return filepath.Join(base, "skill-cli"), nil
 }
 
-// DefaultStore backs every "keyring" reference when no store is injected.
-func DefaultStore() Store {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv(SecretStoreEnv))) {
-	case "", "keyring":
-		return OSStore{}
-	case "file":
-		root, err := SettingsRoot()
-		if err != nil {
-			return failing(&Error{Code: "CREDENTIAL_STORE_UNAVAILABLE", Message: "secret file store is unavailable", Hint: "Set SKILL_CLI_HOME to a writable directory, or unset " + SecretStoreEnv + " to use the OS keyring."})
-		}
-		return FileStore{Dir: filepath.Join(root, "secrets")}
+// DefaultFileStore is the default on every platform: owner-only files beside
+// the settings.
+func DefaultFileStore() Store {
+	root, err := SettingsRoot()
+	if err != nil {
+		return failing(&Error{Code: "CREDENTIAL_STORE_UNAVAILABLE", Message: "secret file store is unavailable", Hint: "Set SKILL_CLI_HOME to a writable directory."})
 	}
-	return failing(&Error{Code: "CONFIG_ERROR", Message: "unknown secret store", Hint: "Set " + SecretStoreEnv + " to file, or unset it to use the OS keyring."})
+	return FileStore{Dir: filepath.Join(root, "secrets")}
+}
+
+// savedStore reads the choice that "config secret-store" saved in settings.json.
+// The choice applies to every profile. An unreadable file gives no choice.
+func savedStore() string {
+	root, err := SettingsRoot()
+	if err != nil {
+		return ""
+	}
+	data, err := os.ReadFile(filepath.Join(root, "settings.json"))
+	if err != nil || len(data) > 1<<20 {
+		return ""
+	}
+	var document struct {
+		SecretStore string `json:"secret_store"`
+	}
+	if json.Unmarshal(data, &document) != nil {
+		return ""
+	}
+	return strings.ToLower(strings.TrimSpace(document.SecretStore))
+}
+
+// StoreSelection returns the store behind every "keyring" reference when no
+// store is injected, and where the choice comes from: "environment",
+// "setting" or "default". The environment variable has priority over the
+// saved choice. The file store is the default.
+func StoreSelection() (Store, string) {
+	if raw := strings.ToLower(strings.TrimSpace(os.Getenv(SecretStoreEnv))); raw != "" {
+		switch raw {
+		case "file":
+			return DefaultFileStore(), "environment"
+		case "keyring":
+			return OSStore{}, "environment"
+		}
+		return failing(&Error{Code: "CONFIG_ERROR", Message: "unknown secret store", Hint: "Set " + SecretStoreEnv + " to file or keyring, or unset it."}), "environment"
+	}
+	switch savedStore() {
+	case "keyring":
+		return OSStore{}, "setting"
+	case "file":
+		return DefaultFileStore(), "setting"
+	}
+	return DefaultFileStore(), "default"
+}
+
+// StoreName is "file" or "keyring", or "unknown" for a store that fails on use.
+func StoreName(store Store) string {
+	switch store.(type) {
+	case FileStore:
+		return "file"
+	case OSStore:
+		return "keyring"
+	}
+	return "unknown"
+}
+
+func DefaultStore() Store {
+	store, _ := StoreSelection()
+	return store
 }
 
 type failedStore struct{ err error }
@@ -65,7 +120,7 @@ func (f FileStore) path(name string) string {
 }
 
 func (f FileStore) unavailable() error {
-	return &Error{Code: "CREDENTIAL_STORE_UNAVAILABLE", Message: "secret file store is unavailable", Hint: "Make the secrets directory under the skill-cli settings writable, or unset " + SecretStoreEnv + " to use the OS keyring."}
+	return &Error{Code: "CREDENTIAL_STORE_UNAVAILABLE", Message: "secret file store is unavailable", Hint: "Make the secrets directory under the skill-cli settings writable, or run skill-cli config secret-store keyring."}
 }
 
 func (f FileStore) Get(name string) (string, error) {

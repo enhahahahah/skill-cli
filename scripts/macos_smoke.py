@@ -256,7 +256,8 @@ def keychain(work):
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         with isolated_keychain():
-            env = dict(os.environ, SKILL_CLI_HOME=str(work / 'home'), SKILL_CLI_CACHE_DIR=str(work / 'cache'))
+            # The file store is the default; select the OS keyring so this case tests the Keychain.
+            env = dict(os.environ, SKILL_CLI_HOME=str(work / 'home'), SKILL_CLI_CACHE_DIR=str(work / 'cache'), SKILL_CLI_SECRET_STORE='keyring')
             alias = 'mac-smoke-' + secrets.token_hex(8)
             config = work / 'keychain.json'
             config.write_text(json.dumps({'providers': {'fixture': {'type': 'http', 'url': f'http://127.0.0.1:{server.server_port}', 'headers': {'Authorization': 'Bearer ${keyring:' + alias + '}'}}}}), encoding='utf-8')

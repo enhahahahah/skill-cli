@@ -128,31 +128,62 @@ func TestFileStoreKeepsFilesPrivateAndBounded(t *testing.T) {
 	requireCode(t, blocked.Set("github", "value"), "CREDENTIAL_STORE_UNAVAILABLE")
 }
 
-func TestDefaultStoreFollowsEnvironmentSelection(t *testing.T) {
+func TestStoreSelectionEnvironmentSettingAndDefault(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("SKILL_CLI_HOME", home)
 	t.Setenv(SecretStoreEnv, "")
-	if _, ok := DefaultStore().(OSStore); !ok {
-		t.Fatal("the OS keyring must stay the default")
+	// The file store is the default on every platform.
+	store, source := StoreSelection()
+	if file, ok := store.(FileStore); !ok || file.Dir != filepath.Join(home, "secrets") || source != "default" {
+		t.Fatalf("default must be the file store beside the settings: %T %v %q", store, store, source)
 	}
-	for _, value := range []string{"file", "FILE", " file "} {
+	// A choice saved by "config secret-store" applies when the variable is not set.
+	for _, choice := range []string{"keyring", "file"} {
+		path := filepath.Join(home, "settings.json")
+		if err := os.WriteFile(path, []byte(`{"secret_store":"`+choice+`"}`), 0600); err != nil {
+			t.Fatal(err)
+		}
+		store, source = StoreSelection()
+		if StoreName(store) != choice || source != "setting" {
+			t.Fatalf("saved choice %q: %s from %q", choice, StoreName(store), source)
+		}
+	}
+	// The environment variable has priority over the saved choice. Case and
+	// surrounding spaces do not matter.
+	for _, value := range []string{"KEYRING", " keyring "} {
 		t.Setenv(SecretStoreEnv, value)
-		home := t.TempDir()
-		t.Setenv("SKILL_CLI_HOME", home)
-		store, ok := DefaultStore().(FileStore)
-		if !ok || store.Dir != filepath.Join(home, "secrets") {
-			t.Fatalf("%q: %T %v", value, store, store)
+		if store, source = StoreSelection(); StoreName(store) != "keyring" || source != "environment" {
+			t.Fatalf("%q: %s from %q", value, StoreName(store), source)
+		}
+	}
+	t.Setenv(SecretStoreEnv, "file")
+	if store, source = StoreSelection(); StoreName(store) != "file" || source != "environment" {
+		t.Fatalf("file from the environment: %s from %q", StoreName(store), source)
+	}
+	// An unknown value fails on use and never selects a store by guess.
+	t.Setenv(SecretStoreEnv, "fiel")
+	store, _ = StoreSelection()
+	requireCode(t, store.Set("github", "value"), "CONFIG_ERROR")
+	if StoreName(store) != "unknown" {
+		t.Fatal(StoreName(store))
+	}
+	// An unreadable or invalid settings file gives the default.
+	t.Setenv(SecretStoreEnv, "")
+	for _, body := range []string{`{"secret_store":"memory"}`, `{not json`} {
+		if err := os.WriteFile(filepath.Join(home, "settings.json"), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if store, source = StoreSelection(); StoreName(store) != "file" || source != "default" {
+			t.Fatalf("settings %q: %s from %q", body, StoreName(store), source)
 		}
 	}
 	t.Setenv("SKILL_CLI_HOME", "")
 	if config, err := os.UserConfigDir(); err == nil {
-		if store, ok := DefaultStore().(FileStore); !ok || store.Dir != filepath.Join(config, "skill-cli", "secrets") {
-			t.Fatal("the store does not follow the default settings location", store)
+		if store, source = StoreSelection(); StoreName(store) != "file" || source != "default" {
+			t.Fatal("the default does not follow the settings location", store, source)
+		} else if file, ok := store.(FileStore); !ok || file.Dir != filepath.Join(config, "skill-cli", "secrets") {
+			t.Fatal("the default store is not beside the settings", file.Dir)
 		}
-	}
-	t.Setenv(SecretStoreEnv, "fiel")
-	err := DefaultStore().Set("github", "value")
-	requireCode(t, err, "CONFIG_ERROR")
-	if strings.Contains(err.Error(), "value") {
-		t.Fatal("store error echoed a secret", err)
 	}
 }
 

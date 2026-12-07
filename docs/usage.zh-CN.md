@@ -414,9 +414,11 @@ skill-cli auth set github --from-env NEW_GITHUB_TOKEN --replace
 skill-cli auth delete github
 ```
 
-github 是自选别名，配置与存储同名即可。跨平台使用 Windows Credential Manager、macOS Keychain、Linux/BSD Secret Service；不可用时不自动降级为明文文件。同 OS 用户仍可能访问，不是隔离边界。
+github 是自选别名，配置与存储同名即可。配置里的 Keyring 引用指向秘密存储，Windows、macOS 和 Linux 的默认存储相同。
 
-钥匙串不可用时，设置环境变量 `SKILL_CLI_SECRET_STORE=file`：Keyring 引用、`auth set` 保存的凭据和 OAuth 会话改存到设置目录下的 `secrets/`（macOS 为 `~/Library/Application Support/skill-cli/secrets`），每项一个仅当前用户可读写的明文文件，不访问系统钥匙串。保护只来自文件权限，备份和同步工具可能复制这些文件；该变量需要在每个使用凭据的进程中设置，取值错误时返回 `CONFIG_ERROR`，不会退回钥匙串。
+`skill-cli config secret-store` 显示当前使用的存储及其来源。默认是 `file`：Keyring 引用、`auth set` 保存的凭据和 OAuth 会话保存在设置目录下的 `secrets/`（macOS 为 `~/Library/Application Support/skill-cli/secrets`），每项一个仅当前用户可读写的明文文件。执行 `skill-cli config secret-store keyring` 可改用系统凭据库（Windows Credential Manager、macOS Keychain、Linux/BSD Secret Service），该选择对所有 profile 生效。
+
+两种存储互不相通，切换后需要重新执行 `auth set` 或 `auth login`。文件存储只靠文件权限保护，备份和同步工具可能复制这些文件；两种存储都不是对同 OS 用户其他进程的隔离边界。环境变量 `SKILL_CLI_SECRET_STORE=file` 或 `keyring` 可以为单个进程覆盖已保存的选择，它需要在每个使用凭据的进程中设置；取值错误时返回 `CONFIG_ERROR`。
 
 普通 Keyring 条目上限 2,560 字节，env/command 上限 64 KiB，OAuth 分块保存。可信 credentials 可引用既有秘密管理器命令，不隐含 shell。status --check 只证明本地就绪；新 HTTP 取新值，已有流/stdio 需重启，删本地副本不撤销上游。
 
@@ -447,7 +449,7 @@ skill-cli --config oauth.json auth status work --oauth
 skill-cli --config oauth.json auth logout work --revoke
 ```
 
-显式登录支持 PKCE、回环回调、声明的设备授权。预注册 secret 从 Keyring 引用；device 模式需 client_id。会话在 OS 凭据库，请求前按需刷新；401 不重放，撤销失败保留会话。普通调用不交互登录；见 [OAuth](oauth.md)。
+显式登录支持 PKCE、回环回调、声明的设备授权。预注册 secret 从 Keyring 引用；device 模式需 client_id。会话在秘密存储中，请求前按需刷新；401 不重放，撤销失败保留会话。普通调用不交互登录；见 [OAuth](oauth.md)。
 
 ### Resume device authorization
 
@@ -494,7 +496,7 @@ These commands work in Bash and PowerShell. A login response looks like this:
 }
 ```
 
-Show the link and user code to the user, then release the current task. The server can also supply a prefilled link in `verification_uri_complete`. The CLI keeps the device code in the OS keyring by default. If you explicitly set `SKILL_CLI_SECRET_STORE=file`, the CLI uses that file store for the device code as well. Both commands must use the same store. When the user finishes, run the status command with the returned flow ID.
+Show the link and user code to the user, then release the current task. The server can also supply a prefilled link in `verification_uri_complete`. The CLI keeps the device code in the secret store: owner-only files by default, or the OS keyring after `config secret-store keyring`. Both commands must use the same store. When the user finishes, run the status command with the returned flow ID.
 
 | Status | Action |
 | --- | --- |
@@ -665,8 +667,8 @@ call 直接使用完整 ProviderConfig，保留 allow、headers、OAuth、pagina
 | 用户配置目录 skill-cli/settings.json | profile、代理、可选目录/OAuth 引用，不存服务商 token |
 | profiles/default 或 profiles/内部ID/providers/ | 提供方 JSON 内含来源与可持久化 Capability，不是授权 |
 | 同 profile 的 specs/ | 摘要命名的规范快照，更新需明确导入 |
-| OS 凭据服务 | token/OAuth 会话，不自动降级为明文 |
-| 设置目录 secrets/（可选） | 设置 `SKILL_CLI_SECRET_STORE=file` 时的 Keyring 引用与 OAuth 会话；明文，仅靠文件权限保护 |
+| 设置目录 secrets/ | 默认存储：Keyring 引用、`auth set` 凭据与 OAuth 会话；明文，仅靠文件权限保护 |
+| OS 凭据服务（可选） | 执行 `config secret-store keyring` 后的 Keyring 引用与 OAuth 会话 |
 | 用户缓存目录 oauth-locks/ | 协调锁，不存 token |
 | results/ 分区 | 明确保存的 JSON 明文，OS 权限、TTL/配额 |
 | 下载目录 .skill-cli-transfer-* | 本次暂存，崩溃残留需清理 |

@@ -1,5 +1,5 @@
-"""Compiled CLI OAuth catalog fixture. Uses a unique temporary profile/home and, by default,
-the OS keyring; --secret-store file keeps the session in owner-only files instead.
+"""Compiled CLI OAuth catalog fixture. Uses a unique temporary profile/home and a chosen
+secret store: --secret-store keyring (the default) for the OS keyring, file for owner-only files.
 No real provider credentials, external network, browser, or production identity server.
 """
 import argparse
@@ -80,8 +80,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="skill-cli-catalog-oauth-") as home:
         env = os.environ.copy()
         env.update(SKILL_CLI_HOME=home, SKILL_CLI_CACHE_DIR=home)
-        if args.secret_store == "file":
-            env["SKILL_CLI_SECRET_STORE"] = "file"
+        env["SKILL_CLI_SECRET_STORE"] = args.secret_store
         secrets = Path(home)/"secrets"
         def run(*argv, ok=True):
             nonlocal calls

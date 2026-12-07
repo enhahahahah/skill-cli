@@ -33,7 +33,7 @@ skill-cli 的核心是独立运行的原生 CLI。服务定义通过 import 安�
 | 本机注册表与导入 | 按 profile 保存提供方记录、来源和 Capability；规范摘要快照；验证后原子发布 |
 | Capability Runtime internal/capability | 协调定义选择、发现、输入校验、白名单、契约、凭据和适配器生命周期 |
 | 发现与检索 | 自写 Go BM25，无检索库；标识符拆分、有界中文片段、显式术语别名；按需完整 schema |
-| 凭据与 OAuth | go-keyring、env、可信命令；PKCE/设备授权/刷新/撤销；OS 存储与跨进程刷新锁 |
+| 凭据与 OAuth | 秘密存储（默认私有文件，可选 go-keyring）、env、可信命令；PKCE/设备授权/刷新/撤销；跨进程刷新锁 |
 | 协议适配 | MCP 官方 Go SDK；OpenAPI kin-openapi；HTTP Go net/http |
 | 输出和本机文件 | 字段投影、JSON 导出、分区结果库、流式传输、私有暂存和原子发布 |
 | 可选 serve | 回环鉴权网关，跨进程复用 Runtime/MCP 会话；可显式启用内存任务 |
@@ -71,13 +71,14 @@ OpenAPI/Swagger 由 kin-openapi 解析和规范化。外部引用禁用；内部
 ```text
 用户配置根 / skill-cli
   settings.json
+  secrets/                  # 默认秘密存储：Keyring 引用与 OAuth 会话，明文，仅文件权限
   profiles/
     default/ 或 <不可变 profile ID>/
       providers/<name>.json   # 定义、来源、可持久化 Capability
       bundles/<hash>.json   # 整份配置与依赖快照映射
       specs/<sha256>.json    # 本地规范快照
 
-OS 凭据服务                 # Keyring 与 OAuth 会话
+OS 凭据服务（可选）         # config secret-store keyring 之后的 Keyring 与 OAuth 会话
 用户缓存根 / skill-cli
   oauth-locks/              # 只有锁，不存 token
   results/<profile 分区>/    # 显式保存的本地 JSON 明文
@@ -160,7 +161,7 @@ output-file 是 JSON 信封，o 是原始下载；二者不混用。字段选择
 
 HTTP headers 与 stdio env 统一支持固定值、环境引用和 keyring 引用。可信本地还可用命名 command 来源连接现有秘密管理器。远端定义不决定本地秘密来源；配置/规范下载与供应商 API 认证分离。
 
-go-keyring 使用 Windows Credential Manager、macOS Keychain、Linux/BSD Secret Service。OS 负责静态保护，CLI 无自建主密钥；失败不自动回退明文。显式设置 SKILL_CLI_SECRET_STORE=file 时，Keyring 引用与 OAuth 会话改存设置目录下的 secrets/，每项一个以名称摘要命名的 0600 文件；这是操作者明知的明文选择，只依赖文件权限。OAuth access/refresh token 与较大分块会话在 OS 凭据服务，普通文件只保存配置引用与刷新锁。
+秘密存储在所有平台默认是设置目录下的 secrets/：每项一个以名称摘要命名的 0600 文件，明文，只依赖文件权限，CLI 无自建主密钥。`config secret-store keyring` 改用 go-keyring（Windows Credential Manager、macOS Keychain、Linux/BSD Secret Service），由 OS 负责静态保护；环境变量 SKILL_CLI_SECRET_STORE 可为单个进程覆盖该选择。两种存储互不相通，失败时不会在二者之间自动回退。OAuth access/refresh token 与分块会话保存在所选存储中，普通文件只保存配置引用与刷新锁。
 
 See [Authorization for automated calls](auth-design.md) for device authorization across CLI processes, OpenAPI security scheme bindings, host UI handoff, and short-lived token renewal.
 

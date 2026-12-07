@@ -303,8 +303,9 @@ skill-cli --config github.json call github /user
 skill-cli auth set github --from-env NEW_GITHUB_TOKEN --replace
 skill-cli auth delete github
 </code></pre>
-<p>github 是自选别名，配置与存储同名即可。跨平台使用 Windows Credential Manager、macOS Keychain、Linux/BSD Secret Service；不可用时不自动降级为明文文件。同 OS 用户仍可能访问，不是隔离边界。</p>
-<p>钥匙串不可用时，设置环境变量 <code>SKILL_CLI_SECRET_STORE=file</code>：Keyring 引用、<code>auth set</code> 保存的凭据和 OAuth 会话改存到设置目录下的 <code>secrets/</code>（macOS 为 <code>~/Library/Application Support/skill-cli/secrets</code>），每项一个仅当前用户可读写的明文文件，不访问系统钥匙串。保护只来自文件权限，备份和同步工具可能复制这些文件；该变量需要在每个使用凭据的进程中设置，取值错误时返回 <code>CONFIG_ERROR</code>，不会退回钥匙串。</p>
+<p>github 是自选别名，配置与存储同名即可。配置里的 Keyring 引用指向秘密存储，Windows、macOS 和 Linux 的默认存储相同。</p>
+<p><code>skill-cli config secret-store</code> 显示当前使用的存储及其来源。默认是 <code>file</code>：Keyring 引用、<code>auth set</code> 保存的凭据和 OAuth 会话保存在设置目录下的 <code>secrets/</code>（macOS 为 <code>~/Library/Application Support/skill-cli/secrets</code>），每项一个仅当前用户可读写的明文文件。执行 <code>skill-cli config secret-store keyring</code> 可改用系统凭据库（Windows Credential Manager、macOS Keychain、Linux/BSD Secret Service），该选择对所有 profile 生效。</p>
+<p>两种存储互不相通，切换后需要重新执行 <code>auth set</code> 或 <code>auth login</code>。文件存储只靠文件权限保护，备份和同步工具可能复制这些文件；两种存储都不是对同 OS 用户其他进程的隔离边界。环境变量 <code>SKILL_CLI_SECRET_STORE=file</code> 或 <code>keyring</code> 可以为单个进程覆盖已保存的选择，它需要在每个使用凭据的进程中设置；取值错误时返回 <code>CONFIG_ERROR</code>。</p>
 <p>普通 Keyring 条目上限 2,560 字节，env/command 上限 64 KiB，OAuth 分块保存。可信 credentials 可引用既有秘密管理器命令，不隐含 shell。status --check 只证明本地就绪；新 HTTP 取新值，已有流/stdio 需重启，删本地副本不撤销上游。</p>
 <h3 id="_5">飞书应用身份</h3>
 <p><a href="https://github.com/wolvever/skill-cli/blob/main/examples/feishu-app.json">examples/feishu-app.json</a> 用官方 stdio MCP 与应用身份，需 tenant:tenant:readonly 权限并发布生效：</p>
@@ -323,7 +324,7 @@ skill-cli --config oauth.json auth login work --browser
 skill-cli --config oauth.json auth status work --oauth
 skill-cli --config oauth.json auth logout work --revoke
 </code></pre>
-<p>显式登录支持 PKCE、回环回调、声明的设备授权。预注册 secret 从 Keyring 引用；device 模式需 client_id。会话在 OS 凭据库，请求前按需刷新；401 不重放，撤销失败保留会话。普通调用不交互登录；见 <a href="https://github.com/wolvever/skill-cli/blob/main/docs/oauth.md">OAuth</a>。</p>
+<p>显式登录支持 PKCE、回环回调、声明的设备授权。预注册 secret 从 Keyring 引用；device 模式需 client_id。会话在秘密存储中，请求前按需刷新；401 不重放，撤销失败保留会话。普通调用不交互登录；见 <a href="https://github.com/wolvever/skill-cli/blob/main/docs/oauth.md">OAuth</a>。</p>
 <h3 id="resume-device-authorization">Resume device authorization</h3>
 <p>Use this flow when your MCP server advertises a device authorization endpoint. Configure a registered client in the provider's OAuth settings before you start. For Tencent Docs, first confirm the registration and device settings with the service operator. The live discovery check confirmed the endpoints.</p>
 <p>Save <code>device.json</code> with your server URL, registered client, and issuer. The following file uses example values.</p>
@@ -359,7 +360,7 @@ skill-cli --conf device.json auth status work --flow auth_FLOW_ID
   }
 }
 </code></pre>
-<p>Show the link and user code to the user, then release the current task. The server can also supply a prefilled link in <code>verification_uri_complete</code>. The CLI keeps the device code in the OS keyring by default. If you explicitly set <code>SKILL_CLI_SECRET_STORE=file</code>, the CLI uses that file store for the device code as well. Both commands must use the same store. When the user finishes, run the status command with the returned flow ID.</p>
+<p>Show the link and user code to the user, then release the current task. The server can also supply a prefilled link in <code>verification_uri_complete</code>. The CLI keeps the device code in the secret store: owner-only files by default, or the OS keyring after <code>config secret-store keyring</code>. Both commands must use the same store. When the user finishes, run the status command with the returned flow ID.</p>
 <table>
 <thead>
 <tr>
@@ -512,12 +513,12 @@ skill-cli --config ./weekly-report.json describe
 <td>摘要命名的规范快照，更新需明确导入</td>
 </tr>
 <tr>
-<td>OS 凭据服务</td>
-<td>token/OAuth 会话，不自动降级为明文</td>
+<td>设置目录 secrets/</td>
+<td>默认存储：Keyring 引用、<code>auth set</code> 凭据与 OAuth 会话；明文，仅靠文件权限保护</td>
 </tr>
 <tr>
-<td>设置目录 secrets/（可选）</td>
-<td>设置 <code>SKILL_CLI_SECRET_STORE=file</code> 时的 Keyring 引用与 OAuth 会话；明文，仅靠文件权限保护</td>
+<td>OS 凭据服务（可选）</td>
+<td>执行 <code>config secret-store keyring</code> 后的 Keyring 引用与 OAuth 会话</td>
 </tr>
 <tr>
 <td>用户缓存目录 oauth-locks/</td>

@@ -138,7 +138,7 @@
 </tr>
 <tr>
 <td>凭据与 OAuth</td>
-<td>go-keyring、env、可信命令；PKCE/设备授权/刷新/撤销；OS 存储与跨进程刷新锁</td>
+<td>秘密存储（默认私有文件，可选 go-keyring）、env、可信命令；PKCE/设备授权/刷新/撤销；跨进程刷新锁</td>
 </tr>
 <tr>
 <td>协议适配</td>
@@ -233,13 +233,14 @@
 <h3 id="_2">注册表与磁盘布局</h3>
 <pre><code class="language-text">用户配置根 / skill-cli
   settings.json
+  secrets/                  # 默认秘密存储：Keyring 引用与 OAuth 会话，明文，仅文件权限
   profiles/
     default/ 或 &lt;不可变 profile ID&gt;/
       providers/&lt;name&gt;.json   # 定义、来源、可持久化 Capability
       bundles/&lt;hash&gt;.json   # 整份配置与依赖快照映射
       specs/&lt;sha256&gt;.json    # 本地规范快照
 
-OS 凭据服务                 # Keyring 与 OAuth 会话
+OS 凭据服务（可选）         # config secret-store keyring 之后的 Keyring 与 OAuth 会话
 用户缓存根 / skill-cli
   oauth-locks/              # 只有锁，不存 token
   results/&lt;profile 分区&gt;/    # 显式保存的本地 JSON 明文
@@ -387,7 +388,7 @@ OS 凭据服务                 # Keyring 与 OAuth 会话
 <p>output-file 是 JSON 信封，o 是原始下载；二者不混用。字段选择和结果库处理 JSON，仍缓冲且有 max-bytes 上限，不是无界流式 JSON。输出失败必须保留原结果状态、invocation_attempted 与已有恢复 ID，不能诱导模型重新提交 mutation。</p>
 </section><section><h2 id="7">7. 凭据与信任边界</h2>
 <p>HTTP headers 与 stdio env 统一支持固定值、环境引用和 keyring 引用。可信本地还可用命名 command 来源连接现有秘密管理器。远端定义不决定本地秘密来源；配置/规范下载与供应商 API 认证分离。</p>
-<p>go-keyring 使用 Windows Credential Manager、macOS Keychain、Linux/BSD Secret Service。OS 负责静态保护，CLI 无自建主密钥；失败不自动回退明文。显式设置 SKILL_CLI_SECRET_STORE=file 时，Keyring 引用与 OAuth 会话改存设置目录下的 secrets/，每项一个以名称摘要命名的 0600 文件；这是操作者明知的明文选择，只依赖文件权限。OAuth access/refresh token 与较大分块会话在 OS 凭据服务，普通文件只保存配置引用与刷新锁。</p>
+<p>秘密存储在所有平台默认是设置目录下的 secrets/：每项一个以名称摘要命名的 0600 文件，明文，只依赖文件权限，CLI 无自建主密钥。<code>config secret-store keyring</code> 改用 go-keyring（Windows Credential Manager、macOS Keychain、Linux/BSD Secret Service），由 OS 负责静态保护；环境变量 SKILL_CLI_SECRET_STORE 可为单个进程覆盖该选择。两种存储互不相通，失败时不会在二者之间自动回退。OAuth access/refresh token 与分块会话保存在所选存储中，普通文件只保存配置引用与刷新锁。</p>
 <p>See <a href="auth-design.md">Authorization for automated calls</a> for device authorization across CLI processes, OpenAPI security scheme bindings, host UI handoff, and short-lived token renewal.</p>
 <p>Device authorization stores the pending code in the configured credential store. The agent host receives a flow ID and verification URL and can later check the flow in a new CLI process. OpenAPI calls select a security requirement from the operation's spec, find the matching credential bindings in local configuration, then resolve credentials before sending the business request. OAuth refresh uses the same session lock across processes and saves rotated credentials before the request proceeds.</p>
 <p>使用时秘密进入内存、HTTP Header 或可信子进程环境；没有同 OS 用户进程隔离、可靠内存擦除或防调试保证。删除本地副本不等于撤销上游。开放流/stdio 的旧凭据需重启；OAuth 请求前刷新不代表 401 后可以重放。</p>

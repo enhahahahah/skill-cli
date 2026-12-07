@@ -46,6 +46,7 @@ type settingsDocument struct {
 	settings
 	ActiveProfile string                     `json:"active_profile,omitempty"`
 	Profiles      map[string]profileSettings `json:"profiles,omitempty"`
+	SecretStore   string                     `json:"secret_store,omitempty"`
 }
 type profileSelection struct{ Name, ID string }
 
@@ -96,6 +97,9 @@ func readSettingsDocument() (settingsDocument, error) {
 		if _, ok := doc.Profiles[doc.ActiveProfile]; !ok {
 			return doc, errors.New("active profile does not exist")
 		}
+	}
+	if doc.SecretStore != "" && doc.SecretStore != "file" && doc.SecretStore != "keyring" {
+		return doc, errors.New("secret_store must be file or keyring")
 	}
 	return doc, nil
 }

@@ -25,7 +25,7 @@ func sourceAuthCommand(o *options) *cobra.Command {
 		})
 		return printResult(c, o, map[string]any{"origin": origin, "binding": binding}, err)
 	}}
-	set.Flags().StringVar(&keyring, "keyring", "", "OS keyring item name")
+	set.Flags().StringVar(&keyring, "keyring", "", "Secret store item name")
 	set.Flags().StringVar(&env, "env", "", "Environment variable name")
 	set.Flags().StringVar(&header, "header", "Authorization", "Credential header; Authorization uses Bearer, other headers use the raw credential")
 	root.AddCommand(set, &cobra.Command{Use: "list", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {

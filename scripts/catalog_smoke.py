@@ -1,4 +1,4 @@
-"""Compiled gateway CLI smoke, using only a disposable synthetic OS keyring item.
+"""Compiled gateway CLI smoke, using only a disposable synthetic item in the secret store.
 
 Build bin/skill-cli first. No provider accounts or real credentials are accessed.
 """

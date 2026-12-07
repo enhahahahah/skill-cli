@@ -68,7 +68,7 @@ Store a token once without putting it into CLI arguments:
 skill-cli auth set github --from-env GITHUB_TOKEN
 ```
 
-Trusted provider configuration can reference it as `"headers":{"Authorization":"Bearer ${keyring:github}"}`; `${VARIABLE}` references an environment variable. OS storage uses Windows Credential Manager, macOS Keychain or Linux Secret Service. Set `SKILL_CLI_SECRET_STORE=file` to keep these secrets in owner-only files under the settings directory instead. It is not isolation against another process running as the same OS user. Remote documents cannot choose local secret sources.
+Trusted provider configuration can reference it as `"headers":{"Authorization":"Bearer ${keyring:github}"}`; `${VARIABLE}` references an environment variable. Secrets are kept in owner-only files under the settings directory. Run `skill-cli config secret-store keyring` to use Windows Credential Manager, macOS Keychain or Linux Secret Service instead. Neither store isolates secrets from another process running as the same OS user. Remote documents cannot choose local secret sources.
 
 ## Local demo and agent skill
 
@@ -96,10 +96,12 @@ go vet ./...
 # On a platform with the race detector toolchain:
 go test -race ./...
 # macOS integration points and the Keychain smokes, each on a disposable keychain:
+export SKILL_CLI_SECRET_STORE=keyring
 python3 scripts/macos_smoke.py --isolated-keychain
 python3 scripts/credential_smoke.py --keyring --isolated-keychain
 python3 scripts/catalog_smoke.py --isolated-keychain
 python3 scripts/catalog_oauth_smoke.py bin/skill-cli --isolated-keychain
+unset SKILL_CLI_SECRET_STORE
 ```
 
 This is an early-stage interface. The executable's `capabilities` and help output describe the installed version. GraphQL, gRPC, generic JSON-RPC, generated SDKs and native MCP resources/prompts/tasks/subscriptions are outside the exposed interface. Generic local jobs are not native MCP Tasks. See the manual for exact protocol and serialization limits.

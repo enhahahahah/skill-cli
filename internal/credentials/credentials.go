@@ -87,7 +87,7 @@ func backendError(err error) error {
 		return err
 	}
 	if errors.Is(err, keyring.ErrNotFound) {
-		return failure("CREDENTIAL_NOT_FOUND", "credential not found in the secret store", "Store it with skill-cli auth set NAME --stdin, or use an env/command source on a headless host.")
+		return failure("CREDENTIAL_NOT_FOUND", "credential not found in the secret store", "Store it with skill-cli auth set NAME --stdin, or use an env/command source on a headless host. If the secret is in the OS keyring, run skill-cli config secret-store keyring.")
 	}
 	if errors.Is(err, keyring.ErrSetDataTooBig) {
 		return failure("INVALID_ARGUMENT", "credential exceeds the stored item limit", "Stored tokens are limited to 2560 bytes for portability; use an env or command source for larger values.")

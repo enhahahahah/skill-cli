@@ -125,7 +125,7 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 	root.PersistentFlags().StringVar(&o.profile, "profile", "", "Use a named profile instead of the saved active profile")
 	root.PersistentFlags().StringVar(&o.catalogURL, "catalog", "", "Advanced skill invocation service, e.g. https://gateway.example.com/api/v1/skills")
 	root.PersistentFlags().StringVar(&o.catalogTokenEnv, "catalog-token-env", "", "Environment variable containing a temporary gateway token; exclusive with catalog-credential")
-	root.PersistentFlags().StringVar(&o.catalogCredential, "catalog-credential", "", "OS keyring alias for the gateway bearer token")
+	root.PersistentFlags().StringVar(&o.catalogCredential, "catalog-credential", "", "Secret store alias for the gateway bearer token")
 	root.PersistentFlags().StringVar(&o.config, "config", "skill-cli.json", "Select an installed configuration, local file or complete HTTP(S) configuration URL")
 	var conf string
 	root.PersistentFlags().StringVar(&conf, "conf", "", "Short form of --config")
