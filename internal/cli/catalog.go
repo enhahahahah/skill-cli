@@ -20,6 +20,58 @@ import (
 	"github.com/wolvever/skill-cli/internal/oauthclient"
 )
 
+const (
+	// catalogURLEnv names the environment variable that holds the address of
+	// the catalog a platform fronts skill-cli with. No address is built in:
+	// when the variable is unset, skill-cli has no default service address.
+	catalogURLEnv = "SKILL_CLI_CATALOG_URL"
+	// catalogTokenEnv names the environment variable that holds the token for
+	// the catalog at catalogURLEnv. A platform sets both variables before it
+	// starts an agent, so every request made by that agent is attributed to one
+	// user. No token is compiled into the binary.
+	catalogTokenEnv = "SKILL_CLI_CATALOG_TOKEN"
+)
+
+// catalogURLFromEnv returns the address in catalogURLEnv, without a trailing
+// slash, or "" when the variable is unset.
+func catalogURLFromEnv() string {
+	return strings.TrimRight(os.Getenv(catalogURLEnv), "/")
+}
+
+// sameCatalogURL reports whether a catalog address selects the one configured
+// in catalogURLEnv.
+func sameCatalogURL(raw string) bool {
+	configured := catalogURLFromEnv()
+	return configured != "" && strings.TrimRight(raw, "/") == configured
+}
+
+// withCatalogBinding adds one source binding for the catalog at catalogURLEnv:
+// its origin receives the token in catalogTokenEnv. A binding in settings.json
+// for that origin has priority. Without catalogURLEnv the bindings are returned
+// unchanged and no token is attached.
+func withCatalogBinding(bindings map[string]hostutil.SourceBinding) (map[string]hostutil.SourceBinding, error) {
+	raw := os.Getenv(catalogURLEnv)
+	if raw == "" {
+		return bindings, nil
+	}
+	origin, err := hostutil.SourceOrigin(raw)
+	if err != nil {
+		return nil, capability.InvalidArgument(catalogURLEnv + " must be an HTTP(S) address")
+	}
+	merged := make(map[string]hostutil.SourceBinding, len(bindings)+1)
+	for key, binding := range bindings {
+		normalized, err := hostutil.SourceOrigin(key)
+		if err == nil {
+			key = normalized
+		}
+		merged[key] = binding
+	}
+	if _, explicit := merged[origin]; !explicit {
+		merged[origin] = hostutil.SourceBinding{Header: "Authorization", Env: catalogTokenEnv}
+	}
+	return merged, nil
+}
+
 func catalogCommand(o *options) *cobra.Command {
 	root := &cobra.Command{Use: "catalog", Short: "Configure an authenticated advanced skill invocation service"}
 	var credential, tokenEnv, oauthFile string

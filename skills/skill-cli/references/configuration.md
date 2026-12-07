@@ -16,6 +16,8 @@ Keyring uses Windows Credential Manager, macOS Keychain or Linux Secret Service.
 
 Source downloads and business credentials are distinct origin-pinned bindings. Do not broaden one to work around redirects. New HTTP requests resolve current secrets; existing streams/stdio require restart for rotation. Local deletion does not revoke provider tokens.
 
+A platform that fronts skill-cli with a catalog sets two environment variables for each process: SKILL_CLI_CATALOG_URL, for example https://skill.miaoda.cn/api/v1/skills, and SKILL_CLI_CATALOG_TOKEN, the token for that service. Without SKILL_CLI_CATALOG_URL there is no default service address and no token is attached. With both set, the token is sent as a Bearer credential to the origin of SKILL_CLI_CATALOG_URL only: for --catalog with that address, for --config/--conf and specification downloads from that origin, and for providers at that origin that carry an X-Skill-Target header. The origin comes from SKILL_CLI_CATALOG_URL only. A source-auth binding in settings.json, --catalog-token-env and --catalog-credential have priority. An empty or invalid SKILL_CLI_CATALOG_TOKEN stops the request before it is sent. The catalog is never implicit: commands without --catalog use the installed registry or the selected --config.
+
 ## Explicit OAuth and optional Runtime
 
 For a configured MCP OAuth provider: auth discover PROVIDER, explicit auth login PROVIDER --browser or advertised --device, auth status PROVIDER --oauth, auth logout PROVIDER --revoke. OS storage, issuer/PKCE checks and request-time refresh apply. Calls do not log in, escalate scopes or replay after401. Confidential secrets come from keyring; device mode needs client_id. Revocation failure retains recovery state.
