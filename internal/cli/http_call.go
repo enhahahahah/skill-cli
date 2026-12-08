@@ -388,6 +388,7 @@ func publishHTTPTransfer(ctx context.Context, c *cobra.Command, o *options, r *c
 	o.invocationAttempted = data.InvocationAttempted
 	if err == nil && stage != nil {
 		if e := stage.Commit(); e != nil {
+			data.FailureStage, data.FailureReason = "publish", "local_publish"
 			err = capability.NewFault("TRANSFER_PUBLISH_FAILED", "response received but local publication failed", "The request already ran; inspect destination and provider state before repeating.", nil)
 		} else {
 			data.Saved = true

@@ -2,6 +2,8 @@
 
 这里提供七份单服务配置及 [all.json](all.json) 汇总配置，可直接调用 MCP / OpenAPI，**不需要启动插件网关**。经网关调用时使用 [service-gateway](../service-gateway/README.md)。所有命令从仓库根目录执行。
 
+[服务目录](../../docs/service-catalog.md)列出每个服务的命令、定义地址和验证结果。[public.json](public.json) 用于公开服务，[mcp-metadata.json](mcp-metadata.json) 用于 OAuth 元数据检查。
+
 | 服务 | 配置 | 凭据 / 应用权限 | 示例操作 |
 |---|---|---|---|
 | GitHub | [github.json](github.json) | Keyring `github`，个人访问令牌；远端只读 MCP | get_me、search_repositories |
@@ -69,42 +71,42 @@ GitHub 和飞书沿用相同方式，换成表中的环境变量与别名。已�
 
 ```bash
 # 1. GitHub：本人信息、查找项目
-skill-cli --config examples/real-services/github.json list github
-skill-cli --config examples/real-services/github.json describe github.search_repositories
-skill-cli --config examples/real-services/github.json call github.get_me
-skill-cli --config examples/real-services/github.json call github.search_repositories query=repo:wolvever/skill-cli perPage=1
+skill-cli --config examples/services/github.json list github
+skill-cli --config examples/services/github.json describe github.search_repositories
+skill-cli --config examples/services/github.json call github.get_me
+skill-cli --config examples/services/github.json call github.search_repositories query=repo:wolvever/skill-cli perPage=1
 
 # 2. 飞书：应用身份查询租户
-skill-cli --config examples/real-services/feishu_app.json --timeout 90s --provider-timeout 30s describe feishu_app.tenant_v2_tenant_query
-skill-cli --config examples/real-services/feishu_app.json --timeout 90s call feishu_app.tenant_v2_tenant_query
+skill-cli --config examples/services/feishu_app.json --timeout 90s --provider-timeout 30s describe feishu_app.tenant_v2_tenant_query
+skill-cli --config examples/services/feishu_app.json --timeout 90s call feishu_app.tenant_v2_tenant_query
 
 # 3. 钉钉：查询根部门及子部门
-skill-cli --config examples/real-services/dingtalk.json --timeout 90s call dingtalk.getDepartmentDetail dept_id=1
-skill-cli --config examples/real-services/dingtalk.json --timeout 90s call dingtalk.listSubDepartments dept_id=1
+skill-cli --config examples/services/dingtalk.json --timeout 90s call dingtalk.getDepartmentDetail dept_id=1
+skill-cli --config examples/services/dingtalk.json --timeout 90s call dingtalk.listSubDepartments dept_id=1
 
 # 4. DeepWiki：浏览 React 仓库的文档结构
-skill-cli --config examples/real-services/deepwiki.json call deepwiki.read_wiki_structure repoName=facebook/react
+skill-cli --config examples/services/deepwiki.json call deepwiki.read_wiki_structure repoName=facebook/react
 
 # 5. Microsoft Learn：搜索官方文档
-skill-cli --config examples/real-services/mslearn.json call mslearn.microsoft_docs_search 'query=Azure Functions timeout limits'
+skill-cli --config examples/services/mslearn.json call mslearn.microsoft_docs_search 'query=Azure Functions timeout limits'
 
 # 6. Cloudflare：搜索 Workers 文档
-skill-cli --config examples/real-services/cloudflare.json call cloudflare.search_cloudflare_documentation 'query=Workers KV get text value'
+skill-cli --config examples/services/cloudflare.json call cloudflare.search_cloudflare_documentation 'query=Workers KV get text value'
 
 # 7. OpenAPI：查询 APIs.guru 目录指标
-skill-cli --config examples/real-services/apisguru.json describe apisguru.getMetrics
-skill-cli --config examples/real-services/apisguru.json call apisguru.getMetrics
+skill-cli --config examples/services/apisguru.json describe apisguru.getMetrics
+skill-cli --config examples/services/apisguru.json call apisguru.getMetrics
 ```
 
 可信本地 stdio 身份配置继续显式选择；公开 MCP 可导入本机注册表后省略 config：
 
 ```bash
-skill-cli --config examples/real-services/dingtalk.json call dingtalk.getDepartmentDetail dept_id=1
+skill-cli --config examples/services/dingtalk.json call dingtalk.getDepartmentDetail dept_id=1
 skill-cli import https://mcp.deepwiki.com/mcp --name deepwiki
 skill-cli search "repository documentation" --provider deepwiki --limit 3
 ```
 
-显式 config 仅隔离本次调用，不改变当前 profile。汇总查看使用 `skill-cli --config examples/real-services/all.json list`；只想浏览摘要时用 `list` 或 `search --providers`，不要为了调用一个工具就枚举所有服务器。
+显式 config 仅隔离本次调用，不改变当前 profile。汇总查看使用 `skill-cli --config examples/services/all.json list`；只想浏览摘要时用 `list` 或 `search --providers`，不要为了调用一个工具就枚举所有服务器。
 
 ## 判断结果
 

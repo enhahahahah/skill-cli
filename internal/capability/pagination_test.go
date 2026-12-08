@@ -72,7 +72,8 @@ func TestPaginationOneShotTransportUsesHTTP1EvenWhenHTTP2Offered(t *testing.T) {
 	if !transport.DisableKeepAlives || transport.Protocols == nil || !transport.Protocols.HTTP1() || transport.Protocols.HTTP2() {
 		t.Fatal("pagination transport can reuse or negotiate retrying protocol")
 	}
-	transport.TLSClientConfig = server.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
+	// Trust the test CA without replacing the cloned transport's ALPN list.
+	transport.TLSClientConfig.RootCAs = server.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs
 	response, err := client.Get(server.URL)
 	if err != nil {
 		t.Fatal(err)

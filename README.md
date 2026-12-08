@@ -72,6 +72,8 @@ Trusted provider configuration can reference it as `"headers":{"Authorization":"
 
 ## Local demo and agent skill
 
+The [OpenAPI and MCP service catalog](docs/service-catalog.md) lists public services, test commands, and verification results.
+
 Start the local demo in another terminal:
 
 ```bash

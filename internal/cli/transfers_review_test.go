@@ -39,7 +39,7 @@ func TestReviewTransferTruncatedMutationNeverPublishesOrReplays(t *testing.T) {
 	cmd.SetErr(&bytes.Buffer{})
 	cmd.SetArgs([]string{"--config", cfg, "call", "api", "/mutation", "-X", "POST", "--output", target})
 	err := cmd.Execute()
-	if err == nil || calls.Load() != 1 || !strings.Contains(out.String(), "TRANSFER_OUTCOME_UNKNOWN") {
+	if err == nil || calls.Load() != 1 || !strings.Contains(out.String(), "TRANSFER_OUTCOME_UNKNOWN") || !strings.Contains(out.String(), `"failure_reason":"response_incomplete"`) {
 		t.Fatal("mutation replayed or truncation ignored", out.String(), err, calls.Load())
 	}
 	if _, err = os.Stat(target); !os.IsNotExist(err) {

@@ -15,6 +15,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/wolvever/skill-cli/internal/hostutil"
 )
 
 // NetworkPolicy is operator-owned local configuration. Origins are exact,
@@ -238,7 +240,7 @@ func policyRoundTripper(resource string, p *NetworkPolicy, bounded, oneShot bool
 	if p == nil {
 		transport := newHTTPClient(localResource(resource)).Transport
 		if oneShot {
-			configureOneShot(transport.(*boundedTransport).next.(*http.Transport))
+			hostutil.ConfigureOneShotHTTP1(transport.(*boundedTransport).next.(*http.Transport))
 		}
 		if bounded {
 			return transport, nil
@@ -270,10 +272,10 @@ func policyRoundTripper(resource string, p *NetworkPolicy, bounded, oneShot bool
 	local := localResource(resource)
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = nil
-	if oneShot {
-		configureOneShot(transport)
-	}
 	transport.TLSClientConfig = &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}
+	if oneShot {
+		hostutil.ConfigureOneShotHTTP1(transport)
+	}
 	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
 		if p.Proxy != "" && p.ProxyDNS {
 			return p.proxyTunnel(ctx, address, roots, local)
@@ -292,14 +294,6 @@ func policyRoundTripper(resource string, p *NetworkPolicy, bounded, oneShot bool
 		next = &boundedTransport{next: transport, local: local}
 	}
 	return &policyTransport{next: next, policy: p, local: local}, nil
-}
-
-func configureOneShot(transport *http.Transport) {
-	transport.DisableKeepAlives = true
-	protocols := new(http.Protocols)
-	protocols.SetHTTP1(true)
-	transport.Protocols = protocols
-	transport.ForceAttemptHTTP2 = false
 }
 
 func newPolicyHTTPClient(resource string, p *NetworkPolicy) (*http.Client, error) {

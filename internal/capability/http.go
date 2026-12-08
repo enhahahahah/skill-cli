@@ -6,12 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/wolvever/skill-cli/internal/hostutil"
-	"github.com/wolvever/skill-cli/internal/oauthclient"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
+
+	"github.com/wolvever/skill-cli/internal/hostutil"
+	"github.com/wolvever/skill-cli/internal/oauthclient"
 )
 
 func isHTTP(s string) bool {
@@ -119,11 +120,7 @@ func httpClientWithPolicy(c ProviderConfig, _ int64, oneShot bool) (*http.Client
 	// Pagination uses a fresh HTTP/1 connection per page to prevent net/http's
 	// transparent replay after a response is lost on a reused connection.
 	if oneShot {
-		raw.DisableKeepAlives = true
-		protocols := new(http.Protocols)
-		protocols.SetHTTP1(true)
-		raw.Protocols = protocols
-		raw.ForceAttemptHTTP2 = false
+		hostutil.ConfigureOneShotHTTP1(raw)
 	}
 	var transport http.RoundTripper = raw
 	if c.OAuth != nil {
