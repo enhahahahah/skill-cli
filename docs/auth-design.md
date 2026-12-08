@@ -7,7 +7,7 @@ An operator selects a service and an identity. An agent calls the service by nam
 | Option | Use | Example |
 | --- | --- | --- |
 | 1. Resumable device authorization | The authorization server issues a user code and link. The CLI saves pending state on the same host. A new process can then check the flow. | Tencent Docs MCP publishes a device endpoint. Lark CLI documents split start and finish commands. DingTalk DWS issued a user code and link in the live probe. |
-| 2. Browser authorization with PKCE | A short-lived CLI process receives a loopback callback. The browser must reach this process. | `skill-cli --conf examples/oauth.json auth login feishu --browser` |
+| 2. Browser authorization with PKCE | A short-lived CLI process receives a loopback callback. The browser must reach this process. | `skill-cli --conf examples/services/oauth.json auth login feishu --browser` |
 | 3. Security schemes for OpenAPI operations | The OpenAPI operation declares which credentials it accepts. A local operator binds each selected scheme to a credential. | A list operation accepts an API key. A write operation requires both a user token and a partner key. |
 | 4. Authorization through a host UI | The host displays the link, code, or credential form. It can save a pending task and later resume it. | A WorkBuddy CLI connector can show a device code and let the CLI manage the credentials. |
 | 5. Static key or access token | Read the current key or token from the environment, the secret store, or a trusted helper. Send it in the header required by the service. | Set an API key with `skill-cli auth set orders-key --from-env ORDERS_API_KEY`. |

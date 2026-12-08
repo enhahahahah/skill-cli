@@ -3,15 +3,19 @@ package capability
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"hash"
 	"io"
 	"mime"
+	"net"
 	"net/http"
+	"net/http/httptrace"
 	"strings"
 	"sync"
+	"sync/atomic"
 )
 
 // TransferOptions contains only process-local streams, never filesystem paths.
@@ -36,6 +40,8 @@ type TransferResult struct {
 	Download            *StreamDigest `json:"download,omitempty"`
 	Body                any           `json:"body,omitempty"`
 	Saved               bool          `json:"saved,omitempty"`
+	FailureStage        string        `json:"failure_stage,omitempty"`
+	FailureReason       string        `json:"failure_reason,omitempty"`
 }
 
 func (r *Runtime) transferRequest(ctx context.Context, request Request, hasUpload bool) (*http.Request, ProviderConfig, error) {
@@ -109,16 +115,52 @@ func (r *Runtime) ValidateTransfer(ctx context.Context, request Request, hasUplo
 	return e
 }
 func transferUnknown() error {
-	return NewFault("TRANSFER_OUTCOME_UNKNOWN", "file transfer did not complete", "The upstream effect may be unknown. Inspect provider state before any explicit retry; mutations are never replayed automatically.", nil)
+	return unknownTransferOutcome("file transfer did not complete")
+}
+
+func unknownTransferOutcome(message string) error {
+	return NewFault("TRANSFER_OUTCOME_UNKNOWN", message, "Inspect the provider state before repeating an uncertain operation. A mutation is never replayed automatically.", nil)
+}
+
+func (r *TransferResult) transferUnknown(stage, reason, message string) error {
+	r.FailureStage, r.FailureReason = stage, reason
+	return unknownTransferOutcome(message)
+}
+
+func (r *TransferResult) requestFailure(err error, tlsFailed bool) error {
+	var timeout net.Error
+	var dns *net.DNSError
+	var conn *net.OpError
+	switch {
+	case errors.Is(err, context.Canceled):
+		return r.transferUnknown("request", "cancelled", "transfer was cancelled")
+	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &timeout) && timeout.Timeout():
+		return r.transferUnknown("request", "timeout", "transfer timed out before a complete HTTP response")
+	case errors.As(err, &dns):
+		return r.transferUnknown("connect", "dns_lookup", "could not resolve the transfer host")
+	case tlsFailed:
+		return r.transferUnknown("tls", "tls_handshake", "TLS negotiation failed or the peer certificate could not be verified")
+	case strings.Contains(err.Error(), "malformed HTTP response"), strings.Contains(err.Error(), "malformed HTTP status code"), strings.Contains(err.Error(), "malformed MIME header"):
+		return r.transferUnknown("response_headers", "response_protocol", "peer returned an invalid HTTP response")
+	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
+		return r.transferUnknown("response_headers", "connection_interrupted", "connection closed before complete HTTP response headers")
+	case errors.As(err, &conn) && conn.Op == "dial":
+		return r.transferUnknown("connect", "connection_failed", "could not establish a connection to the transfer host")
+	case errors.As(err, &conn):
+		return r.transferUnknown("request", "connection_interrupted", "connection was interrupted during the transfer")
+	default:
+		return r.transferUnknown("request", "request_failed", "transfer request did not complete")
+	}
 }
 
 type uploadBody struct {
-	mu     sync.Mutex
-	reader io.Reader
-	closer io.Closer
-	hash   hash.Hash
-	bytes  int64
-	closed bool
+	mu         sync.Mutex
+	reader     io.Reader
+	closer     io.Closer
+	hash       hash.Hash
+	bytes      int64
+	closed     bool
+	readFailed bool
 }
 
 func (b *uploadBody) Read(p []byte) (int, error) {
@@ -128,6 +170,9 @@ func (b *uploadBody) Read(p []byte) (int, error) {
 		return 0, io.ErrClosedPipe
 	}
 	n, e := b.reader.Read(p)
+	if e != nil && !errors.Is(e, io.EOF) {
+		b.readFailed = true
+	}
 	if n > 0 {
 		_, _ = b.hash.Write(p[:n])
 		b.bytes += int64(n)
@@ -152,10 +197,13 @@ func (b *uploadBody) digest() StreamDigest {
 }
 
 type boundedDownload struct {
-	sink       io.Writer
-	hash       hash.Hash
-	max, count int64
+	sink        io.Writer
+	hash        hash.Hash
+	max, count  int64
+	writeFailed bool
 }
+
+var errDownloadBudget = errors.New("download exceeds transfer byte budget")
 
 func (b *boundedDownload) Write(p []byte) (int, error) {
 	overflow := int64(len(p)) > b.max-b.count
@@ -163,12 +211,13 @@ func (b *boundedDownload) Write(p []byte) (int, error) {
 		p = p[:b.max-b.count]
 	}
 	n, e := b.sink.Write(p)
+	b.writeFailed = e != nil || n != len(p)
 	if n > 0 {
 		_, _ = b.hash.Write(p[:n])
 		b.count += int64(n)
 	}
 	if e == nil && overflow {
-		e = errors.New("download exceeds transfer byte budget")
+		e = errDownloadBudget
 	}
 	return n, e
 }
@@ -246,6 +295,14 @@ func (r *Runtime) Transfer(ctx context.Context, request Request, o TransferOptio
 		}
 	}
 	result.InvocationAttempted = true
+	var tlsFailed atomic.Bool
+	req = req.WithContext(httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{
+		TLSHandshakeDone: func(_ tls.ConnectionState, err error) {
+			if err != nil {
+				tlsFailed.Store(true)
+			}
+		},
+	}))
 	response, e := client.Do(req)
 	if body != nil {
 		// A preflight credential failure may return without the transport closing
@@ -258,7 +315,8 @@ func (r *Runtime) Transfer(ctx context.Context, request Request, o TransferOptio
 				_ = response.Body.Close()
 			}
 			result.Upload.SHA256 = ""
-			return result, transferUnknown()
+			err = result.transferUnknown("upload", "upload_source_changed", "uploaded bytes did not match the expected source")
+			return result, err
 		}
 	}
 	if e != nil {
@@ -270,13 +328,20 @@ func (r *Runtime) Transfer(ctx context.Context, request Request, o TransferOptio
 		}
 		if authErr := preflightAuthFailure(e); authErr != nil {
 			result.InvocationAttempted = false
+			result.FailureStage, result.FailureReason = "auth", "credential_resolution"
 			return result, authErr
+		}
+		if body != nil && body.readFailed {
+			err = result.transferUnknown("upload", "upload_read", "could not read the local upload source")
+			return result, err
 		}
 		var f *Fault
 		if errors.As(e, &f) {
+			result.FailureStage, result.FailureReason = "request", "provider_rejected"
 			return result, NewFault(f.Code, "transfer authentication or provider request failed", "Check provider configuration and inspect state before repeating a mutation.", nil)
 		}
-		return result, transferUnknown()
+		err = result.requestFailure(e, tlsFailed.Load())
+		return result, err
 	}
 	defer response.Body.Close()
 	result.Status = response.StatusCode
@@ -285,29 +350,58 @@ func (r *Runtime) Transfer(ctx context.Context, request Request, o TransferOptio
 		result.ContentType = kind
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		result.FailureStage, result.FailureReason = "response_headers", "http_status"
 		return result, NewFault("TRANSFER_HTTP_ERROR", "upstream rejected the transfer", "Inspect the HTTP status and provider state. Upstream error bodies are omitted; do not blindly repeat a mutation.", nil)
 	}
 	if o.Download != nil {
 		if response.ContentLength > o.MaxBytes {
+			result.FailureStage, result.FailureReason = "response_body", "byte_limit"
 			return result, NewFault("TRANSFER_TOO_LARGE", "download exceeds transfer byte budget", "No file was published. Inspect upstream state before increasing the limit and making a new request.", nil)
 		}
 		sink := &boundedDownload{sink: o.Download, hash: sha256.New(), max: o.MaxBytes}
 		_, e = io.CopyBuffer(sink, io.LimitReader(response.Body, o.MaxBytes+1), make([]byte, 32<<10))
 		result.Download = &StreamDigest{Bytes: sink.count}
 		if e != nil {
-			return result, transferUnknown()
+			switch {
+			case errors.Is(e, errDownloadBudget):
+				err = result.transferUnknown("response_body", "byte_limit", "download exceeds the transfer byte limit")
+			case sink.writeFailed:
+				err = result.transferUnknown("download", "download_write", "could not write the local download")
+			default:
+				err = result.responseReadFailure(e)
+			}
+			return result, err
 		}
 		result.Download.SHA256 = hex.EncodeToString(sink.hash.Sum(nil))
 		return result, nil
 	}
 	raw, e := readBounded(response.Body, r.maxBytes)
 	if e != nil {
-		return result, transferUnknown()
+		code, _ := ErrorDetails(e)
+		if code == "RESPONSE_TOO_LARGE" {
+			err = result.transferUnknown("response_body", "byte_limit", "HTTP response exceeds the read limit")
+		} else {
+			err = result.responseReadFailure(e)
+		}
+		return result, err
 	}
 	decoded, e := decodeHTTPResult(response.StatusCode, response.Header.Get("Content-Type"), raw)
 	if e != nil {
-		return result, transferUnknown()
+		err = result.transferUnknown("response_body", "response_decode", "could not decode the HTTP response body")
+		return result, err
 	}
 	result.Body = decoded.Body
 	return result, nil
+}
+
+func (r *TransferResult) responseReadFailure(err error) error {
+	var timeout net.Error
+	switch {
+	case errors.Is(err, context.Canceled):
+		return r.transferUnknown("response_body", "cancelled", "transfer was cancelled while reading the HTTP response body")
+	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &timeout) && timeout.Timeout():
+		return r.transferUnknown("response_body", "timeout", "timed out while reading the HTTP response body")
+	default:
+		return r.transferUnknown("response_body", "response_incomplete", "could not read a complete HTTP response body")
+	}
 }

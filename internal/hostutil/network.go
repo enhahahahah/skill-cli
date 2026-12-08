@@ -2,6 +2,7 @@ package hostutil
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"io"
 	"net"
@@ -52,6 +53,21 @@ func Transport() *http.Transport {
 		}
 	}
 	return t
+}
+
+// ConfigureOneShotHTTP1 disables connection reuse and keeps TLS ALPN in sync
+// with the HTTP parser. A clone of the default transport can already offer h2.
+func ConfigureOneShotHTTP1(t *http.Transport) {
+	t.DisableKeepAlives = true
+	t.Protocols = new(http.Protocols)
+	t.Protocols.SetHTTP1(true)
+	t.ForceAttemptHTTP2 = false
+	if t.TLSClientConfig == nil {
+		t.TLSClientConfig = &tls.Config{}
+	} else {
+		t.TLSClientConfig = t.TLSClientConfig.Clone()
+	}
+	t.TLSClientConfig.NextProtos = []string{"http/1.1"}
 }
 func bypass(host, list string) bool {
 	ip := net.ParseIP(host)

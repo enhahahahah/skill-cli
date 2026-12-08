@@ -4,13 +4,13 @@
 
 ## Feishu: discover, consent, then read
 
-The [official Feishu guide](https://open.larkoffice.com/document/mcp_open_tools/end-user-use-remote-mcp-server) documents OAuth-required remote MCP. The included [configuration](../examples/oauth.json) selects document search/fetch scopes; it does not request document writes or messaging scopes.
+The [official Feishu guide](https://open.larkoffice.com/document/mcp_open_tools/end-user-use-remote-mcp-server) documents OAuth-required remote MCP. The included [configuration](../examples/services/oauth.json) selects document search/fetch scopes; it does not request document writes or messaging scopes.
 
 From the checkout in PowerShell:
 
 ```powershell
 $cli = ".\bin\skill-cli.exe"
-$cfg = "examples/oauth.json"
+$cfg = "examples/services/oauth.json"
 
 # Public metadata only: no registration, token or account data.
 & $cli --pretty --config $cfg auth discover feishu

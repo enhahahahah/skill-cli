@@ -1,6 +1,6 @@
 {
   "credentials": {
-    "dingtalk-app": {"source": "command", "command": ["python", "examples/auth/app-token.py", "dingtalk"]}
+    "dingtalk-app": {"source": "command", "command": ["python", "examples/services/auth/app-token.py", "dingtalk"]}
   },
   "providers": {
     "dingtalk": {

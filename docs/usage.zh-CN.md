@@ -359,6 +359,8 @@ o 保存原始响应，output-file 保存 JSON，不能同用。父目录需存�
 
 下载边读边计算字节/SHA-256，先写同目录私有文件，完整后原子发布。transfer-max-bytes 默认 64 MiB，上限 1 GiB；multipart 头/boundary 计入发送前预算。最多 32 文件、64 字段，头与字面字段共不超过 1 MiB。JSON 仍受 max-bytes 限制。
 
+Raw HTTP transfers use a fresh connection for each request. This avoids transparent replay when Go detects a stale reused connection and keeps streaming uploads on a single attempt. On a transfer failure, inspect `data.failure_stage` and `data.failure_reason`. For example, `tls` / `tls_handshake` means TLS negotiation failed, `response_headers` / `response_protocol` means the HTTP response was invalid, and `response_body` / `response_incomplete` means the body ended early. A local publication failure is reported separately from an upstream request failure. Check provider state before retrying an operation with an unknown outcome.
+
 源必须普通文件，拒绝符号链接。保留描述符并检查大小/修改时间，但不是不可变快照，不应并发改写。上传摘要不证明服务端持久化；multipart 摘要包含完整 MIME body。
 
 回执不含本机路径；成功下载含 status、download.bytes、download.sha256、saved:true。invocation_attempted 仅表示发起调用。断连、源变化或发布失败可能已有上游效果，先检查，不因缺文件重放写操作。Unix 文件 0600，Windows 使用当前用户受保护 ACL；崩溃残留 .skill-cli-transfer-* 由操作者清理。
@@ -424,14 +426,14 @@ github 是自选别名，配置与存储同名即可。配置里的 Keyring 引�
 
 ### 飞书应用身份
 
-[examples/feishu-app.json](../examples/feishu-app.json) 用官方 stdio MCP 与应用身份，需 tenant:tenant:readonly 权限并发布生效：
+[examples/services/feishu-app.json](../examples/services/feishu-app.json) 用官方 stdio MCP 与应用身份，需 tenant:tenant:readonly 权限并发布生效：
 
 ```bash
 npm install --prefix .skill-cli-tools --ignore-scripts --save-exact @larksuiteoapi/lark-mcp@0.5.1
 skill-cli auth set feishu-demo-app-id --from-env FEISHU_APP_ID
 skill-cli auth set feishu-demo-app-secret --from-env FEISHU_APP_SECRET
-skill-cli --config examples/feishu-app.json describe feishu_app
-skill-cli --config examples/feishu-app.json call feishu_app.tenant_v2_tenant_query
+skill-cli --config examples/services/feishu-app.json describe feishu_app
+skill-cli --config examples/services/feishu-app.json call feishu_app.tenant_v2_tenant_query
 ```
 
 Keyring 通过 APP_ID/APP_SECRET 注入子进程。获取应用 token、MCP 初始化、业务授权是不同检查；权限不足需控制台开通发布，再明确调用。不要写真实 App Secret。
@@ -562,11 +564,11 @@ The CLI renews the session before a request when needed. `AUTH_REQUIRED` asks th
 
 When bindings are configured, use named operations such as `orders.listOrders`. The CLI checks each operation's security requirements before it sends the request. It supports API keys in headers and bearer tokens. If more than one usable security alternative remains, set `auth_preference` to the scheme names in the preferred alternative, for example `["PartnerKey", "UserOAuth"]`.
 
-The [DingTalk example](../examples/auth/dingtalk.json) uses a trusted command source for a short-lived application token. Set `DINGTALK_APP_KEY` and `DINGTALK_APP_SECRET` in the environment for an app with department search permission. Use Python 3 and run from the repository root.
+The [DingTalk example](../examples/services/auth/dingtalk.json) uses a trusted command source for a short-lived application token. Set `DINGTALK_APP_KEY` and `DINGTALK_APP_SECRET` in the environment for an app with department search permission. Use Python 3 and run from the repository root.
 
 ```bash
-skill-cli --conf examples/auth/dingtalk.json describe dingtalk.searchDepartments
-skill-cli --conf examples/auth/dingtalk.json call dingtalk.searchDepartments --args '@examples/auth/search.json'
+skill-cli --conf examples/services/auth/dingtalk.json describe dingtalk.searchDepartments
+skill-cli --conf examples/services/auth/dingtalk.json call dingtalk.searchDepartments --args '@examples/services/auth/search.json'
 ```
 
 The command source gets an application token from DingTalk. The provider sends it in `x-acs-dingtalk-access-token`. The application credentials remain in the local environment. [Credential configuration](credentials.md)

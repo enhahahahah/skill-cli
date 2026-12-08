@@ -1,0 +1,66 @@
+{
+  "providers": {
+    "figma": {
+      "type": "mcp",
+      "transport": "http",
+      "url": "https://mcp.figma.com/mcp",
+      "oauth": {}
+    },
+    "notion": {
+      "type": "mcp",
+      "transport": "http",
+      "url": "https://mcp.notion.com/mcp",
+      "oauth": {}
+    },
+    "slack": {
+      "type": "mcp",
+      "transport": "http",
+      "url": "https://mcp.slack.com/mcp",
+      "oauth": {}
+    },
+    "stripe": {
+      "type": "mcp",
+      "transport": "http",
+      "url": "https://mcp.stripe.com",
+      "oauth": {}
+    },
+    "supabase": {
+      "type": "mcp",
+      "transport": "http",
+      "url": "https://mcp.supabase.com/mcp",
+      "oauth": {}
+    },
+    "vercel": {
+      "type": "mcp",
+      "transport": "http",
+      "url": "https://mcp.vercel.com",
+      "oauth": {}
+    },
+    "atlassian": {
+      "type": "mcp",
+      "transport": "http",
+      "url": "https://mcp.atlassian.com/v2/mcp",
+      "oauth": {}
+    },
+    "gitlab": {
+      "type": "mcp",
+      "transport": "http",
+      "url": "https://gitlab.com/api/v4/mcp",
+      "oauth": {}
+    },
+    "sentry": {
+      "type": "mcp",
+      "transport": "http",
+      "url": "https://mcp.sentry.dev/mcp",
+      "oauth": {}
+    },
+    "terraform": {
+      "type": "mcp",
+      "transport": "http",
+      "url": "https://mcp.terraform.io/mcp",
+      "headers": {
+        "Authorization": "Bearer ${TERRAFORM_MCP_TOKEN}"
+      }
+    }
+  }
+}

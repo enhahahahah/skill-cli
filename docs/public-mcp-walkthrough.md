@@ -4,11 +4,11 @@ Verified **2026-12-01** from this development machine. These are examples for de
 
 ## 1. DeepWiki: understand Vue's repository
 
-[Cognition documents](https://cognition.com/blog/deepwiki-mcp-server) the hosted DeepWiki server as free without authentication. Using [public-walkthrough.json](../examples/public-walkthrough.json):
+[Cognition documents](https://cognition.com/blog/deepwiki-mcp-server) the hosted DeepWiki server as free without authentication. Using [public-walkthrough.json](../examples/services/public-walkthrough.json):
 
 ```powershell
 $cli = ".\bin\skill-cli.exe"
-$cfg = "examples/public-walkthrough.json"
+$cfg = "examples/services/public-walkthrough.json"
 & $cli --pretty --config $cfg list deepwiki
 & $cli --pretty --config $cfg describe deepwiki.read_wiki_structure
 '{"repoName":"vuejs/core"}' | & $cli --pretty --config $cfg call deepwiki.read_wiki_structure --args -
