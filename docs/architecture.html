@@ -346,6 +346,42 @@ OS 凭据服务（可选）         # config secret-store keyring 之后的 Keyr
 <p>原样输出按收到的字节写入。NDJSON 按完整事件写入，解析器处理 CR、LF、CRLF、注释、多行 data 与事件 ID。注释、数据为空的事件和未结束的事件不能延长空闲时限。<code>--max-bytes</code> 控制单条 SSE 事件或行的大小。普通非 SSE 响应使用 <code>-N</code> 时，显式设置的空闲时限按收到字节计算。 <a href="https://html.spec.whatwg.org/multipage/server-sent-events.html#parsing-an-event-stream">SSE 解析规则</a></p>
 <p>stdout 专用于响应数据，输出使用有界缓冲和同步写入。如果下游停止读取，操作系统的管道写入可能阻塞。超时或取消会终止 HTTP 请求，阻塞的 stdout 写入须由下游恢复读取或关闭管道才会解除。错误使用 stderr 的 JSON 信封和非零退出码，包含已知的响应状态、读取字节数、解析事件数及 <code>lastEventId</code>。</p>
 <p>超时或断连后不重新发送原请求。调用方可以利用业务任务 ID 或事件 ID，按上游协议重建观察连接。HTTP 正常 EOF 代表传输结束，业务完成由上游约定判断。</p>
+<h3 id="worker">长任务与本机 worker</h3>
+<pre><code class="language-text">call ────────────────────────────┐
+task start → 一次性 worker ───────┤
+                                 ↓
+                      本机 Runtime 执行同一 Request
+                                 │
+                    OpenAPI 请求构造、权限和凭据
+                                 │
+         普通响应 / SSE 完成事件 / 单次提交后查询 GET
+                                 │
+                    JSON 结果或已验证的本地文件
+                                 │
+        task status / task wait ← 同一 profile 的任务记录
+</code></pre>
+<p>本机 <code>task start</code> 将解析后的 Request 经匿名管道交给相同版本的 CLI 子进程。父进程收到启动确认后允许执行。worker 取得任务锁并写入执行状态，再进入 Runtime。worker 持有任务记录的独占锁直到结束。等待进程不发送业务请求。它读取任务记录，在 worker 意外退出时恢复已保存的终态，或区分执行前终止和执行后结果未确认。短等待返回当前状态，取消通过同目录的标记通知 worker。</p>
+<p>每个任务在本机 profile 下使用独立目录。状态和结果以原子写入方式保存。输入经管道传输。worker 复用本机配置、环境和凭据解析。最终业务结果可能有敏感信息，目录由系统文件权限保护。操作系统关闭整个进程树时，worker 也可能退出。它不会重新提交已发出的业务操作。</p>
+<p>OpenAPI 媒体声明可以识别 SSE。业务完成条件、音频编码和任务状态值由可信本地 Skill Conf 的 <code>providers.&lt;name&gt;.execution.&lt;operationId&gt;</code> 声明。普通导入使用规范本身；需要处理长任务时在本机添加规则。远程配置和目录响应不能启用这些本机规则。</p>
+<table>
+<thead>
+<tr>
+<th>规则</th>
+<th>执行方式</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SSE 终态</td>
+<td>给响应头、事件空闲和总时长单独计时。读取完整 JSON 事件，匹配配置的终态，校验 Hex 音频并原子发布 MP3。提前 EOF 或无效音频不发布文件。</td>
+</tr>
+<tr>
+<td>提交后查询</td>
+<td>提交一次，按 JSON Pointer 获取业务任务 ID。通过同一 Provider 的已允许 GET 操作轮询。识别已配置的成功和失败状态，保留已知的上游任务 ID。</td>
+</tr>
+</tbody>
+</table>
+<p>显式传入 <code>--timeout</code> 可以收紧执行总时限。worker 最长运行 30 分钟。前台和 worker 使用相同的规则。策略留在本机 Skill Conf，OpenAPI 文件继续描述请求和响应。失败后优先查询原上游任务或本机任务记录，避免重复执行。</p>
 <h3 id="_4">文件与结果</h3>
 <p>OpenAPI 上传使用同一份操作定义驱动 describe、dry-run 和 call。Skill Conf 记录 Provider、spec 引用和策略。已安装配置通过快照映射读取原始 spec，解析器从操作的媒体类型、schema 和 encoding 推导文件位置。describe 仅展示当前操作的媒体选择和绑定规则。其结果可随符合缓存条件的 Capability 保存，更新规范时重建。</p>
 <p>CLI 将明确传入的 JSON Pointer 与已打开的常规文件传入原生 Runtime。网关 Request 数据结构无需表达本机文件路径。Runtime 校验 Provider 白名单和契约摘要。OpenAPI 适配器解释文件字段、确定传输表示，复用统一请求构造器处理业务地址、路径、参数和凭据。</p>

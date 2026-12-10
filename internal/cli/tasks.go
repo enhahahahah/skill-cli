@@ -148,8 +148,11 @@ func taskRPCWithFollow(c *cobra.Command, o *options, request taskRequest, follow
 	if o.trace {
 		defer func() { writeTrace(c.ErrOrStderr(), requestID, "task."+request.Action, time.Since(started), result) }()
 	}
-	if o.gateway == "" || o.catalogURL != "" {
-		return capability.InvalidArgument("task commands require gateway and cannot use catalog")
+	if o.catalogURL != "" {
+		return capability.InvalidArgument("task commands cannot use --catalog")
+	}
+	if o.gateway == "" {
+		return localTaskRPC(c, o, request, follow, requestID)
 	}
 	if e := gatewayURL(o.gateway); e != nil {
 		return e
@@ -262,18 +265,21 @@ func taskRPCWithFollow(c *cobra.Command, o *options, request taskRequest, follow
 }
 
 func taskCommand(o *options) *cobra.Command {
-	root := &cobra.Command{Use: "task", Short: "Manage explicit memory-only local gateway jobs; not native MCP Tasks"}
+	root := &cobra.Command{Use: "task", Short: "Start and observe background tasks",
+		Long:    "Start a background worker without a server or port. Use --gateway to submit a task to a running server instead.",
+		Example: "  skill-cli call demo.echo text=hello\n  skill-cli task start demo.echo text=hello\n  skill-cli task wait <task_id>"}
 	var argsText, expected string
 	var stringArgs []string
-	start := &cobra.Command{Use: "start <provider.operation> [key=value ...]", Short: "Accept one background call; never retry automatically", Args: cobra.MinimumNArgs(1), RunE: func(c *cobra.Command, a []string) error {
-		args, e := invocationArgs(c, a[1:], stringArgs, argsText, o.maxBytes)
-		if e != nil {
-			return e
-		}
-		o.invocationAttempted = true
-		req := capability.Request{Action: "call", Target: a[0], Args: args, ExpectedContract: expected}
-		return taskRPC(c, o, taskRequest{Action: "start", Request: &req})
-	}}
+	start := &cobra.Command{Use: "start <provider.operation> [key=value ...]", Short: "Start one background call; no local port is needed",
+		Example: "  skill-cli --conf providers.json task start demo.echo text=hello\n  skill-cli task status <task_id>", Args: cobra.MinimumNArgs(1), RunE: func(c *cobra.Command, a []string) error {
+			args, e := invocationArgs(c, a[1:], stringArgs, argsText, o.maxBytes)
+			if e != nil {
+				return e
+			}
+			o.invocationAttempted = true
+			req := capability.Request{Action: "call", Target: a[0], Args: args, ExpectedContract: expected}
+			return taskRPC(c, o, taskRequest{Action: "start", Request: &req})
+		}}
 	start.Flags().StringVar(&argsText, "args", "{}", "JSON object, @file or stdin marker")
 	start.Flags().StringArrayVar(&stringArgs, "string", nil, "String key=value without type inference")
 	start.Flags().StringVar(&expected, "expect-contract", "", "Require the existing plan contract digest at worker execution")

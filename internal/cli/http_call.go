@@ -25,6 +25,7 @@ type httpCallFlags struct {
 
 func unifiedCallCommand(o *options) *cobra.Command {
 	c := &cobra.Command{Use: "call <provider.operation> [key=value ...] | <provider> </path> | <URL>", Short: "Invoke an operation or HTTP endpoint once", Args: cobra.MinimumNArgs(1)}
+	c.Example = "  skill-cli call demo.echo text=hello\n  skill-cli task start demo.echo text=hello\n  skill-cli task wait <task_id>"
 	var argsText, expected string
 	var stringsArgs []string
 	var dry bool

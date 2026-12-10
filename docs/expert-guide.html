@@ -3,7 +3,7 @@
 </style></head><body><a class="skip" href="#manual">跳到正文</a><header><div class="bar"><a class="brand" href="#manual">skill-cli</a><span>开发者文档 / 中文说明手册</span><a href="https://github.com/wolvever/skill-cli">GitHub</a></div></header><div class="tabs"><div><a href="#manual">使用指南</a><a href="usage.zh-CN.md">Markdown 原文</a><a href="https://github.com/wolvever/skill-cli/blob/main/README.md">项目说明</a></div></div><div class="page"><p class="breadcrumb">文档 / skill-cli / 安装、配置与调用</p><div class="tools"><span class="badge">ALPHA</span><span class="badge">Bash + PowerShell</span><input id="filter" type="search" aria-label="搜索本页章节" placeholder="搜索本页：config、代理、OAuth、升级…"></div><p id="empty" hidden>未找到匹配章节，请尝试其他关键词。</p><main id="manual"><section><h1 id="skill-cli">skill-cli 使用手册</h1>
 <p>skill-cli 为智能体和脚本提供统一工具入口：导入 MCP 或 API 定义，再用 <code>list → search → describe → call</code> 发现和调用。普通使用不需要网关，不需要给每条命令传配置文件；远端目录与本机执行网关是可选模式。</p>
 <p>本文包含 Bash 与 PowerShell 示例。<code>example.com</code> 是部署模板。<code>skill-cli capabilities call</code> 返回当前可执行文件实际支持的参数，不读取服务定义或凭据。</p>
-<details class="toc" open><summary>本页目录</summary><nav aria-label="本页目录"><a href="#1">1. 安装与第一次调用</a><a href="#2">2. 安装与更新服务</a><a href="#3">3. 搜索与检查</a><a href="#4-call">4. 统一 call</a><a href="#5">5. 文件、结果与错误</a><a href="#6-oauth">6. 凭据与 OAuth</a><a href="#7">7. 可选执行网关与任务</a><a href="#8">8. 本机与远端使用同一配置</a><a href="#9">9. 存储、升级和支持范围</a></nav></details></section><section id="section-1"><h2 id="1">1. 安装与第一次调用</h2>
+<details class="toc" open><summary>本页目录</summary><nav aria-label="本页目录"><a href="#1">1. 安装与第一次调用</a><a href="#2">2. 安装与更新服务</a><a href="#3">3. 搜索与检查</a><a href="#4-call">4. 统一 call</a><a href="#5">5. 文件、结果与错误</a><a href="#6-oauth">6. 凭据与 OAuth</a><a href="#7">7. 本机任务与可选执行网关</a><a href="#8">8. 本机与远端使用同一配置</a><a href="#9">9. 存储、升级和支持范围</a></nav></details></section><section id="section-1"><h2 id="1">1. 安装与第一次调用</h2>
 <p>从 <a href="https://github.com/wolvever/skill-cli/releases">GitHub Releases</a> 下载程序与 checksums.txt，核对 SHA-256 后安装，详见<a href="https://github.com/wolvever/skill-cli/blob/main/docs/install.zh-CN.md">安装与升级</a>。独立程序不需要 Go；stdio 服务可能需要自己的 Node/Python 环境。</p>
 <p><strong>Bash，源码构建：</strong></p>
 <pre><code class="language-bash">git clone https://github.com/wolvever/skill-cli.git
@@ -450,7 +450,67 @@ skill-cli --proxy http://127.0.0.1:7890 list
 skill-cli proxy clear
 </code></pre>
 <p>代理 URL 无密码，未选择时可用环境代理。OAuth 私网需显式可信 network 策略，普通代理不绕过目的地址限制。</p>
-</section><section id="section-7"><h2 id="7">7. 可选执行网关与任务</h2>
+</section><section id="section-7"><h2 id="7">7. 本机任务与可选执行网关</h2>
+<h3 id="_7">用同一组参数前台执行或启动任务</h3>
+<p>在仓库根目录运行 <code>go run ./examples/demo-server --listen 127.0.0.1:8080</code>，它提供示例 MCP 服务。实际使用时换成自己的本地配置与服务。以下命令在 Bash 和 PowerShell 中相同。</p>
+<pre><code class="language-bash">skill-cli --conf examples/demo.json describe demo.slow_add
+skill-cli --conf examples/demo.json call demo.slow_add a=2 b=3 seconds=4
+skill-cli --conf examples/demo.json task start demo.slow_add a=2 b=3 seconds=4
+</code></pre>
+<p><code>call</code> 等待结果后退出。<code>task start</code> 启动一个一次性 CLI worker，返回 <code>data.task_id</code> 和 <code>data.state</code> 后退出。worker 执行同一调用，无需本地监听端口或常驻进程。把返回的 ID 传给另一个 CLI 进程即可查询。同一 profile 可以访问自己的任务。</p>
+<pre><code class="language-bash">skill-cli task status &lt;task_id&gt;
+skill-cli task wait &lt;task_id&gt; --wait-timeout 2s
+skill-cli --timeout 30s task wait &lt;task_id&gt; --follow
+</code></pre>
+<p>以上 <code>&lt;task_id&gt;</code> 表示实际 ID，请替换整段占位符。如果仍在运行，<code>task wait</code> 正常退出并返回 <code>queued</code> 或 <code>running</code>。完成后结果在 <code>data.result</code>。再次等待时传入原 ID。等待时限只影响这次查询。停止执行可使用 <code>task cancel &lt;task_id&gt;</code>。上游已经接收的任务可能继续执行。</p>
+<p><code>task start</code> 的 worker 默认最多运行 30 分钟。可用 <code>--timeout</code> 设置更短的执行时限。若 worker 在发送请求后丢失且没有保留结果，状态为 <code>outcome_unknown</code>。此时先用服务端记录核对结果。CLI 不会重新提交。使用同一 profile、同一 <code>SKILL_CLI_HOME</code> 读取本机任务。需要运行 worker 的环境须允许同一 CLI 启动普通子进程。本机任务和结果保存在 profile 的 <code>tasks</code> 目录，当前由用户按需清理。</p>
+<h3 id="openapi_1">在本机配置长时限 OpenAPI 操作</h3>
+<p>在本机 Skill Conf 的 OpenAPI Provider 下添加 <code>execution</code>。键使用 OpenAPI 的 <code>operationId</code>。OpenAPI 仍定义业务地址、参数与响应媒体类型。以下规则适用于响应包含 <code>base_resp.status_code</code>、<code>data.status</code> 和 <code>data.audio</code> 的音乐操作。</p>
+<pre><code class="language-json">{
+  &quot;providers&quot;: {
+    &quot;music&quot;: {
+      &quot;type&quot;: &quot;openapi&quot;,
+      &quot;spec&quot;: &quot;./music.openapi.json&quot;,
+      &quot;execution&quot;: {
+        &quot;generate&quot;: {
+          &quot;response_header_timeout&quot;: &quot;4m&quot;,
+          &quot;event_idle_timeout&quot;: &quot;100s&quot;,
+          &quot;total_timeout&quot;: &quot;8m&quot;,
+          &quot;success_code_pointer&quot;: &quot;/base_resp/status_code&quot;,
+          &quot;complete_when&quot;: {&quot;pointer&quot;: &quot;/data/status&quot;, &quot;equals&quot;: 2},
+          &quot;save&quot;: {&quot;pointer&quot;: &quot;/data/audio&quot;, &quot;encoding&quot;: &quot;hex&quot;, &quot;format&quot;: &quot;mp3&quot;}
+        }
+      }
+    }
+  }
+}
+</code></pre>
+<p>用自己的 OpenAPI 文件替换示例路径。该操作应声明 <code>text/event-stream</code>。按服务所需的请求字段准备 <code>music-args.json</code>，其中 <code>body</code> 对应 OpenAPI 的 JSON 请求体。按同一 Provider 的 <code>headers</code> 或 <code>auth_bindings</code> 配置凭据。</p>
+<pre><code class="language-bash">skill-cli --conf music.conf.json describe music.generate
+skill-cli --conf music.conf.json call music.generate --args '@music-args.json'
+skill-cli --conf music.conf.json task start music.generate --args '@music-args.json'
+</code></pre>
+<p>前台 <code>call</code> 与本机 worker 都等待完整的成功事件，检查 MP3 文件头，并返回本地文件路径、格式和字节数。中间事件不会出现在 agent 的输出里。<code>--max-bytes</code> 控制单条 SSE 事件的大小，默认 16 MiB。需要实时读取原始流或通过 <code>--file</code> 上传并读取流时，用 <code>call -N</code>。</p>
+<p>如果 API 先返回任务 ID，再用 GET 查询状态，可在该 Provider 添加以下规则。示例中 <code>submit</code> 返回 <code>{"data":{"task_id":"abc"}}</code>，<code>getStatus</code> 接受路径参数 <code>id</code>，状态位于响应的 <code>data.status</code>。两个操作都应在同一份 OpenAPI 定义中，并在设置了操作白名单时列入白名单。</p>
+<pre><code class="language-json">{
+  &quot;execution&quot;: {
+    &quot;submit&quot;: {
+      &quot;total_timeout&quot;: &quot;8m&quot;,
+      &quot;poll&quot;: {
+        &quot;operation&quot;: &quot;getStatus&quot;,
+        &quot;task_id_pointer&quot;: &quot;/data/task_id&quot;,
+        &quot;argument&quot;: &quot;id&quot;,
+        &quot;status_pointer&quot;: &quot;/data/status&quot;,
+        &quot;success&quot;: [&quot;succeed&quot;],
+        &quot;failure&quot;: [&quot;failed&quot;],
+        &quot;interval&quot;: &quot;2s&quot;
+      }
+    }
+  }
+}
+</code></pre>
+<p>CLI 只提交一次，拿到 ID 后查询 GET，直到完成、失败或达到时限。若已经知道上游 ID，错误结果会保留该 ID，便于后续核对。</p>
+<h3 id="_8">经已有服务执行任务</h3>
 <p>跨进程保持会话时才需本机 serve。主机设置至少 24 字符随机 SKILL_CLI_GATEWAY_TOKEN。</p>
 <p><strong>Bash：</strong></p>
 <pre><code class="language-bash">export SKILL_CLI_GATEWAY_TOKEN=替换为至少24字符的随机令牌

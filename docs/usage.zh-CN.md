@@ -592,7 +592,89 @@ skill-cli proxy clear
 
 代理 URL 无密码，未选择时可用环境代理。OAuth 私网需显式可信 network 策略，普通代理不绕过目的地址限制。
 
-## 7. 可选执行网关与任务
+## 7. 本机任务与可选执行网关
+
+### 用同一组参数前台执行或启动任务
+
+在仓库根目录运行 `go run ./examples/demo-server --listen 127.0.0.1:8080`，它提供示例 MCP 服务。实际使用时换成自己的本地配置与服务。以下命令在 Bash 和 PowerShell 中相同。
+
+```bash
+skill-cli --conf examples/demo.json describe demo.slow_add
+skill-cli --conf examples/demo.json call demo.slow_add a=2 b=3 seconds=4
+skill-cli --conf examples/demo.json task start demo.slow_add a=2 b=3 seconds=4
+```
+
+`call` 等待结果后退出。`task start` 启动一个一次性 CLI worker，返回 `data.task_id` 和 `data.state` 后退出。worker 执行同一调用，无需本地监听端口或常驻进程。把返回的 ID 传给另一个 CLI 进程即可查询。同一 profile 可以访问自己的任务。
+
+```bash
+skill-cli task status <task_id>
+skill-cli task wait <task_id> --wait-timeout 2s
+skill-cli --timeout 30s task wait <task_id> --follow
+```
+
+以上 `<task_id>` 表示实际 ID，请替换整段占位符。如果仍在运行，`task wait` 正常退出并返回 `queued` 或 `running`。完成后结果在 `data.result`。再次等待时传入原 ID。等待时限只影响这次查询。停止执行可使用 `task cancel <task_id>`。上游已经接收的任务可能继续执行。
+
+`task start` 的 worker 默认最多运行 30 分钟。可用 `--timeout` 设置更短的执行时限。若 worker 在发送请求后丢失且没有保留结果，状态为 `outcome_unknown`。此时先用服务端记录核对结果。CLI 不会重新提交。使用同一 profile、同一 `SKILL_CLI_HOME` 读取本机任务。需要运行 worker 的环境须允许同一 CLI 启动普通子进程。本机任务和结果保存在 profile 的 `tasks` 目录，当前由用户按需清理。
+
+### 在本机配置长时限 OpenAPI 操作
+
+在本机 Skill Conf 的 OpenAPI Provider 下添加 `execution`。键使用 OpenAPI 的 `operationId`。OpenAPI 仍定义业务地址、参数与响应媒体类型。以下规则适用于响应包含 `base_resp.status_code`、`data.status` 和 `data.audio` 的音乐操作。
+
+```json
+{
+  "providers": {
+    "music": {
+      "type": "openapi",
+      "spec": "./music.openapi.json",
+      "execution": {
+        "generate": {
+          "response_header_timeout": "4m",
+          "event_idle_timeout": "100s",
+          "total_timeout": "8m",
+          "success_code_pointer": "/base_resp/status_code",
+          "complete_when": {"pointer": "/data/status", "equals": 2},
+          "save": {"pointer": "/data/audio", "encoding": "hex", "format": "mp3"}
+        }
+      }
+    }
+  }
+}
+```
+
+用自己的 OpenAPI 文件替换示例路径。该操作应声明 `text/event-stream`。按服务所需的请求字段准备 `music-args.json`，其中 `body` 对应 OpenAPI 的 JSON 请求体。按同一 Provider 的 `headers` 或 `auth_bindings` 配置凭据。
+
+```bash
+skill-cli --conf music.conf.json describe music.generate
+skill-cli --conf music.conf.json call music.generate --args '@music-args.json'
+skill-cli --conf music.conf.json task start music.generate --args '@music-args.json'
+```
+
+前台 `call` 与本机 worker 都等待完整的成功事件，检查 MP3 文件头，并返回本地文件路径、格式和字节数。中间事件不会出现在 agent 的输出里。`--max-bytes` 控制单条 SSE 事件的大小，默认 16 MiB。需要实时读取原始流或通过 `--file` 上传并读取流时，用 `call -N`。
+
+如果 API 先返回任务 ID，再用 GET 查询状态，可在该 Provider 添加以下规则。示例中 `submit` 返回 `{"data":{"task_id":"abc"}}`，`getStatus` 接受路径参数 `id`，状态位于响应的 `data.status`。两个操作都应在同一份 OpenAPI 定义中，并在设置了操作白名单时列入白名单。
+
+```json
+{
+  "execution": {
+    "submit": {
+      "total_timeout": "8m",
+      "poll": {
+        "operation": "getStatus",
+        "task_id_pointer": "/data/task_id",
+        "argument": "id",
+        "status_pointer": "/data/status",
+        "success": ["succeed"],
+        "failure": ["failed"],
+        "interval": "2s"
+      }
+    }
+  }
+}
+```
+
+CLI 只提交一次，拿到 ID 后查询 GET，直到完成、失败或达到时限。若已经知道上游 ID，错误结果会保留该 ID，便于后续核对。
+
+### 经已有服务执行任务
 
 跨进程保持会话时才需本机 serve。主机设置至少 24 字符随机 SKILL_CLI_GATEWAY_TOKEN。
 

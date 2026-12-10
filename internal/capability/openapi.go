@@ -53,6 +53,9 @@ func (r *Runtime) resolvedOpenAPIConfig(ctx context.Context, name string) (Provi
 }
 
 func newOpenAPI(ctx context.Context, c ProviderConfig, limit int64) (provider Provider, resultErr error) {
+	if err := validateExecutionPolicies(c); err != nil {
+		return nil, err
+	}
 	var data []byte
 	var err error
 	ctx = hostutil.WithSourceAccess(ctx, c.sourceAccess)
@@ -196,6 +199,17 @@ func newOpenAPI(ctx context.Context, c ProviderConfig, limit int64) (provider Pr
 			p.ops[id] = operation{method, path, op, params}
 		}
 	}
+	for id, rule := range c.Execution {
+		op, ok := p.ops[id]
+		if !ok || rule.Poll == nil && !operationHasSSE(op) {
+			return nil, executionConfigError()
+		}
+		if rule.Poll != nil {
+			if err := p.checkPollTarget(rule.Poll); err != nil {
+				return nil, err
+			}
+		}
+	}
 	return p, nil
 }
 func (p *openAPIProvider) Close() error { return nil }
@@ -304,6 +318,14 @@ func (p *openAPIProvider) Describe(_ context.Context, id string) (Capability, er
 	if len(upload) > 0 {
 		annotations["requestBodyContractHash"] = "sha256:" + p.specDigest
 	}
+	if policy, managed := p.cfg.Execution[id]; managed {
+		annotations["execution"] = "sse-artifact"
+		if policy.Poll != nil {
+			annotations["execution"] = "poll"
+			// The contract also depends on the companion operation's binding.
+			annotations["executionSpecHash"] = "sha256:" + p.specDigest
+		}
+	}
 	result := Capability{ID: id, Description: description, Protocol: "openapi", InputSchema: schemaFor(o, p.definitions), Annotations: annotations}
 	if requirements := p.authRequirements(o); requirements != nil || len(p.cfg.AuthBindings) > 0 {
 		if requirements == nil {
@@ -339,6 +361,9 @@ func (p *openAPIProvider) invoke(ctx context.Context, id string, args map[string
 	}
 	if dryRun {
 		return nil, nil
+	}
+	if policy, ok := p.cfg.Execution[id]; ok {
+		return p.executePolicy(ctx, req, policy)
 	}
 	return executeHTTPRequest(req, p.cfg, p.limit)
 }

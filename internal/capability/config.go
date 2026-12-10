@@ -44,6 +44,7 @@ func ValidConfigName(name string) bool {
 }
 
 type ProviderConfig struct {
+	Execution         map[string]ExecutionPolicy    `json:"execution,omitempty"`
 	Pagination        map[string]PaginationRule     `json:"pagination,omitempty"`
 	Type              string                        `json:"type"`
 	Transport         string                        `json:"transport,omitempty"`
@@ -177,6 +178,9 @@ func ParseConfigContext(ctx context.Context, b []byte, path string) (c Config, e
 		}
 		if remote {
 			p.CatalogSource = path
+		}
+		if err := validateExecutionPolicies(p); err != nil {
+			return c, err
 		}
 		if p.CatalogSource != "" {
 			if p.OAuth != nil && (p.OAuth.ClientSecretCredential != "" || p.OAuth.Network != nil) {
