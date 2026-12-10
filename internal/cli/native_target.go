@@ -3,10 +3,13 @@ package cli
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 
 	"github.com/wolvever/skill-cli/internal/capability"
+	"github.com/wolvever/skill-cli/internal/hostutil"
 )
 
 type operationDescription struct {
@@ -30,6 +33,29 @@ func executeConfiguredRequest(ctx context.Context, o *options, cfg capability.Co
 	p, ok := cfg.Providers[provider]
 	if !ok {
 		return missingTarget(configurationRecords(cfg), req.Target, false, candidateScope(o)...)
+	}
+	if req.Action == "call" {
+		if _, managed := p.Execution[operation]; managed {
+			if !capability.HasArtifactDirectory(ctx) {
+				base := os.Getenv("SKILL_CLI_HOME")
+				var err error
+				if base == "" {
+					base, err = hostutil.CacheRoot()
+				}
+				if err != nil {
+					return nil, capability.InvalidArgument("cannot resolve managed operation output directory")
+				}
+				dir, err := filepath.Abs(filepath.Join(base, "artifacts", o.profileID))
+				if err != nil {
+					return nil, capability.InvalidArgument("cannot resolve managed operation output directory")
+				}
+				ctx = capability.WithArtifactDirectory(ctx, dir)
+			}
+		} else if _, bounded := ctx.Deadline(); !bounded {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, o.timeout)
+			defer cancel()
+		}
 	}
 	// Discovery validates an MCP name before tools/call. The actual call still
 	// runs once and its errors are not interpreted as local lookup failures.

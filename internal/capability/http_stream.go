@@ -20,6 +20,7 @@ type StreamOptions struct {
 	StartupTimeout time.Duration
 	Upload         *TransferOptions
 	CheckUpload    func() error
+	onEvent        func(SSEEvent) error
 }
 
 type StreamResult struct {
@@ -245,6 +246,11 @@ func readHTTPStream(ctx context.Context, body io.Reader, limit int64, options St
 		}
 		if cause := context.Cause(ctx); cause != nil {
 			return cause
+		}
+		if options.onEvent != nil {
+			result.Events++
+			result.LastEventID = event.ID
+			return options.onEvent(event)
 		}
 		if !options.NDJSON {
 			pendingEvents++

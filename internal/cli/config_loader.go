@@ -3,10 +3,25 @@ package cli
 import (
 	"context"
 	"reflect"
+	"strings"
 
 	"github.com/wolvever/skill-cli/internal/capability"
 	"github.com/wolvever/skill-cli/internal/credentials"
 )
+
+func setConfigSelection(o *options, config string, explicit bool) error {
+	o.config, o.configExplicit, o.bundleName = config, explicit, ""
+	if !explicit {
+		return nil
+	}
+	if strings.TrimSpace(config) == "" {
+		return capability.InvalidArgument("configuration selector is empty")
+	}
+	if !strings.ContainsAny(config, "/\\:") && !strings.HasSuffix(strings.ToLower(config), ".json") && config != "." && config != ".." {
+		o.bundleName = config
+	}
+	return nil
+}
 
 func loadSelectedConfig(ctx context.Context, o *options) (capability.Config, error) {
 	if o.bundleName != "" {

@@ -1,6 +1,28 @@
 # 异步任务：demo server + skill-cli
 
-`demo.slow_add` 等待指定秒数，再返回两数之和，可观察 running、排队、等待与取消。它是普通 MCP 工具；后台任务由 `skill-cli serve --tasks` 管理，不要求 MCP 服务实现原生 Tasks 协议。
+`demo.slow_add` 等待指定秒数，再返回两数之和。它是普通 MCP 工具，可以用 `call` 前台执行，也可以交给本机 CLI worker 或现有的 `skill-cli serve --tasks` 执行。
+
+## 本机 worker
+
+在仓库根目录启动业务 demo：
+
+```bash
+go run ./examples/demo-server --listen 127.0.0.1:8080
+```
+
+在另一终端运行以下命令。Bash 和 PowerShell 的命令相同，`skill-cli` 应指向已安装的二进制。
+
+```bash
+skill-cli --conf examples/demo.json call demo.slow_add a=2 b=3 seconds=4
+skill-cli --conf examples/demo.json task start demo.slow_add a=2 b=3 seconds=4
+skill-cli task status <task_id>
+skill-cli task wait <task_id> --wait-timeout 1s
+skill-cli task wait <task_id> --follow
+```
+
+用 `task start` 输出的 `data.task_id` 替换占位符。短等待可返回 `running`，完成结果在 `data.result`。本机 worker 无需新增端口。以上端口由示例业务服务器使用。
+
+## 经已有的 skill-cli 服务执行
 
 ```text
 终端 3：task start/status/wait/cancel

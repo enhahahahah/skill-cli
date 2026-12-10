@@ -432,6 +432,9 @@ func (r *Runtime) Execute(ctx context.Context, req Request) (data any, err error
 		if req.Paginate && cfg.Type != "openapi" {
 			return nil, InvalidArgument("paginated call requires an OpenAPI GET operation; MCP is unsupported")
 		}
+		if _, managed := cfg.Execution[op]; req.Paginate && managed {
+			return nil, InvalidArgument("pagination cannot be combined with managed OpenAPI execution")
+		}
 		if req.Action == "call" && req.ExpectedContract == "" {
 			p, err := r.provider(ctx, name)
 			if err != nil {

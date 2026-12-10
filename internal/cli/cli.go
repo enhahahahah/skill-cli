@@ -198,21 +198,15 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 		}
 		o.sourceAccess = access
 		c.SetContext(hostutil.WithSourceAccess(c.Context(), access))
-		o.configExplicit = c.Flags().Changed("config") || c.Flags().Changed("conf")
-		o.bundleName = ""
+		configExplicit := c.Flags().Changed("config") || c.Flags().Changed("conf")
 		if c.Flags().Changed("conf") {
 			if c.Flags().Changed("config") {
 				return capability.InvalidArgument("choose --conf or --config")
 			}
 			o.config = conf
 		}
-		if o.configExplicit {
-			if strings.TrimSpace(o.config) == "" {
-				return capability.InvalidArgument("configuration selector is empty")
-			}
-			if !strings.ContainsAny(o.config, "/\\:") && !strings.HasSuffix(strings.ToLower(o.config), ".json") && o.config != "." && o.config != ".." {
-				o.bundleName = o.config
-			}
+		if err := setConfigSelection(o, o.config, configExplicit); err != nil {
+			return err
 		}
 		for parent := c; parent != nil; parent = parent.Parent() {
 			if parent.Name() == "catalog" && !c.Flags().Changed("catalog") && !o.configExplicit && o.gateway == "" {
@@ -340,6 +334,7 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 	root.AddCommand(&cobra.Command{Use: "version", Short: "Print CLI version and platform as JSON", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error { return printResult(c, o, versionInfo(), nil) }})
 	root.AddCommand(resultCommand(o))
 	root.AddCommand(taskCommand(o))
+	root.AddCommand(localTaskWorkerCommand(o))
 	return root
 }
 func readArgs(s string, stdin io.Reader, limit int64) (map[string]any, error) {
@@ -386,7 +381,15 @@ func execute(c *cobra.Command, o *options, req capability.Request) (result error
 	if o.trace {
 		defer func() { writeTrace(c.ErrOrStderr(), requestID, req.Action, time.Since(started), result) }()
 	}
-	ctx, cancel := context.WithTimeout(hostutil.WithRequestID(c.Context(), requestID), o.timeout)
+	parent := hostutil.WithRequestID(c.Context(), requestID)
+	var ctx context.Context
+	var cancel context.CancelFunc
+	if req.Action == "call" && o.gateway == "" && o.catalogURL == "" && !c.Flags().Changed("timeout") {
+		// Select the default deadline once the local operation policy is known.
+		ctx, cancel = context.WithCancel(parent)
+	} else {
+		ctx, cancel = context.WithTimeout(parent, o.timeout)
+	}
 	defer cancel()
 	var data any
 	var err error

@@ -101,6 +101,9 @@ func uploadLimitError() error {
 }
 
 func (p *openAPIProvider) Upload(ctx context.Context, id string, args map[string]any, options UploadOptions, dryRun bool) (any, error) {
+	if _, managed := p.cfg.Execution[id]; managed && !dryRun {
+		return map[string]any{"invoked": false}, InvalidArgument("managed OpenAPI execution does not support file bindings; use call -N for streaming uploads")
+	}
 	req, c, err := p.planUpload(ctx, id, args, options)
 	if err != nil {
 		data := map[string]any{"invoked": false}
