@@ -86,6 +86,8 @@ skill-cli version
 
 两种 shell 的命令相同。也可指定稳定版本，例如 `skill-cli upgrade 0.4.0`。相同版本不会重装，低版本不会覆盖高版本；`update` 是 `upgrade` 的别名。GitHub 草稿和预发布不会进入稳定升级通道。
 
+`upgrade` 访问固定的版本清单 `https://skill.miaoda.cn/api/v1/skill-cli/latest`，不访问 GitHub，也不需要设置环境变量。它读取最新的版本号和压缩包地址，再下载压缩包（只接受 `skill-cli.bj.bcebos.com` 上的 HTTPS 地址，包括跳转后的地址）、取出当前平台的 `skill-cli_<os>_<arch>`，沿用下面的校验和替换流程。版本清单只提供最新版本，所以不能指定版本号；网关还没有提供这个接口时返回 `UPDATE_UNAVAILABLE`。发布包的版本号写在对象存储的 `x-bce-meta-version` 上，二进制自报的版本必须与它一致。地址必须是 HTTP(S) URL，不含凭据。
+
 升级器校验固定仓库和版本、SHA-256、可执行文件平台及架构，执行受限的 version 启动检查，再替换当前程序。旧文件保留为备份，安装后校验失败会尝试回滚。升级成功后，新启动的进程使用新版本；已有 serve 进程需要在合适时间重启。
 
 `version` JSON 中的 `installation_method` 表示安装来源。官方独立发行包和普通源码构建为 `standalone`；版本化 `go install` 为 `go`，应使用下面的原安装渠道更新：

@@ -134,7 +134,7 @@ func newer(candidate, current string) bool {
 }
 func (u *updater) run(ctx context.Context, tag string, check bool) (map[string]any, error) {
 	if u.method != "" && u.method != "standalone" && !check {
-		info := map[string]any{"current": u.current, "installed": false, "installation_method": u.method, "executable": u.target, "status": "managed_install", "hint": managedUpgradeHint(u.method)}
+		info := map[string]any{"current": u.current, "installed": false, "installation_method": u.method, "executable": u.target, "source": "github", "status": "managed_install", "hint": managedUpgradeHint(u.method)}
 		return info, capability.NewFault("UPDATE_MANAGED_INSTALL", "this executable is managed by "+u.method, managedUpgradeHint(u.method), nil)
 	}
 	endpoint := u.api + "/latest"
@@ -163,7 +163,7 @@ func (u *updater) run(ctx context.Context, tag string, check bool) (map[string]a
 	if method == "" {
 		method = "standalone"
 	}
-	info := map[string]any{"current": u.current, "latest": r.Tag, "available": newer(r.Tag, u.current), "installed": false, "installation_method": method, "executable": u.target, "platform": u.goos + "/" + u.arch, "channel": "stable"}
+	info := map[string]any{"current": u.current, "latest": r.Tag, "available": newer(r.Tag, u.current), "installed": false, "installation_method": method, "executable": u.target, "platform": u.goos + "/" + u.arch, "channel": "stable", "source": "github"}
 	if !newer(r.Tag, u.current) {
 		info["status"] = "up_to_date"
 		return info, nil
@@ -396,7 +396,7 @@ func installBinaryChecked(target string, data []byte, goos, expectedDigest strin
 func upgradeCommand(o *options) *cobra.Command {
 	var tag string
 	var check bool
-	cmd := &cobra.Command{Use: "upgrade [version]", Short: "Check/install a stable GitHub Release with checksum and startup verification", Args: cobra.MaximumNArgs(1), RunE: func(c *cobra.Command, args []string) error {
+	cmd := &cobra.Command{Use: "upgrade [version]", Short: "Check/install a stable release with startup verification (the platform release manifest)", Args: cobra.MaximumNArgs(1), RunE: func(c *cobra.Command, args []string) error {
 		selected, err := upgradeVersion(args, tag)
 		if err != nil {
 			return err
@@ -408,7 +408,7 @@ func upgradeCommand(o *options) *cobra.Command {
 		defer u.client.CloseIdleConnections()
 		ctx, cancel := context.WithTimeout(c.Context(), 2*time.Minute)
 		defer cancel()
-		result, e := u.run(ctx, selected, check)
+		result, e := runPlatformUpgrade(ctx, u, platformManifestURL, selected, check)
 		return printResult(c, o, result, e)
 	}}
 	cmd.Flags().BoolVar(&check, "check", false, "Only check release metadata; do not change the executable")
