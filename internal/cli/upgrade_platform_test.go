@@ -8,7 +8,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -132,6 +131,10 @@ func newPlatformUpdater(e *platformEndpoint, target string) *updater {
 func platformTarget(t *testing.T) string {
 	t.Helper()
 	target := filepath.Join(t.TempDir(), "skill-cli")
+	// Windows starts an executable by its .exe name, as a real skill-cli.exe install has.
+	if runtime.GOOS == "windows" {
+		target += ".exe"
+	}
 	if err := os.WriteFile(target, []byte("original"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -416,21 +419,26 @@ func TestPlatformUpgradeCommandReadsFixedManifest(t *testing.T) {
 		t.Fatal("platform manifest address changed", platformManifestURL)
 	}
 
-	binary := []byte("new platform executable")
-	e := newPlatformEndpoint(t, "", platformArchive(t, map[string]archiveMember{"skill-cli_linux_amd64": {data: binary}}, true, checksumLine(binary, "skill-cli_linux_amd64")))
-	e.release = platformReleaseDocument(e, "v0.4.0", 0)
+	// The command builds its own client from the system roots, and Windows does
+	// not read SSL_CERT_FILE. The manifest is therefore served over plain HTTP
+	// by a local server; the archive, which is only ever served over HTTPS, is
+	// never requested here.
+	hits := map[string]int{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits[r.URL.Path]++
+		if r.URL.Path != "/api/v1/skill-cli/latest" {
+			w.WriteHeader(http.StatusNotFound)
+
+			return
+		}
+		_, _ = w.Write([]byte(`{"version":"v0.4.0","url":"https://skill-cli.bj.bcebos.com/latest/skill-cli.tar.gz","size":123}`))
+	}))
+	t.Cleanup(srv.Close)
+
 	t.Setenv("SKILL_CLI_HOME", t.TempDir())
 	original := platformManifestURL
 	t.Cleanup(func() { platformManifestURL = original })
-	platformManifestURL = e.srv.URL + "/api/v1/skill-cli/latest"
-	// The command builds its own client from the system roots, which must trust the test server.
-	certs := t.TempDir()
-	if err := os.WriteFile(filepath.Join(certs, "ca.pem"), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: e.srv.Certificate().Raw}), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	t.Setenv("SSL_CERT_FILE", filepath.Join(certs, "ca.pem"))
-	t.Setenv("SSL_CERT_DIR", certs)
+	platformManifestURL = srv.URL + "/api/v1/skill-cli/latest"
 
 	run := func(args ...string) (string, error) {
 		t.Helper()
@@ -452,8 +460,9 @@ func TestPlatformUpgradeCommandReadsFixedManifest(t *testing.T) {
 		t.Fatal(err, out)
 	}
 
-	if e.hits["/releases/latest/skill-cli.tar.gz"] != 0 {
-		t.Fatal("check downloaded the archive")
+	// --check reads the manifest only and never downloads the archive.
+	if len(hits) != 1 || hits["/api/v1/skill-cli/latest"] != 1 {
+		t.Fatal("check requested another address", hits)
 	}
 
 	// The manifest serves its latest version only.
@@ -463,7 +472,7 @@ func TestPlatformUpgradeCommandReadsFixedManifest(t *testing.T) {
 	}
 
 	// The platform does not serve the manifest yet.
-	platformManifestURL = e.srv.URL + "/not-deployed"
+	platformManifestURL = srv.URL + "/not-deployed"
 	out, err = run("upgrade", "--check")
 	if err == nil || !strings.Contains(out, `"code":"UPDATE_UNAVAILABLE"`) || !strings.Contains(out, "HTTP 404") {
 		t.Fatal(err, out)
@@ -476,8 +485,8 @@ func TestPlatformUpgradeCommandReadsFixedManifest(t *testing.T) {
 		t.Fatal(err, out)
 	}
 
-	if e.hits["/api/v1/skill-cli/latest"] != 1 {
-		t.Fatal("refused requests reached the manifest")
+	if hits["/api/v1/skill-cli/latest"] != 1 {
+		t.Fatal("refused requests reached the manifest", hits)
 	}
 }
 
