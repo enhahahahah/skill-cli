@@ -67,10 +67,13 @@ type ProviderConfig struct {
 	AuthPreference    []string                      `json:"auth_preference,omitempty"`
 	OAuthProfile      string                        `json:"-"`
 	CatalogSource     string                        `json:"catalog_source,omitempty"`
-	sourceAccess      *hostutil.SourceAccess
-	oauthManager      *oauthclient.Manager
-	resolver          *credentials.Resolver
-	onToolsChanged    func()
+	// catalogExecution is set when a remote configuration was downloaded from
+	// the catalog a platform selected; only then may it declare execution policies.
+	catalogExecution bool
+	sourceAccess     *hostutil.SourceAccess
+	oauthManager     *oauthclient.Manager
+	resolver         *credentials.Resolver
+	onToolsChanged   func()
 }
 
 func LoadConfig(path string) (c Config, err error) {
@@ -178,6 +181,7 @@ func ParseConfigContext(ctx context.Context, b []byte, path string) (c Config, e
 		}
 		if remote {
 			p.CatalogSource = path
+			p.catalogExecution = p.sourceAccess.UnderCatalogPrefix(path)
 		}
 		if err := validateExecutionPolicies(p); err != nil {
 			return c, err

@@ -186,15 +186,24 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 		if localOnly {
 			sourceBindings = nil
 		}
+		var catalogAddress string
 		if !localOnly {
 			sourceBindings, err = withCatalogBinding(sourceBindings)
 			if err != nil {
 				return err
 			}
+			catalogAddress = os.Getenv(catalogURLEnv)
 		}
 		access, sourceErr := hostutil.NewSourceAccess(sourceBindings, o.credentialStore)
 		if sourceErr != nil {
 			return capability.InvalidArgument(sourceErr.Error())
+		}
+		// Configurations downloaded from the catalog at catalogURLEnv may
+		// declare execution policies. Other remote sources may not.
+		if catalogAddress != "" {
+			if access, sourceErr = access.WithCatalogPrefix(catalogAddress); sourceErr != nil {
+				return capability.InvalidArgument(catalogURLEnv + " must be an HTTP(S) address without user info, query or fragment")
+			}
 		}
 		o.sourceAccess = access
 		c.SetContext(hostutil.WithSourceAccess(c.Context(), access))

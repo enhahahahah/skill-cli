@@ -70,11 +70,15 @@ func executionDuration(raw string, fallback time.Duration) time.Duration {
 	return d
 }
 
+// validateExecutionPolicies accepts policies from local configuration and
+// from the catalog a platform selected through SKILL_CLI_CATALOG_URL. Any other
+// remote configuration is refused: it must not decide how this host waits,
+// polls or writes files.
 func validateExecutionPolicies(p ProviderConfig) error {
 	if len(p.Execution) == 0 {
 		return nil
 	}
-	if p.Type != "openapi" || p.CatalogSource != "" {
+	if p.Type != "openapi" || (p.CatalogSource != "" && !p.catalogExecution) {
 		return executionConfigError()
 	}
 	for id, rule := range p.Execution {

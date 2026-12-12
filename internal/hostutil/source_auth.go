@@ -6,11 +6,19 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"strings"
 	"unicode"
 
 	"github.com/wolvever/skill-cli/internal/credentials"
 )
+
+// catalogPrefix is the origin and path of the catalog a platform fronts
+// skill-cli with.
+type catalogPrefix struct {
+	origin string
+	path   string
+}
 
 // SourceBinding contains references only; fetched documents never populate it.
 type SourceBinding struct {
@@ -22,6 +30,7 @@ type SourceBinding struct {
 type SourceAccess struct {
 	bindings map[string]SourceBinding
 	store    credentials.Store
+	catalog  catalogPrefix
 }
 type sourceAccessKey struct{}
 
@@ -140,4 +149,56 @@ func sourceAuthentication(ctx context.Context, raw string, request *http.Request
 	}
 	request.Header.Set(b.Header, value)
 	return nil
+}
+
+// splitAddress divides a validated HTTP(S) address into its origin and its
+// path without a trailing slash.
+func splitAddress(raw string) (origin, dir string, err error) {
+	if err = RemoteURL(raw); err != nil {
+		return "", "", err
+	}
+	u, e := url.Parse(raw)
+	if e != nil {
+		return "", "", e
+	}
+	if origin, err = SourceOrigin(raw); err != nil {
+		return "", "", err
+	}
+	// Dot segments are resolved first, so a path that merely starts with
+	// the catalog path cannot claim its trust.
+	if u.Path == "" {
+		return origin, "", nil
+	}
+	return origin, strings.TrimRight(path.Clean(u.Path), "/"), nil
+}
+
+// WithCatalogPrefix returns a copy bound to the catalog at raw. Configurations
+// downloaded from beneath that address may declare execution policies; other
+// remote sources keep the restrictions of remote configuration.
+func (a *SourceAccess) WithCatalogPrefix(raw string) (*SourceAccess, error) {
+	origin, path, err := splitAddress(raw)
+	if err != nil {
+		return nil, err
+	}
+	next := &SourceAccess{}
+	if a != nil {
+		*next = *a
+	}
+	next.catalog = catalogPrefix{origin: origin, path: path}
+	return next, nil
+}
+
+// UnderCatalogPrefix reports whether raw is the catalog address itself or a
+// document beneath it. The scheme, host and port must match exactly, so a
+// sibling path or another port on the same host is not covered.
+func (a *SourceAccess) UnderCatalogPrefix(raw string) bool {
+	if a == nil || a.catalog.origin == "" {
+		return false
+	}
+	origin, path, err := splitAddress(raw)
+	if err != nil || origin != a.catalog.origin {
+		return false
+	}
+	base := a.catalog.path
+	return base == "" || path == base || strings.HasPrefix(path, base+"/")
 }

@@ -74,3 +74,62 @@ func TestSourceBindingValidation(t *testing.T) {
 		}
 	}
 }
+func TestSourceAccessCatalogPrefix(t *testing.T) {
+	base := "https://catalog.example:8443/api/v1/skill-configs/"
+	access, err := (*SourceAccess)(nil).WithCatalogPrefix(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for raw, want := range map[string]bool{
+		"https://catalog.example:8443/api/v1/skill-configs":                 true,
+		"https://catalog.example:8443/api/v1/skill-configs/kling":           true,
+		"https://catalog.example:8443/api/v1/skill-configs/kling/p/openapi": true,
+		"https://CATALOG.example:8443/api/v1/skill-configs/kling":           true,
+		"https://catalog.example:8443/api/v1/skill-configs-other/x":         false,
+		"https://catalog.example:8443/api/v1/x":                             false,
+		"https://catalog.example/api/v1/skill-configs/kling":                false,
+		"http://catalog.example:8443/api/v1/skill-configs/kling":            false,
+		"https://other.example/api/v1/skill-configs/kling":                  false,
+		"https://catalog.example:8443/api/v1/skill-configs/kling?q=1":       false,
+		"https://user@catalog.example:8443/api/v1/skill-configs":            false,
+		"file:///api/v1/skill-configs":                                      false,
+		"https://catalog.example:8443/api/v1/skill-configs/../other/x":      false,
+		"https://catalog.example:8443/api/v1/skill-configs/./kling":         true,
+	} {
+		if got := access.UnderCatalogPrefix(raw); got != want {
+			t.Errorf("UnderCatalogPrefix(%q) = %v, want %v", raw, got, want)
+		}
+	}
+
+	// An origin-only catalog address covers every path on that origin.
+	origin, err := (*SourceAccess)(nil).WithCatalogPrefix("https://catalog.example:8443")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !origin.UnderCatalogPrefix("https://catalog.example:8443/anything") || origin.UnderCatalogPrefix("https://catalog.example/anything") {
+		t.Fatal("origin-only catalog prefix does not follow the origin")
+	}
+
+	for _, bad := range []string{"", "ftp://catalog.example", "https://catalog.example?x=1", "https://catalog.example#f", "https://u:p@catalog.example", "catalog.example"} {
+		if _, err := (*SourceAccess)(nil).WithCatalogPrefix(bad); err == nil {
+			t.Errorf("accepted invalid catalog address %q", bad)
+		}
+	}
+
+	var none *SourceAccess
+	if none.UnderCatalogPrefix(base+"kling") || (&SourceAccess{}).UnderCatalogPrefix(base+"kling") {
+		t.Fatal("a source access without a catalog address trusted a configuration")
+	}
+	// Binding a catalog address keeps the existing source bindings.
+	plain, err := NewSourceAccess(map[string]SourceBinding{"https://a.example": {Header: "Authorization", Env: "A_TOKEN"}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bound, err := plain.WithCatalogPrefix(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !HasSourceBinding(WithSourceAccess(t.Context(), bound), "https://a.example/x") || plain.UnderCatalogPrefix(base+"kling") {
+		t.Fatal("WithCatalogPrefix lost bindings or changed the receiver")
+	}
+}

@@ -157,7 +157,7 @@ task start → 一次性 worker ───────┤
 
 每个任务在本机 profile 下使用独立目录。状态和结果以原子写入方式保存。输入经管道传输。worker 复用本机配置、环境和凭据解析。最终业务结果可能有敏感信息，目录由系统文件权限保护。操作系统关闭整个进程树时，worker 也可能退出。它不会重新提交已发出的业务操作。
 
-OpenAPI 媒体声明可以识别 SSE。业务完成条件、音频编码和任务状态值由可信本地 Skill Conf 的 `providers.<name>.execution.<operationId>` 声明。普通导入使用规范本身；需要处理长任务时在本机添加规则。远程配置和目录响应不能启用这些本机规则。
+OpenAPI 媒体声明可以识别 SSE。业务完成条件、音频编码和任务状态值由可信本地 Skill Conf 的 `providers.<name>.execution.<operationId>` 声明。普通导入使用规范本身；需要处理长任务时在本机添加规则。远程配置和目录响应不能启用这些本机规则；例外是平台通过环境变量 `SKILL_CLI_CATALOG_URL` 指定的目录：从该地址（含其子路径）下载的配置可以声明 `execution`，其余远程限制不变。未设置该变量或下载地址不在其之下时，带 `execution` 的远程配置返回 `CONFIG_ERROR`。
 
 | 规则 | 执行方式 |
 |---|---|

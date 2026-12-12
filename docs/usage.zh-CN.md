@@ -618,7 +618,7 @@ skill-cli --timeout 30s task wait <task_id> --follow
 
 ### 在本机配置长时限 OpenAPI 操作
 
-在本机 Skill Conf 的 OpenAPI Provider 下添加 `execution`。键使用 OpenAPI 的 `operationId`。OpenAPI 仍定义业务地址、参数与响应媒体类型。以下规则适用于响应包含 `base_resp.status_code`、`data.status` 和 `data.audio` 的音乐操作。
+在本机 Skill Conf 的 OpenAPI Provider 下添加 `execution`。键使用 OpenAPI 的 `operationId`。平台通过环境变量 `SKILL_CLI_CATALOG_URL` 指定 Skill Hub 时，从该地址及其子路径下载或 import 的配置也可以携带 `execution`，写法相同；其他远程地址的配置携带 `execution` 会返回 `CONFIG_ERROR`。OpenAPI 仍定义业务地址、参数与响应媒体类型。以下规则适用于响应包含 `base_resp.status_code`、`data.status` 和 `data.audio` 的音乐操作。
 
 ```json
 {
