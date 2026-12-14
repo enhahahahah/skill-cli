@@ -412,12 +412,65 @@ func TestExtractReleaseBinaryIgnoresLinksAndMetadata(t *testing.T) {
 	}
 }
 
-// The upgrade command reads the fixed platform manifest. Tests point it at a
-// local server; the release archive is the same for every environment.
-func TestPlatformUpgradeCommandReadsFixedManifest(t *testing.T) {
-	if platformManifestURL != "https://skill.miaoda.cn/api/v1/skill-cli/latest" {
+// The upgrade command reads SKILL_CLI_UPDATE_URL when it is set; otherwise the
+// origin of SKILL_CLI_CATALOG_URL serves the manifest; otherwise the production
+// manifest is read.
+func TestPlatformUpgradeManifestAddressPriority(t *testing.T) {
+	const production = "https://skill.miaoda.cn/api/v1/skill-cli/latest"
+	if platformManifestURL != production {
 		t.Fatal("platform manifest address changed", platformManifestURL)
 	}
+
+	t.Setenv(updateURLEnv, "")
+
+	for _, tc := range []struct{ catalog, want string }{
+		{"", production},
+		{"  ", production},
+		{"http://skill.miaoda-dev.baidu-int.com/api/v1/skill-configs", "http://skill.miaoda-dev.baidu-int.com/api/v1/skill-cli/latest"},
+		{"HTTPS://Skill.Example:443/api/v1/skills/", "https://skill.example/api/v1/skill-cli/latest"},
+		{"http://127.0.0.1:8080/prefix/api/v1/skill-configs", "http://127.0.0.1:8080/api/v1/skill-cli/latest"},
+	} {
+		t.Setenv(catalogURLEnv, tc.catalog)
+		if got, err := upgradeManifestURL(); err != nil || got != tc.want {
+			t.Fatal(tc.catalog, got, err)
+		}
+	}
+
+	for _, catalog := range []string{"ftp://gateway.example/api/v1/skills", "https://user@gateway.example/api", "https://gateway.example/api?x=1"} {
+		t.Setenv(catalogURLEnv, catalog)
+		if _, err := upgradeManifestURL(); err == nil || !strings.Contains(err.Error(), catalogURLEnv) {
+			t.Fatal("invalid catalog address accepted", catalog, err)
+		}
+	}
+
+	const dev = "http://skill.miaoda-dev.baidu-int.com/api/v1/skill-configs"
+	for _, tc := range []struct{ update, catalog, want string }{
+		{"https://mirror.example/prefix/latest?channel=test", "", "https://mirror.example/prefix/latest?channel=test"},
+		{" http://127.0.0.1:8080/api/v1/skill-cli/latest ", dev, "http://127.0.0.1:8080/api/v1/skill-cli/latest"},
+		{"https://mirror.example/latest", "ftp://catalog.example/api", "https://mirror.example/latest"},
+		{"  ", dev, "http://skill.miaoda-dev.baidu-int.com/api/v1/skill-cli/latest"},
+	} {
+		t.Setenv(updateURLEnv, tc.update)
+		t.Setenv(catalogURLEnv, tc.catalog)
+		if got, err := upgradeManifestURL(); err != nil || got != tc.want {
+			t.Fatal(tc.update, tc.catalog, got, err)
+		}
+	}
+
+	// An invalid update address is refused, not replaced by the catalog gateway.
+	t.Setenv(catalogURLEnv, dev)
+	for _, update := range []string{"ftp://mirror.example/latest", "https://user:pass@mirror.example/latest", "https://mirror.example/latest#x", "/api/v1/skill-cli/latest"} {
+		t.Setenv(updateURLEnv, update)
+		if _, err := upgradeManifestURL(); err == nil || !strings.Contains(err.Error(), updateURLEnv) {
+			t.Fatal("invalid update address accepted", update, err)
+		}
+	}
+}
+
+// The upgrade command reads the manifest on the gateway of SKILL_CLI_CATALOG_URL.
+// Tests point it at a local server; the release archive is the same for every
+// environment, and the catalog token is not sent for it.
+func TestPlatformUpgradeCommandReadsManifestFromCatalogGateway(t *testing.T) {
 
 	// The command builds its own client from the system roots, and Windows does
 	// not read SSL_CERT_FILE. The manifest is therefore served over plain HTTP
@@ -426,6 +479,9 @@ func TestPlatformUpgradeCommandReadsFixedManifest(t *testing.T) {
 	hits := map[string]int{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits[r.URL.Path]++
+		if r.Header.Get("Authorization") != "" {
+			t.Error("catalog token sent to the release manifest")
+		}
 		if r.URL.Path != "/api/v1/skill-cli/latest" {
 			w.WriteHeader(http.StatusNotFound)
 
@@ -438,7 +494,11 @@ func TestPlatformUpgradeCommandReadsFixedManifest(t *testing.T) {
 	t.Setenv("SKILL_CLI_HOME", t.TempDir())
 	original := platformManifestURL
 	t.Cleanup(func() { platformManifestURL = original })
-	platformManifestURL = srv.URL + "/api/v1/skill-cli/latest"
+	// The default must not be read while the variable is set.
+	platformManifestURL = "ftp://default.invalid/latest"
+	t.Setenv(updateURLEnv, "")
+	t.Setenv(catalogURLEnv, srv.URL+"/api/v1/skill-configs")
+	t.Setenv(catalogTokenEnv, "catalog-token-must-not-be-sent")
 
 	run := func(args ...string) (string, error) {
 		t.Helper()
@@ -471,22 +531,43 @@ func TestPlatformUpgradeCommandReadsFixedManifest(t *testing.T) {
 		t.Fatal(err, out)
 	}
 
-	// The platform does not serve the manifest yet.
-	platformManifestURL = srv.URL + "/not-deployed"
+	// The gateway does not serve the manifest yet.
+	undeployed := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(undeployed.Close)
+	t.Setenv(catalogURLEnv, undeployed.URL+"/api/v1/skill-configs")
 	out, err = run("upgrade", "--check")
 	if err == nil || !strings.Contains(out, `"code":"UPDATE_UNAVAILABLE"`) || !strings.Contains(out, "HTTP 404") {
 		t.Fatal(err, out)
 	}
 
-	// An address that is not HTTP(S) is refused before any request is sent.
-	platformManifestURL = "ftp://gateway.example/latest"
+	// A catalog address that is not HTTP(S) is refused before any request is sent.
+	t.Setenv(catalogURLEnv, "ftp://gateway.example/api/v1/skills")
 	out, err = run("upgrade", "--check")
-	if err == nil || !strings.Contains(out, "update address must be an HTTP(S) URL") {
+	if err == nil || !strings.Contains(out, `"code":"INVALID_ARGUMENT"`) || !strings.Contains(out, "SKILL_CLI_CATALOG_URL must be an HTTP(S) address") {
 		t.Fatal(err, out)
 	}
 
 	if hits["/api/v1/skill-cli/latest"] != 1 {
 		t.Fatal("refused requests reached the manifest", hits)
+	}
+
+	// SKILL_CLI_UPDATE_URL takes the manifest elsewhere while the catalog
+	// gateway does not serve it, and the catalog token is still not sent.
+	t.Setenv(catalogURLEnv, undeployed.URL+"/api/v1/skill-configs")
+	t.Setenv(updateURLEnv, srv.URL+"/api/v1/skill-cli/latest")
+	out, err = run("upgrade", "--check")
+	if err != nil || !strings.Contains(out, `"latest":"v0.4.0"`) || hits["/api/v1/skill-cli/latest"] != 2 {
+		t.Fatal(err, out, hits)
+	}
+
+	// An invalid update address is refused before any request is sent.
+	t.Setenv(updateURLEnv, "ftp://mirror.example/latest")
+	out, err = run("upgrade", "--check")
+	if err == nil || !strings.Contains(out, `"code":"INVALID_ARGUMENT"`) || !strings.Contains(out, "SKILL_CLI_UPDATE_URL must be an HTTP(S) URL") {
+		t.Fatal(err, out)
+	}
+	if hits["/api/v1/skill-cli/latest"] != 2 {
+		t.Fatal("refused request reached the manifest", hits)
 	}
 }
 
