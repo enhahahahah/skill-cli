@@ -18,48 +18,23 @@ import (
 	"strings"
 
 	"github.com/wolvever/skill-cli/internal/capability"
-	"github.com/wolvever/skill-cli/internal/hostutil"
 )
 
-// updateURLEnv names the environment variable that replaces the release
-// manifest address, for a platform whose catalog gateway does not serve it.
-const updateURLEnv = "SKILL_CLI_UPDATE_URL"
+const (
+	updateURLEnv     = "SKILL_CLI_UPDATE_URL"
+	defaultUpdateURL = "https://skill.miaoda.cn/api/v1/skill-cli/latest"
+)
 
-// platformManifestURL is the address of the platform release manifest that
-// upgrade reads when neither updateURLEnv nor catalogURLEnv is set: the latest
-// skill-cli version and the archive that carries it, served by the production
-// gateway.
-var platformManifestURL = "https://skill.miaoda.cn/api/v1/skill-cli/latest"
-
-// platformManifestPath is the path of the release manifest on a gateway.
-const platformManifestPath = "/api/v1/skill-cli/latest"
-
-// upgradeManifestURL is the manifest address upgrade reads: updateURLEnv as
-// given; otherwise, for a platform that sets catalogURLEnv and serves the
-// manifest on the same gateway, the origin of catalogURLEnv with
-// platformManifestPath; otherwise platformManifestURL. Blank values count as
-// unset. The catalog token is not sent to the manifest, and the archive host is
-// the same whichever address is used.
+// The release manifest is independent of the configured skill catalog.
 func upgradeManifestURL() (string, error) {
-	if raw := strings.TrimSpace(os.Getenv(updateURLEnv)); raw != "" {
-		if platformURL(raw) != nil {
-			return "", capability.InvalidArgument(updateURLEnv + " must be an HTTP(S) URL without credentials or fragment")
-		}
-
-		return raw, nil
-	}
-
-	raw := strings.TrimSpace(os.Getenv(catalogURLEnv))
+	raw := strings.TrimSpace(os.Getenv(updateURLEnv))
 	if raw == "" {
-		return platformManifestURL, nil
+		return defaultUpdateURL, nil
 	}
-
-	origin, err := hostutil.SourceOrigin(raw)
-	if err != nil {
-		return "", capability.InvalidArgument(catalogURLEnv + " must be an HTTP(S) address")
+	if platformURL(raw) != nil {
+		return "", capability.InvalidArgument(updateURLEnv + " must be an HTTP(S) URL without credentials or fragment")
 	}
-
-	return origin + platformManifestPath, nil
+	return raw, nil
 }
 
 const (

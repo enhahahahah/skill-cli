@@ -84,11 +84,17 @@ skill-cli upgrade
 skill-cli version
 ```
 
-两种 shell 的命令相同。也可指定稳定版本，例如 `skill-cli upgrade 0.4.0`。相同版本不会重装，低版本不会覆盖高版本；`update` 是 `upgrade` 的别名。GitHub 草稿和预发布不会进入稳定升级通道。
+`upgrade --check` 只检查是否有新版本，不替换程序。`upgrade` 只安装最新版本，不接受指定版本号，也不会重装相同版本或降级。
 
-`upgrade` 访问平台的版本清单，不访问 GitHub。版本清单地址按以下顺序确定，变量为空白时视为未设置：设置了 `SKILL_CLI_UPDATE_URL` 就直接用它，例如 `SKILL_CLI_UPDATE_URL=http://skill.miaoda-dev.baidu-int.com/api/v1/skill-cli/latest skill-cli upgrade --check`；否则设置了 `SKILL_CLI_CATALOG_URL` 时，用它的协议和主机（去掉路径）加 `/api/v1/skill-cli/latest`；都没设置时用线上地址 `https://skill.miaoda.cn/api/v1/skill-cli/latest`。选中的变量取值不合法时直接报错，不会退到下一档。`SKILL_CLI_CATALOG_TOKEN` 不会发给版本清单。它读取最新的版本号和压缩包地址，再下载压缩包（只接受 `skill-cli.bj.bcebos.com` 上的 HTTPS 地址，包括跳转后的地址）、取出当前平台的 `skill-cli_<os>_<arch>`，沿用下面的校验和替换流程。版本清单只提供最新版本，所以不能指定版本号；网关还没有提供这个接口时返回 `UPDATE_UNAVAILABLE`。发布包的版本号写在对象存储的 `x-bce-meta-version` 上，二进制自报的版本必须与它一致。地址必须是 HTTP(S) URL，不含凭据。
+默认从线上版本清单 `https://skill.miaoda.cn/api/v1/skill-cli/latest` 读取最新版本号和压缩包地址，不访问 GitHub。可用 `SKILL_CLI_UPDATE_URL` 指定其他版本清单的完整 HTTP(S) 地址，例如：
 
-升级器校验固定仓库和版本、SHA-256、可执行文件平台及架构，执行受限的 version 启动检查，再替换当前程序。旧文件保留为备份，安装后校验失败会尝试回滚。升级成功后，新启动的进程使用新版本；已有 serve 进程需要在合适时间重启。
+```bash
+SKILL_CLI_UPDATE_URL=https://gateway.example/api/v1/skill-cli/latest skill-cli upgrade --check
+```
+
+未设置、空字符串或全为空白时使用线上地址。地址不能包含用户名、密码或片段（`#`）；地址无效时直接报 `INVALID_ARGUMENT`，不回退到线上。`SKILL_CLI_CATALOG_URL` 不影响升级，版本清单请求不携带 `SKILL_CLI_CATALOG_TOKEN`。
+
+升级器只从 `skill-cli.bj.bcebos.com` 的 HTTPS 地址下载压缩包（包括跳转后的地址），取出当前平台的 `skill-cli_<os>_<arch>`。如果压缩包提供 `checksums.txt`，升级器会校验 SHA-256。升级器还会检查可执行文件的平台和架构，并运行 `version`，确认自报版本与版本清单一致。网关从对象存储的 `x-bce-meta-version` 读取版本号。旧文件保留为备份，安装后校验失败会尝试回滚。升级成功后，新启动的进程使用新版本；已有 serve 进程需要在合适时间重启。
 
 `version` JSON 中的 `installation_method` 表示安装来源。官方独立发行包和普通源码构建为 `standalone`；版本化 `go install` 为 `go`，应使用下面的原安装渠道更新：
 
