@@ -30,9 +30,28 @@ Run `python benchmarks/ranked.py` against the checked-in `artifacts/catalog-10.j
 | Cloudflare Blog | [Vendor repository](https://github.com/cloudflare/mcp-server-cloudflare), `https://blog.mcp.cloudflare.com/mcp` | 4 article/tag tools |
 | Swagger Petstore | [Publisher UI/spec](https://petstore3.swagger.io/) | 5 allowlisted read-only OpenAPI 3.0 operations |
 | APIs.guru | [Publisher spec](https://api.apis.guru/v2/openapi.yaml) | 4 allowlisted read-only OpenAPI 3.0 operations |
-| Open-Meteo | [Publisher elevation spec](https://github.com/open-meteo/open-meteo/blob/main/openapi/elevation.yml) | Compatibility exclusion: publisher document uses path-level servers, which this mapper rejects; supported OpenAPI 3.1 alone does not imply full keyword coverage |
+| Open-Meteo | [Publisher elevation spec](https://github.com/open-meteo/open-meteo/blob/main/openapi/elevation.yml) | Excluded from the frozen snapshot when it was captured. The later live comparison checks path-level servers with the original forecast spec. |
 
 `specs/` contains unmodified publisher documents. Petstore is Apache-2.0, APIs.guru's spec is CC0-1.0, and Open-Meteo's specification identifies CC-BY-4.0. Keep the source/attribution in those files. [sources.json](sources.json) and the catalog snapshot contain source URLs and SHA-256 hashes. Do not silently convert an unsupported specification and then report it as native compatibility.
+
+## Public compatibility comparison
+
+```bash
+python benchmarks/live_compatibility.py --baseline BASELINE_BIN --candidate CANDIDATE_BIN --native MCP_PEER_BIN --workspace NEW_SCRATCH_DIR
+```
+
+The runner downloads a single copy of each public spec and feeds it to both CLI builds. It records content digests, search results, and output token counts using `o200k_base`. For the MCP control, build `./benchmarks/cmd/mcp-peer` with Go. Public business calls are read-only. Search cases for write actions only rank metadata.
+
+| Check | Baseline `6de9f24` | Candidate |
+| --- | ---: | ---: |
+| Public OpenAPI imports | 3/5 | 5/5 |
+| First result matches the expected operation in six queries | 3/6 | 6/6 |
+| Expected operation appears in the first three results | 6/6 | 6/6 |
+| HubSpot description output tokens | 1,257 full | 257 compact |
+
+The candidate returned a numeric Open-Meteo forecast using the named operation and described Twilio's `ListMessage`. Nuxt installed offline, then listed 15 tools and returned one allowlisted resource with one contents item. Both the CLI and the official Go SDK peer passed DeepWiki listing, description, and tool-call checks. The six search queries are targeted regressions. The run measures discovery, tool responses, and serialized output. Model selection and provider billing require a separate run.
+
+The candidate also passed the frozen 80-task replay. On the same catalog and task digests as the earlier result, literal top-one micro precision was 71.25% and top-five required-ID recall was 98.63% in both runs. Current CLI and SDK ranking returned the same ordered IDs for all 160 replay queries.
 
 ## Build and run without a model key
 

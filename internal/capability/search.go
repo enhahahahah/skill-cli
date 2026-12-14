@@ -12,6 +12,7 @@ import (
 // training corpus, or persistent home-directory index is required.
 type searchDoc struct {
 	cap       Capability
+	effect    operationEffect
 	terms     map[string]float64
 	length    float64
 	words     []string
@@ -122,7 +123,7 @@ func NewSearchIndex(caps []Capability, providers map[string]ProviderConfig) *Sea
 	for _, cap := range caps {
 		provider, _, _ := strings.Cut(cap.ID, ".")
 		cfg := providers[provider]
-		doc := searchDoc{cap: cap, terms: map[string]float64{}, han: map[string]float64{}}
+		doc := searchDoc{cap: cap, effect: capabilityEffect(cap, cfg), terms: map[string]float64{}, han: map[string]float64{}}
 		fields := []struct {
 			text   string
 			weight float64
@@ -199,6 +200,7 @@ func (index *SearchIndex) Search(query string) []Capability {
 	if len(terms) == 0 && len(hanTerms) == 0 {
 		return out
 	}
+	intent := requestedEffect(query)
 	queryTerms := []string{}
 	for word := range terms {
 		queryTerms = append(queryTerms, word)
@@ -245,7 +247,7 @@ func (index *SearchIndex) Search(query string) []Capability {
 			score += .35 * hanScore
 		}
 		if score > 0 {
-			hits = append(hits, hit{doc.cap, score})
+			hits = append(hits, hit{doc.cap, rankForEffect(score, intent, doc.effect)})
 		}
 	}
 	if len(hits) == 0 {

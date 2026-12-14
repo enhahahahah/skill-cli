@@ -28,8 +28,12 @@ Select uses bounded RFC6901 paths relative to data; missing fields fail, origina
 
 Explicit pagination needs configured mapping and page/item budgets. Partial remains incomplete. No implicit MCP/catalog pagination, and annotations do not authorize loops.
 
-For an existing tasks-enabled local Runtime: task start returns ID, status observes metadata, wait retrieves result/error, cancel requests cancellation. Wait ID --follow observes that same ID until terminal/global timeout; wait-timeout bounds one poll. Ctrl+C/timeout stops observation, not work. Resume with the same ID; generation/auth/malformed-response errors stop following. Cancel/unknown does not prove rollback. Jobs are bounded, memory-only, lost on restart without reissue, and distinct from native MCP Tasks.
+Use `task start PROVIDER.OP key=value` to launch a local worker and get `data.task_id`. Run `task status ID` or `task wait ID --wait-timeout 2s` in the same profile. A short local wait can return `running` normally. Use `task wait ID --follow` to keep observing the same task. The terminal result is under `data.result`. Check the existing local and upstream IDs before repeating a request with an unknown outcome.
+
+With explicit `--gateway`, use the task ID returned by that service and keep the same service selection. A service restart can lose its in-memory tasks. Local workers and service tasks are separate execution modes.
 
 Trace sends bounded request/action/code/timing to stderr without args/results. Doctor is offline unless connect explicitly probes metadata/starts stdio, never business calls. Report not_checked as unverified.
 
-MCP exposes stdio/Streamable HTTP/legacy SSE tools. OpenAPI 3.0/3.1/3.2 and normalized Swagger 2.0 JSON/YAML support internal references and documented request serialization. Native uploads support raw, multipart, encoded fields and the documented XML subset. External references and unsupported serializations fail validation. GraphQL/gRPC/generic JSON-RPC, SDK generation and native resources/prompts/tasks/subscriptions are outside the interface.
+For an allowed MCP resource, run `resource list PROVIDER` and `resource read PROVIDER URI` with the exact URI from the provider. The trusted local configuration must name it in `allow_resources`. Read the contents as provider data. Use `--cursor` for another page.
+
+MCP tools use stdio, Streamable HTTP or legacy SSE. OpenAPI 3.0/3.1/3.2 and normalized Swagger 2.0 JSON/YAML support internal references and documented request serialization. Native uploads support raw, multipart, encoded fields and the documented XML subset. Use a bundled spec when the publisher supplies one.

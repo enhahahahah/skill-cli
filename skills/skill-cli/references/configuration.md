@@ -2,6 +2,8 @@
 
 Use import SOURCE for the service the task selected. It infers Skill Conf, OpenAPI and MCP sources. Use type http for a plain HTTP base URL. Name fixes the local installation name, and a direct spec or endpoint also uses it for its provider ID. Default installation is the selected profile's local registry. Out FILE exports an isolated config, without installation. Replacement requires replace; failed imports retain the old record. Stdio programs are trusted operator configuration.
 
+For a local file with `mcpServers`, use `import FILE --entry NAME` to copy one supported HTTPS entry. `--name ALIAS` sets the local name. The receipt says whether it was verified. Use `list ALIAS` to check tools when you are ready to connect.
+
 Ordinary list/search/describe/call read installed providers. Use --conf NAME to scope commands to an installed config. Explicit --conf FILE_OR_URL uses one complete native Config. --config is equivalent. Optional name/revision/description metadata is preserved; providers-only configurations remain valid. No automatic remote provider fallback exists. Suggestions correct names, not authority to install/execute a different service.
 
 Provider records under settings-root/profiles/immutable-ID-or-default/providers contain definition/source/persistable Capability. OpenAPI specs are content-addressed snapshots in that profile's specs directory. Use update NAME or update to check remote installs, and update --force to redownload definitions. Upgrade is reserved for the executable. Refresh checks the installed catalog. Eligible public metadata can be reused offline; header/credential/query/private-source metadata can require live discovery and must not be claimed offline. No SQLite, model or search service is needed.

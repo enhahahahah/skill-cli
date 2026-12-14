@@ -1,7 +1,10 @@
 package capability
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"mime"
 	"net/http"
@@ -14,28 +17,87 @@ import (
 	"go.yaml.in/yaml/v4"
 )
 
+// OpenAPIMetadata identifies a JSON or YAML API description before it is loaded.
+type OpenAPIMetadata struct {
+	OpenAPI string `json:"openapi" yaml:"openapi"`
+	Swagger string `json:"swagger" yaml:"swagger"`
+	Info    struct {
+		Title string `json:"title" yaml:"title"`
+	} `json:"info" yaml:"info"`
+}
+
+func InspectOpenAPI(data []byte) (OpenAPIMetadata, error) {
+	meta, _, err := decodeOpenAPIMetadata(data)
+	return meta, err
+}
+
+func decodeOpenAPIMetadata(data []byte) (OpenAPIMetadata, bool, error) {
+	data = bytes.TrimSpace(bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")))
+	var meta OpenAPIMetadata
+	jsonErr := json.Unmarshal(data, &meta)
+	if jsonErr == nil {
+		return meta, true, nil
+	}
+	if json.Valid(data) {
+		return OpenAPIMetadata{}, false, openAPIParseError("JSON", jsonErr)
+	}
+	meta = OpenAPIMetadata{}
+	yamlErr := yaml.Unmarshal(data, &meta)
+	if yamlErr == nil {
+		return meta, false, nil
+	}
+	if len(data) > 0 && data[0] == '{' {
+		rest := bytes.TrimSpace(data[1:])
+		if len(rest) == 0 || rest[0] == '"' {
+			return OpenAPIMetadata{}, false, openAPIParseError("JSON", jsonErr)
+		}
+	}
+	return OpenAPIMetadata{}, false, openAPIParseError("YAML", yamlErr)
+}
+
+func openAPIParseError(format string, err error) error {
+	message := fmt.Sprintf("invalid OpenAPI %s document", format)
+	var syntax *json.SyntaxError
+	if errors.As(err, &syntax) {
+		message = fmt.Sprintf("%s at byte %d", message, syntax.Offset)
+	}
+	return NewFault("OPENAPI_PARSE_ERROR", message, "Provide a valid OpenAPI or Swagger definition in this format.", err)
+}
+
 // Swagger is input normalization only: the resulting document uses the same
 // schema checks, destination pinning, header rules and dry-run path as OAS3.
 func loadOpenAPIDocument(ctx context.Context, data []byte) (*openapi3.T, error) {
-	var version struct {
-		Swagger string `yaml:"swagger"`
-		OpenAPI string `yaml:"openapi"`
-	}
-	if err := yaml.Unmarshal(data, &version); err != nil {
-		return nil, fmt.Errorf("invalid API specification: %w", err)
+	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
+	version, isJSON, err := decodeOpenAPIMetadata(data)
+	if err != nil {
+		return nil, err
 	}
 	loader := openapi3.NewLoader()
 	loader.Context = ctx
 	loader.IsExternalRefsAllowed = false
 	if version.Swagger == "" {
+		if isJSON {
+			var doc openapi3.T
+			if err := json.Unmarshal(data, &doc); err != nil {
+				return nil, openAPIParseError("JSON", err)
+			}
+			if err := loader.ResolveRefsIn(&doc, nil); err != nil {
+				return nil, err
+			}
+			return &doc, nil
+		}
 		return loader.LoadFromData(data)
 	}
 	if version.Swagger != "2.0" || version.OpenAPI != "" {
 		return nil, fmt.Errorf("only Swagger 2.0 or OpenAPI 3.0/3.1/3.2 specifications are supported")
 	}
 	var doc openapi2.T
-	if err := openapi2.UnmarshalFromData(data, &doc); err != nil {
-		return nil, err
+	if isJSON {
+		if err := json.Unmarshal(data, &doc); err != nil {
+			return nil, openAPIParseError("JSON", err)
+		}
+	} else if err := openapi2.UnmarshalFromData(data, &doc); err != nil {
+		return nil, openAPIParseError("YAML", err)
 	}
 	normalize := func(params openapi2.Parameters) error {
 		for _, p := range params {

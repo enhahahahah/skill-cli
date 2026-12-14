@@ -6,7 +6,7 @@ Run the commands from the repository root with `skill-cli` on PATH. They work in
 - **MCP endpoint count** means tools returned by `list`. The URL column gives the server endpoint or setup page for a local server.
 - **—** means no complete count was verified. A successful import, tool list, or OAuth metadata check does not establish that an authenticated business call works.
 
-Counts come from the December 8, 2026 Windows build at `51e8a04` and the linked earlier evidence. Vendor specs, tool lists, and account permissions can change. Check `ok` and the exit code when running the commands.
+Counts come from the December 8, 2026 Windows build at `51e8a04`, the December 12, 2026 OpenAPI checks at `6de9f24`, and the linked earlier evidence. Vendor specs, tool lists, and account permissions can change. Check `ok` and the exit code when running the commands.
 
 ## OpenAPI 服务
 
@@ -30,6 +30,17 @@ Counts come from the December 8, 2026 Windows build at `51e8a04` and the linked 
 | Cloudflare | [命令一览](#openapi-cloudflare) | — | <https://raw.githubusercontent.com/cloudflare/api-schemas/main/openapi.json> |
 | Elasticsearch | [命令一览](#openapi-elasticsearch) | — | [Spec repository](https://github.com/elastic/elasticsearch-specification) |
 | Microsoft Graph | [命令一览](#openapi-microsoft-graph) | — | [Spec repository](https://github.com/microsoftgraph/msgraph-metadata) |
+| Asana | [命令一览](#openapi-asana) | 311 | [REST spec](https://raw.githubusercontent.com/Asana/openapi/master/defs/asana_oas.yaml) |
+| Confluence Cloud v2 | [命令一览](#openapi-confluence) | 260 | [REST v2 spec](https://dac-static.atlassian.com/cloud/confluence/openapi-v2.v3.json) |
+| Supabase Management | [命令一览](#openapi-supabase-management) | 174 | [Management spec](https://api.supabase.com/api/v1-json) |
+| HubSpot Contacts | [命令一览](#openapi-hubspot-contacts) | 17 | [Contacts 2026-09 spec](https://raw.githubusercontent.com/HubSpot/HubSpot-public-api-spec-collection/main/PublicApiSpecs/CRM/Contacts/Rollouts/321895/2026-09/contacts.json) |
+| Sentry | [命令一览](#openapi-sentry) | 295 | [Bundled REST spec](https://raw.githubusercontent.com/getsentry/sentry-api-schema/main/openapi-derefed.json) |
+| Grafana | [命令一览](#openapi-grafana) | 318 | [HTTP API v3 spec](https://raw.githubusercontent.com/grafana/grafana/main/public/openapi3.json) |
+| Datadog v2 | [命令一览](#openapi-datadog-v2) | 1,930 | [API v2 spec](https://raw.githubusercontent.com/DataDog/datadog-api-client-go/master/.generator/schemas/v2/openapi.yaml) |
+| Twilio Core | [命令一览](#openapi-twilio) | 197 | [Core API spec](https://raw.githubusercontent.com/twilio/twilio-oai/main/spec/json/twilio_api_v2010.json) |
+| Azure Key Vault | [验证结果](#openapi-azure-key-vault) | — | [ARM 2025-05-01 spec](https://raw.githubusercontent.com/Azure/azure-rest-api-specs/main/specification/keyvault/resource-manager/Microsoft.KeyVault/KeyVault/stable/2025-05-01/openapi.json) |
+| Open-Meteo | [命令一览](#openapi-open-meteo) | 1 | [Forecast spec](https://raw.githubusercontent.com/open-meteo/open-meteo/main/openapi/forecast.yml) |
+| Slack Web API archive | [验证结果](#openapi-slack-archive) | — | [Archived Swagger spec](https://github.com/slackapi/slack-api-specs/blob/master/web-api/slack_web_openapi_v2.json) |
 
 ## MCP 服务
 
@@ -42,7 +53,7 @@ Counts come from the December 8, 2026 Windows build at `51e8a04` and the linked 
 | Context7 | [命令一览](#mcp-context7) | 2 | <https://mcp.context7.com/mcp> |
 | grep.app | [命令一览](#mcp-grep) | 1 | <https://mcp.grep.app> |
 | Svelte | [命令一览](#mcp-svelte) | 4 | <https://mcp.svelte.dev/mcp> |
-| Nuxt | [命令一览](#mcp-nuxt) | 13 | <https://nuxt.com/mcp> |
+| Nuxt | [命令一览](#mcp-nuxt) | 15 | <https://nuxt.com/mcp> |
 | Astro | [命令一览](#mcp-astro) | 1 | <https://mcp.docs.astro.build/mcp> |
 | Hugging Face | [命令一览](#mcp-hugging-face) | 3 | <https://huggingface.co/mcp> |
 | Cloudflare Blog | [命令一览](#mcp-cloudflare-blog) | 4 | <https://blog.mcp.cloudflare.com/mcp> |
@@ -231,6 +242,104 @@ Documented. Download an OpenAPI artifact for your workload as `microsoft-graph.y
 ```bash
 skill-cli import ./microsoft-graph.yaml --type openapi --name microsoft-graph --url https://graph.microsoft.com/v1.0 --out examples/services/microsoft-graph-openapi.json
 skill-cli --conf examples/services/microsoft-graph-openapi.json list microsoft-graph --limit 0
+```
+
+### OpenAPI asana
+
+```bash
+skill-cli import https://raw.githubusercontent.com/Asana/openapi/master/defs/asana_oas.yaml --type openapi --name asana --out examples/services/asana-openapi.json
+skill-cli --conf examples/services/asana-openapi.json list asana --limit 5
+skill-cli --conf examples/services/asana-openapi.json describe asana.getTasks
+```
+
+### OpenAPI confluence
+
+```bash
+skill-cli import https://dac-static.atlassian.com/cloud/confluence/openapi-v2.v3.json --type openapi --name confluence --out examples/services/confluence-openapi.json
+skill-cli --conf examples/services/confluence-openapi.json list confluence --limit 5
+skill-cli --conf examples/services/confluence-openapi.json describe confluence.getPages
+```
+
+### OpenAPI supabase-management
+
+```bash
+skill-cli import https://api.supabase.com/api/v1-json --type openapi --name supabase-management --out examples/services/supabase-management-openapi.json
+skill-cli --conf examples/services/supabase-management-openapi.json list supabase-management --limit 5
+skill-cli --conf examples/services/supabase-management-openapi.json describe supabase-management.v1-list-all-projects
+```
+
+### OpenAPI hubspot-contacts
+
+```bash
+skill-cli import https://raw.githubusercontent.com/HubSpot/HubSpot-public-api-spec-collection/main/PublicApiSpecs/CRM/Contacts/Rollouts/321895/2026-09/contacts.json --type openapi --name hubspot-contacts --out examples/services/hubspot-contacts-openapi.json
+skill-cli --conf examples/services/hubspot-contacts-openapi.json list hubspot-contacts --limit 5
+skill-cli --conf examples/services/hubspot-contacts-openapi.json describe 'hubspot-contacts.get-/crm/objects/2026-09/contacts/{contactId}_/crm/objects/2026-09-beta/{objectType}/{objectId}'
+```
+
+### OpenAPI sentry
+
+Use the bundled spec. The [Sentry source spec](https://github.com/getsentry/sentry/blob/master/api-docs/openapi.json) uses external references and fails direct import.
+
+```bash
+skill-cli import https://raw.githubusercontent.com/getsentry/sentry-api-schema/main/openapi-derefed.json --type openapi --name sentry-bundled --out examples/services/sentry-openapi.json
+skill-cli --conf examples/services/sentry-openapi.json list sentry-bundled --limit 5
+skill-cli --conf examples/services/sentry-openapi.json describe "sentry-bundled.List a Project's Issues"
+```
+
+### OpenAPI grafana
+
+Set `--url` to the base address of your Grafana instance. The example address is for metadata checks.
+
+```bash
+skill-cli import https://raw.githubusercontent.com/grafana/grafana/main/public/openapi3.json --type openapi --name grafana --url https://grafana.example.invalid --out examples/services/grafana-openapi.json
+skill-cli --conf examples/services/grafana-openapi.json list grafana --limit 5
+skill-cli --conf examples/services/grafana-openapi.json describe grafana.getDashboardByUID
+```
+
+### OpenAPI datadog-v2
+
+The live spec lists 1,930 operations. At the time of the check, 10 select another origin. They display an unavailable code in `list` and `describe`, and search skips them. Choose a separate trusted provider configuration for that origin.
+
+```bash
+skill-cli import https://raw.githubusercontent.com/DataDog/datadog-api-client-go/master/.generator/schemas/v2/openapi.yaml --type openapi --name datadog-v2 --out examples/services/datadog-v2-openapi.json
+skill-cli --conf examples/services/datadog-v2-openapi.json list datadog-v2 --limit 5
+skill-cli --conf examples/services/datadog-v2-openapi.json describe datadog-v2.GetMonitorConfigPolicy
+```
+
+### OpenAPI twilio
+
+Import uses the original JSON document. The 197 operations and the schema for `ListMessage` were verified.
+
+```bash
+skill-cli import https://raw.githubusercontent.com/twilio/twilio-oai/main/spec/json/twilio_api_v2010.json --type openapi --name twilio-core --out examples/services/twilio-core-openapi.json
+skill-cli --conf examples/services/twilio-core-openapi.json list twilio-core --limit 5
+skill-cli --conf examples/services/twilio-core-openapi.json describe twilio-core.ListMessage --compact
+```
+
+### OpenAPI azure-key-vault
+
+Direct import rejected the external reference to the ARM common types file. A bundled spec can be tested separately.
+
+```bash
+skill-cli import https://raw.githubusercontent.com/Azure/azure-rest-api-specs/main/specification/keyvault/resource-manager/Microsoft.KeyVault/KeyVault/stable/2025-05-01/openapi.json --type openapi --name azure-key-vault --out examples/services/azure-key-vault-openapi.json
+```
+
+### OpenAPI open-meteo
+
+The original forecast spec declares servers at path level. The named forecast call was verified without an explicit business URL.
+
+```bash
+skill-cli import https://raw.githubusercontent.com/open-meteo/open-meteo/main/openapi/forecast.yml --type openapi --name open-meteo --out examples/services/open-meteo-openapi.json
+skill-cli --conf examples/services/open-meteo-openapi.json describe open-meteo.get:/v1/forecast --compact
+skill-cli --conf examples/services/open-meteo-openapi.json call open-meteo.get:/v1/forecast --string latitude=31.23 --string longitude=121.47 'current=["temperature_2m"]' --select /body/current
+```
+
+### OpenAPI slack-archive
+
+The archived Web API spec failed Swagger 2.0 schema parsing. Use the [current Slack MCP entry](#mcp-slack) for a supported source to evaluate.
+
+```bash
+skill-cli import https://raw.githubusercontent.com/slackapi/slack-api-specs/master/web-api/slack_web_openapi_v2.json --type openapi --name slack-archive --out examples/services/slack-archive-openapi.json
 ```
 
 ### MCP openai-docs
@@ -523,5 +632,7 @@ Both addition calls should return 5. The [upload](../examples/openapi-uploads/pr
 
 ## 验证记录
 
+- December 12, 2026, Windows at `6de9f24`. Twelve public documents from eleven products were checked. Seven passed import, full operation listing, and one read-only operation description, for 3,305 listed operations in total. The Open-Meteo forecast passed as direct HTTP. The seven imported providers were checked without customer credentials.
+- The follow-up live comparison checked five public specs against the `6de9f24` baseline. Twilio and Open-Meteo passed after the changes. Nuxt listed 15 tools and returned an allowed blog resource. [Comparison commands and measurements](../benchmarks/README.md#public-compatibility-comparison).
 - [Public calls](../benchmarks/artifacts/public-probes.json), [earlier tool lists](../benchmarks/artifacts/server-probes-10.json), and the [public walkthrough](public-mcp-walkthrough.md).
 - [GitHub account check](research/github-auth-smoke.json), [Feishu app check](research/feishu-app-auth-smoke.json), and [prior read-only service checks](../benchmarks/artifacts/live-gateway-contracts.json).

@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -55,6 +56,8 @@ type ProviderConfig struct {
 	Headers           map[string]string             `json:"headers,omitempty"`
 	Env               map[string]string             `json:"env,omitempty"`
 	Allow             []string                      `json:"allow,omitempty"`
+	ReadOnly          []string                      `json:"read_only,omitempty"`
+	ResourceAllow     []string                      `json:"allow_resources,omitempty"`
 	Description       string                        `json:"description,omitempty"`
 	Keywords          []string                      `json:"keywords,omitempty"`
 	SkillFiles        []string                      `json:"skill_files,omitempty"`
@@ -183,7 +186,13 @@ func ParseConfigContext(ctx context.Context, b []byte, path string) (c Config, e
 			p.CatalogSource = path
 			p.catalogExecution = p.sourceAccess.UnderCatalogPrefix(path)
 		}
+		if err := validateReadOnlyOperations(p); err != nil {
+			return c, err
+		}
 		if err := validateExecutionPolicies(p); err != nil {
+			return c, err
+		}
+		if err := validateResourceAllow(p); err != nil {
 			return c, err
 		}
 		if p.CatalogSource != "" {
@@ -345,4 +354,30 @@ func permitted(p ProviderConfig, operation string) bool {
 		}
 	}
 	return false
+}
+
+func validateReadOnlyOperations(provider ProviderConfig) error {
+	if len(provider.ReadOnly) == 0 {
+		return nil
+	}
+	if provider.CatalogSource != "" {
+		return errors.New("remote configuration cannot define read_only operations")
+	}
+	if provider.Type != "mcp" && provider.Type != "openapi" || len(provider.ReadOnly) > 4096 {
+		return errors.New("read_only requires at most 4096 OpenAPI or MCP operation IDs")
+	}
+	seen := make(map[string]bool, len(provider.ReadOnly))
+	for _, id := range provider.ReadOnly {
+		if id == "" || strings.TrimSpace(id) != id || len(id) > 1024 || strings.ContainsFunc(id, unicode.IsControl) || seen[id] {
+			return errors.New("read_only must contain distinct exact operation IDs")
+		}
+		seen[id] = true
+	}
+	return nil
+}
+
+// TrustedReadOnly classifies exact operation IDs configured by the local
+// operator. Catalog metadata and server hints never qualify.
+func (p ProviderConfig) TrustedReadOnly(operation string) bool {
+	return p.CatalogSource == "" && (p.Type == "mcp" || p.Type == "openapi") && slices.Contains(p.ReadOnly, operation)
 }

@@ -48,7 +48,11 @@ skill-cli import https://api.example.com/openapi.json --name work --type openapi
 skill-cli import ./examples/petstore.yaml --name pets --out ./pets.json
 </code></pre>
 <p>默认安装到当前 profile 注册表。省略 type 自动识别；省略 name 从标题、文件名或主机名生成名称，脚本需要稳定 ID 时明确指定。<code>--out FILE</code> 只导出隔离配置，不改变注册表。重名替换需 <code>--replace</code>；失败保留原定义。</p>
-<p>OpenAPI 规范保存为内容摘要快照。业务地址优先用 <code>--url</code> 覆盖，否则按规范 servers 解析。<code>--refresh</code> 检查当前定义下的工具。<code>update</code> 检查已安装的远程来源和规范，<code>upgrade</code> 更新 CLI 二进制。</p>
+<p>OpenAPI 规范保存为内容摘要快照。显式配置 <code>--url</code> 时用该地址。省略时依次查看操作、路径、根级的 <code>servers</code>。CLI 将同一 Provider 的操作限制在同一来源（协议、主机、端口）。<code>--refresh</code> 检查当前定义下的工具。<code>update</code> 检查已安装的远程来源和规范，<code>upgrade</code> 更新 CLI 二进制。</p>
+<p>已有 <code>mcpServers</code> 配置时可选择一个 HTTPS 服务导入。本例从本地文件选择 <code>nuxt</code>，安装为 <code>docs</code>。导入返回 <code>verified:false</code>，命令 <code>list docs</code> 才会连接上游检查。</p>
+<pre><code class="language-bash">skill-cli import ./mcp.json --entry nuxt --name docs
+skill-cli list docs
+</code></pre>
 <h3 id="skill-conf">安装整份 Skill Conf</h3>
 <p>下面的命令在 Bash 和 PowerShell 中相同。把网关域名与配置名替换为实际值。</p>
 <pre><code class="language-bash">skill-cli import https://skill.miaoda.cn/api/v1/skills/weekly-report/skillconf --name weekly
@@ -98,10 +102,29 @@ skill-cli search &quot;documentation&quot; --providers --limit 3
 skill-cli list deepwiki --limit 10
 skill-cli describe deepwiki
 skill-cli describe deepwiki.read_wiki_structure
+skill-cli describe deepwiki.read_wiki_structure --compact
 </code></pre>
 <p>提供方搜索返回服务摘要，工具搜索返回操作候选，完整 schema 在 describe 时才输出。自写 Go BM25 对名称、描述、参数名和可信 skill 摘要排序；中文使用有界片段，无模型、SQLite、向量库或搜索服务设置。</p>
+<p>用动作明确的查询，例如 <code>search "show the monitor configuration policy"</code>。可信本机 Provider 可以用 <code>"read_only":["GetMonitorConfigPolicy"]</code> 声明只读候选。显式运行 <code>search --read-only</code> 时，CLI 在排序和截断前应用该名单和已有操作权限。<code>describe --compact</code> 返回参数位置、必填信息和鉴权摘要。看到 <code>full_schema_required:true</code> 时，运行常规 <code>describe</code> 获取完整定义。</p>
 <p>文字相关不等于业务能力：部署文档工具不能执行部署。找不到时看名称建议、调整查询或浏览一个提供方，不默认枚举全部 schema。原生搜索默认 10 条；limit 0 返回全部匹配，full 恢复完整描述与注解。可信配置可用 <code>"search_aliases":{"工单":["issue"]}</code> 补充定向术语，不增加权限。</p>
 <p>best-effort 返回 <code>{items,complete,failures}</code>，必须检查不完整状态；不能把失败当作没有工具。list --tools 可汇总工具，但实时来源可能因此连接。</p>
+<h3 id="mcp-resources">读取 MCP Resources</h3>
+<p>把以下配置保存为 <code>nuxt.json</code>。在 Bash 和 PowerShell 中都可以用下面的命令读取 Nuxt 博客目录。</p>
+<pre><code class="language-json">{
+  &quot;providers&quot;: {
+    &quot;nuxt&quot;: {
+      &quot;type&quot;: &quot;mcp&quot;,
+      &quot;transport&quot;: &quot;http&quot;,
+      &quot;url&quot;: &quot;https://nuxt.com/mcp&quot;,
+      &quot;allow_resources&quot;: [&quot;resource://nuxt-com/blog-posts&quot;]
+    }
+  }
+}
+</code></pre>
+<pre><code class="language-bash">skill-cli --conf nuxt.json resource list nuxt
+skill-cli --conf nuxt.json resource read nuxt resource://nuxt-com/blog-posts
+</code></pre>
+<p>资源 URI 交给 MCP Provider 读取。需要下一页时，将返回的 <code>nextCursor</code> 原样传给 <code>resource list --cursor</code>。资源权限按本机配置中的 URI 单独控制。</p>
 </section><section id="section-4-call"><h2 id="4-call">4. 统一 call</h2>
 <h3 id="schema">按 schema 调用</h3>
 <pre><code class="language-bash">skill-cli --config examples/demo.json call demo.add a=2 b=3
@@ -465,7 +488,7 @@ skill-cli --timeout 30s task wait &lt;task_id&gt; --follow
 <p>以上 <code>&lt;task_id&gt;</code> 表示实际 ID，请替换整段占位符。如果仍在运行，<code>task wait</code> 正常退出并返回 <code>queued</code> 或 <code>running</code>。完成后结果在 <code>data.result</code>。再次等待时传入原 ID。等待时限只影响这次查询。停止执行可使用 <code>task cancel &lt;task_id&gt;</code>。上游已经接收的任务可能继续执行。</p>
 <p><code>task start</code> 的 worker 默认最多运行 30 分钟。可用 <code>--timeout</code> 设置更短的执行时限。若 worker 在发送请求后丢失且没有保留结果，状态为 <code>outcome_unknown</code>。此时先用服务端记录核对结果。CLI 不会重新提交。使用同一 profile、同一 <code>SKILL_CLI_HOME</code> 读取本机任务。需要运行 worker 的环境须允许同一 CLI 启动普通子进程。本机任务和结果保存在 profile 的 <code>tasks</code> 目录，当前由用户按需清理。</p>
 <h3 id="openapi_1">在本机配置长时限 OpenAPI 操作</h3>
-<p>在本机 Skill Conf 的 OpenAPI Provider 下添加 <code>execution</code>。键使用 OpenAPI 的 <code>operationId</code>。OpenAPI 仍定义业务地址、参数与响应媒体类型。以下规则适用于响应包含 <code>base_resp.status_code</code>、<code>data.status</code> 和 <code>data.audio</code> 的音乐操作。</p>
+<p>在本机 Skill Conf 的 OpenAPI Provider 下添加 <code>execution</code>。键使用 OpenAPI 的 <code>operationId</code>。平台通过环境变量 <code>SKILL_CLI_CATALOG_URL</code> 指定 Skill Hub 时，从该地址及其子路径下载或 import 的配置也可以携带 <code>execution</code>，写法相同；其他远程地址的配置携带 <code>execution</code> 会返回 <code>CONFIG_ERROR</code>。OpenAPI 仍定义业务地址、参数与响应媒体类型。以下规则适用于响应包含 <code>base_resp.status_code</code>、<code>data.status</code> 和 <code>data.audio</code> 的音乐操作。</p>
 <pre><code class="language-json">{
   &quot;providers&quot;: {
     &quot;music&quot;: {
@@ -601,7 +624,7 @@ skill-cli --config ./weekly-report.json describe
 skill-cli upgrade --check
 skill-cli upgrade
 </code></pre>
-<p>独立程序从固定 GitHub wolvever/skill-cli 正式 Releases 获取平台文件与校验和，检查摘要、格式、架构、版本后替换，失败尝试恢复；Go/包管理器安装走原渠道，不后台强更。校验和不替代发布者签名。</p>
+<p>独立程序从固定的平台版本清单 https://skill.miaoda.cn/api/v1/skill-cli/latest 读取最新版本号和压缩包地址（只提供最新版本），下载后检查摘要、格式、架构、版本再替换，失败尝试恢复；Go/包管理器安装走原渠道，不后台强更。校验和不替代发布者签名。</p>
 <p>支持 MCP stdio/Streamable HTTP/旧 SSE 工具，OpenAPI 3.0/3.1/3.2 与规范化 Swagger 2.0 JSON/YAML。kin-openapi 解析内部引用、JSON body、query form/deepObject 平面参数、spaceDelimited/pipeDelimited 标量数组及 path/header simple。文件上传遵循对应媒体类型和绑定规则，外部引用、cookie 参数、未知 collectionFormat、自定义 dialect 和复杂嵌套 URL 序列化会返回错误。</p>
 <p>HTTP 参数是常见 curl 风格子集。GraphQL、gRPC、通用 JSON-RPC、SDK 生成与原生 MCP resources/prompts/tasks/subscriptions 未暴露。描述、schema、注解都不证明意图或授权。</p></section></main><footer>skill-cli 中文使用手册 · 示例域名与程序路径按实际部署替换。页面无外部字体、图片或脚本，可离线阅读。</footer></div><div id="status" role="status" aria-live="polite"></div><script>
 let timer;function tell(t){document.getElementById('status').textContent=t;clearTimeout(timer);timer=setTimeout(()=>document.getElementById('status').textContent='',2000)}

@@ -31,14 +31,15 @@ type bundleSpec struct {
 }
 
 type installedBundle struct {
-	SchemaVersion int                                `json:"schema_version"`
-	Name          string                             `json:"name"`
-	Source        string                             `json:"source"`
-	ETag          string                             `json:"etag,omitempty"`
-	Config        json.RawMessage                    `json:"config"`
-	Specs         map[string]bundleSpec              `json:"specs"`
-	Capabilities  map[string][]capability.Capability `json:"capabilities,omitempty"`
-	Reference     bool                               `json:"reference,omitempty"`
+	SchemaVersion       int                                `json:"schema_version"`
+	Name                string                             `json:"name"`
+	Source              string                             `json:"source"`
+	ETag                string                             `json:"etag,omitempty"`
+	Config              json.RawMessage                    `json:"config"`
+	Specs               map[string]bundleSpec              `json:"specs"`
+	Capabilities        map[string][]capability.Capability `json:"capabilities,omitempty"`
+	Reference           bool                               `json:"reference,omitempty"`
+	OpenAPIRouteVersion int                                `json:"openapi_route_version,omitempty"`
 }
 
 func bundleDigest(data []byte) string {
@@ -249,6 +250,9 @@ func prepareBundle(ctx context.Context, o *options, b installedBundle, prior ins
 		}
 		if !b.Reference && publicInstalledCatalog(p, o) {
 			b.Capabilities[name] = caps
+			if p.Type == "openapi" {
+				b.OpenAPIRouteVersion = openAPIRouteCatalogVersion
+			}
 		}
 	}
 	if b.Reference {
@@ -413,6 +417,10 @@ func commitBundle(ctx context.Context, o *options, b installedBundle, prior *ins
 	if err := capability.ValidateSearchAliases(policy.SearchAliases); err != nil {
 		return err
 	}
+	return saveBundleRecord(metaDir, b)
+}
+
+func saveBundleRecord(dir string, b installedBundle) error {
 	data, err := json.Marshal(b)
 	if err != nil {
 		return err
@@ -420,7 +428,32 @@ func commitBundle(ctx context.Context, o *options, b installedBundle, prior *ins
 	if len(data) > maxBundleBytes {
 		return capability.InvalidArgument("installed configuration exceeds byte limit")
 	}
-	return hostutil.AtomicWrite(filepath.Join(metaDir, bundleFilename(b.Name)), data, 0600)
+	return hostutil.AtomicWrite(filepath.Join(dir, bundleFilename(b.Name)), data, 0600)
+}
+
+// The caller holds the same registry lock used for bundle installation.
+func refreshBundleOpenAPICatalog(o *options, dir string, rec installedProvider) error {
+	bundles, err := readBundles(o)
+	if err != nil {
+		return err
+	}
+	b, ok := bundles[rec.bundle]
+	if !ok || b.Reference {
+		return nil
+	}
+	if b.OpenAPIRouteVersion != openAPIRouteCatalogVersion {
+		for name, p := range rec.Config.Providers {
+			if p.Type == "openapi" {
+				delete(b.Capabilities, name)
+			}
+		}
+		b.OpenAPIRouteVersion = openAPIRouteCatalogVersion
+	}
+	if b.Capabilities == nil {
+		b.Capabilities = map[string][]capability.Capability{}
+	}
+	b.Capabilities[rec.Name] = rec.Capabilities
+	return saveBundleRecord(filepath.Join(dir, "bundles"), b)
 }
 
 func installBundle(c *cobra.Command, ctx context.Context, o *options, source string, got hostutil.SourceVersion, name, out string, replace, reference bool) error {
