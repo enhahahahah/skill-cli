@@ -408,7 +408,11 @@ func upgradeCommand(o *options) *cobra.Command {
 		defer u.client.CloseIdleConnections()
 		ctx, cancel := context.WithTimeout(c.Context(), 2*time.Minute)
 		defer cancel()
-		result, e := runPlatformUpgrade(ctx, u, platformManifestURL, selected, check)
+		endpoint, e := upgradeManifestURL()
+		if e != nil {
+			return printResult(c, o, nil, e)
+		}
+		result, e := runPlatformUpgrade(ctx, u, endpoint, selected, check)
 		return printResult(c, o, result, e)
 	}}
 	cmd.Flags().BoolVar(&check, "check", false, "Only check release metadata; do not change the executable")

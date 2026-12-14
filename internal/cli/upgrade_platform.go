@@ -13,17 +13,54 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"path"
 	"strings"
 
 	"github.com/wolvever/skill-cli/internal/capability"
+	"github.com/wolvever/skill-cli/internal/hostutil"
 )
 
+// updateURLEnv names the environment variable that replaces the release
+// manifest address, for a platform whose catalog gateway does not serve it.
+const updateURLEnv = "SKILL_CLI_UPDATE_URL"
+
 // platformManifestURL is the address of the platform release manifest that
-// upgrade reads: the latest skill-cli version and the archive that carries it.
-// The release is one archive for every environment, so the address is fixed
-// and no environment variable selects it.
+// upgrade reads when neither updateURLEnv nor catalogURLEnv is set: the latest
+// skill-cli version and the archive that carries it, served by the production
+// gateway.
 var platformManifestURL = "https://skill.miaoda.cn/api/v1/skill-cli/latest"
+
+// platformManifestPath is the path of the release manifest on a gateway.
+const platformManifestPath = "/api/v1/skill-cli/latest"
+
+// upgradeManifestURL is the manifest address upgrade reads: updateURLEnv as
+// given; otherwise, for a platform that sets catalogURLEnv and serves the
+// manifest on the same gateway, the origin of catalogURLEnv with
+// platformManifestPath; otherwise platformManifestURL. Blank values count as
+// unset. The catalog token is not sent to the manifest, and the archive host is
+// the same whichever address is used.
+func upgradeManifestURL() (string, error) {
+	if raw := strings.TrimSpace(os.Getenv(updateURLEnv)); raw != "" {
+		if platformURL(raw) != nil {
+			return "", capability.InvalidArgument(updateURLEnv + " must be an HTTP(S) URL without credentials or fragment")
+		}
+
+		return raw, nil
+	}
+
+	raw := strings.TrimSpace(os.Getenv(catalogURLEnv))
+	if raw == "" {
+		return platformManifestURL, nil
+	}
+
+	origin, err := hostutil.SourceOrigin(raw)
+	if err != nil {
+		return "", capability.InvalidArgument(catalogURLEnv + " must be an HTTP(S) address")
+	}
+
+	return origin + platformManifestPath, nil
+}
 
 const (
 	maxReleaseManifest = 1 << 20
