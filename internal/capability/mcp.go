@@ -41,7 +41,7 @@ func (t *mcpStatusTransport) RoundTrip(req *http.Request) (*http.Response, error
 		_ = resp.Body.Close()
 		return nil, NewFault(code, http.StatusText(resp.StatusCode), hint, nil)
 	}
-	return resp, nil
+	return boundMCPResourceResponse(req, resp)
 }
 
 // Validation may initialize the server and read metadata, but never calls a

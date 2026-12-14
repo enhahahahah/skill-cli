@@ -310,3 +310,42 @@ func TestRegistryBestEffortReportsPrivateDiscoveryFailure(t *testing.T) {
 		t.Fatal(out)
 	}
 }
+
+func TestRegistrySearchReadOnlyRequiresLocalClassification(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("SKILL_CLI_HOME", home)
+	provider := capability.ProviderConfig{
+		Type: "openapi", URL: "https://example.com", Spec: "recorded.json",
+		Allow: []string{"createPolicy", "getPolicy"}, ReadOnly: []string{"getPolicy", "removedPolicy"},
+	}
+	rec := installedProvider{
+		SchemaVersion: 1, Name: "policy", Source: "local",
+		OpenAPIRouteVersion: openAPIRouteCatalogVersion,
+		Config:              capability.Config{Providers: map[string]capability.ProviderConfig{"policy": provider}},
+		Capabilities: []capability.Capability{
+			{ID: "createPolicy", Description: "Show and create policy", Protocol: "openapi"},
+			{ID: "getPolicy", Description: "Get policy", Protocol: "openapi"},
+			{ID: "removedPolicy", Description: "Read policy", Protocol: "openapi"},
+		},
+	}
+	dir := filepath.Join(home, "profiles", "default", "providers")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "policy.json"), raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	output := registryRun(t, true, "search", "policy", "--read-only", "--limit", "1")
+	if !strings.Contains(output, "policy.getPolicy") || strings.Contains(output, "policy.createPolicy") || strings.Contains(output, "policy.removedPolicy") {
+		t.Fatal(output)
+	}
+	registryRun(t, false, "search", "policy", "--read-only", "--providers")
+	output = registryRun(t, false, "--catalog", "https://example.com/catalog", "search", "policy", "--read-only")
+	if !strings.Contains(output, "requires trusted local configuration") {
+		t.Fatal(output)
+	}
+}

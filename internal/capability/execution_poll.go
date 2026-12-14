@@ -67,9 +67,11 @@ func (p *openAPIProvider) checkPollTarget(rule *ExecutionPoll) error {
 	if !ok || !permitted(p.cfg, rule.Operation) || op.method != http.MethodGet {
 		return InvalidArgument("poll operation must be an allowed GET operation on the same provider")
 	}
-	if op.op.Servers != nil && len(*op.op.Servers) != 0 ||
-		op.op.RequestBody != nil && (op.op.RequestBody.Value == nil || op.op.RequestBody.Value.Required) {
-		return InvalidArgument("poll operation cannot override the server or require a request body")
+	if op.routeErr != nil {
+		return op.routeErr
+	}
+	if op.op.RequestBody != nil && (op.op.RequestBody.Value == nil || op.op.RequestBody.Value.Required) {
+		return InvalidArgument("poll operation cannot require a request body")
 	}
 	found := false
 	for _, ref := range op.params {

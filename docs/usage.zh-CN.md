@@ -74,7 +74,14 @@ skill-cli import ./examples/petstore.yaml --name pets --out ./pets.json
 
 默认安装到当前 profile 注册表。省略 type 自动识别；省略 name 从标题、文件名或主机名生成名称，脚本需要稳定 ID 时明确指定。`--out FILE` 只导出隔离配置，不改变注册表。重名替换需 `--replace`；失败保留原定义。
 
-OpenAPI 规范保存为内容摘要快照。业务地址优先用 `--url` 覆盖，否则按规范 servers 解析。`--refresh` 检查当前定义下的工具。`update` 检查已安装的远程来源和规范，`upgrade` 更新 CLI 二进制。
+OpenAPI 规范保存为内容摘要快照。显式配置 `--url` 时用该地址。省略时依次查看操作、路径、根级的 `servers`。CLI 将同一 Provider 的操作限制在同一来源（协议、主机、端口）。`--refresh` 检查当前定义下的工具。`update` 检查已安装的远程来源和规范，`upgrade` 更新 CLI 二进制。
+
+已有 `mcpServers` 配置时可选择一个 HTTPS 服务导入。本例从本地文件选择 `nuxt`，安装为 `docs`。导入返回 `verified:false`，命令 `list docs` 才会连接上游检查。
+
+```bash
+skill-cli import ./mcp.json --entry nuxt --name docs
+skill-cli list docs
+```
 
 ### 安装整份 Skill Conf
 
@@ -151,13 +158,40 @@ skill-cli search "documentation" --providers --limit 3
 skill-cli list deepwiki --limit 10
 skill-cli describe deepwiki
 skill-cli describe deepwiki.read_wiki_structure
+skill-cli describe deepwiki.read_wiki_structure --compact
 ```
 
 提供方搜索返回服务摘要，工具搜索返回操作候选，完整 schema 在 describe 时才输出。自写 Go BM25 对名称、描述、参数名和可信 skill 摘要排序；中文使用有界片段，无模型、SQLite、向量库或搜索服务设置。
 
+用动作明确的查询，例如 `search "show the monitor configuration policy"`。可信本机 Provider 可以用 `"read_only":["GetMonitorConfigPolicy"]` 声明只读候选。显式运行 `search --read-only` 时，CLI 在排序和截断前应用该名单和已有操作权限。`describe --compact` 返回参数位置、必填信息和鉴权摘要。看到 `full_schema_required:true` 时，运行常规 `describe` 获取完整定义。
+
 文字相关不等于业务能力：部署文档工具不能执行部署。找不到时看名称建议、调整查询或浏览一个提供方，不默认枚举全部 schema。原生搜索默认 10 条；limit 0 返回全部匹配，full 恢复完整描述与注解。可信配置可用 `"search_aliases":{"工单":["issue"]}` 补充定向术语，不增加权限。
 
 best-effort 返回 `{items,complete,failures}`，必须检查不完整状态；不能把失败当作没有工具。list --tools 可汇总工具，但实时来源可能因此连接。
+
+### 读取 MCP Resources
+
+把以下配置保存为 `nuxt.json`。在 Bash 和 PowerShell 中都可以用下面的命令读取 Nuxt 博客目录。
+
+```json
+{
+  "providers": {
+    "nuxt": {
+      "type": "mcp",
+      "transport": "http",
+      "url": "https://nuxt.com/mcp",
+      "allow_resources": ["resource://nuxt-com/blog-posts"]
+    }
+  }
+}
+```
+
+```bash
+skill-cli --conf nuxt.json resource list nuxt
+skill-cli --conf nuxt.json resource read nuxt resource://nuxt-com/blog-posts
+```
+
+资源 URI 交给 MCP Provider 读取。需要下一页时，将返回的 `nextCursor` 原样传给 `resource list --cursor`。资源权限按本机配置中的 URI 单独控制。
 
 ## 4. 统一 call
 

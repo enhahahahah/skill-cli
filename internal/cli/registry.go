@@ -18,14 +18,18 @@ import (
 	"github.com/wolvever/skill-cli/internal/hostutil"
 )
 
+// Increase when an OpenAPI catalog must be rebuilt from its saved spec.
+const openAPIRouteCatalogVersion = 1
+
 type installedProvider struct {
-	SchemaVersion int                     `json:"schema_version"`
-	Name          string                  `json:"name"`
-	Source        string                  `json:"source"`
-	SourceETag    string                  `json:"source_etag,omitempty"`
-	Config        capability.Config       `json:"config"`
-	Capabilities  []capability.Capability `json:"capabilities"`
-	bundle        string
+	SchemaVersion       int                     `json:"schema_version"`
+	Name                string                  `json:"name"`
+	Source              string                  `json:"source"`
+	SourceETag          string                  `json:"source_etag,omitempty"`
+	Config              capability.Config       `json:"config"`
+	Capabilities        []capability.Capability `json:"capabilities"`
+	OpenAPIRouteVersion int                     `json:"openapi_route_version,omitempty"`
+	bundle              string
 }
 
 func registryDir(o *options) (string, error) {
@@ -58,7 +62,11 @@ func readRegistry(o *options) (map[string]installedProvider, error) {
 			if _, ok := records[name]; ok {
 				return nil, capability.NewFault("NAME_CONFLICT", "conflicting installed provider name", "Select an installation explicitly to inspect its providers.", nil)
 			}
-			records[name] = installedProvider{Name: name, Source: b.Source, Config: cfg, Capabilities: b.Capabilities[name], bundle: alias}
+			caps := b.Capabilities[name]
+			if cfg.Providers[name].Type == "openapi" && b.OpenAPIRouteVersion != openAPIRouteCatalogVersion {
+				caps = nil
+			}
+			records[name] = installedProvider{Name: name, Source: b.Source, Config: cfg, Capabilities: caps, bundle: alias}
 		}
 	}
 	return records, nil
@@ -111,6 +119,9 @@ func readSingleProviders(o *options) (map[string]installedProvider, error) {
 		if err != nil {
 			return nil, err
 		}
+		if rec.Config.Providers[rec.Name].Type == "openapi" && rec.OpenAPIRouteVersion != openAPIRouteCatalogVersion {
+			rec.Capabilities = nil
+		}
 		records[rec.Name] = rec
 	}
 	return records, nil
@@ -128,8 +139,15 @@ func executeLocal(ctx context.Context, o *options, req capability.Request) (any,
 	if err != nil {
 		return nil, err
 	}
+	if provider, _, named := strings.Cut(req.Target, "."); req.Action == "describe" &&
+		o.describeCompact && named && cfg.Providers[provider].Type == "openapi" {
+		return executeConfiguredRequest(ctx, o, cfg, req)
+	}
 	if req.Match != "" && req.Match != "ranked" && req.Match != "substring" {
 		return nil, capability.InvalidArgument("match must be ranked or substring")
+	}
+	if req.ReadOnly && (req.Action != "search" || req.ProvidersOnly) {
+		return nil, capability.InvalidArgument("readOnly requires a search for operations")
 	}
 	for n, rec := range records {
 		if !publicInstalledCatalog(cfg.Providers[n], o) {
@@ -176,6 +194,10 @@ func executeLocal(ctx context.Context, o *options, req capability.Request) (any,
 	all := []capability.Capability{}
 	failures := []capability.DiscoveryFailure{}
 	for _, n := range names {
+		provider := cfg.Providers[n]
+		if req.ReadOnly && (provider.CatalogSource != "" || len(provider.ReadOnly) == 0) {
+			continue
+		}
 		rec := records[n]
 		caps := rec.Capabilities
 		if req.Refresh || caps == nil {
@@ -191,14 +213,17 @@ func executeLocal(ctx context.Context, o *options, req capability.Request) (any,
 				return nil, err
 			}
 			rec.Capabilities = caps
-			if rec.bundle == "" && publicInstalledCatalog(cfg.Providers[n], o) {
+			if (rec.bundle == "" || provider.Type == "openapi") && publicInstalledCatalog(provider, o) {
 				if err = refreshInstalledCatalog(ctx, o, rec); err != nil {
 					return nil, err
 				}
 			}
 		}
 		for _, c := range caps {
-			if !allowedInstalled(cfg.Providers[n], c.ID) {
+			if !allowedInstalled(provider, c.ID) || req.ReadOnly && !provider.TrustedReadOnly(c.ID) {
+				continue
+			}
+			if req.Action == "search" && c.UnavailableCode != "" {
 				continue
 			}
 			c.ID = n + "." + c.ID
@@ -286,6 +311,9 @@ func saveInstalled(o *options, rec installedProvider) error {
 	if err = os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
+	if rec.Config.Providers[rec.Name].Type == "openapi" && rec.Capabilities != nil {
+		rec.OpenAPIRouteVersion = openAPIRouteCatalogVersion
+	}
 	b, err := json.MarshalIndent(rec, "", "  ")
 	if err != nil {
 		return err
@@ -325,7 +353,7 @@ func missingTarget(records map[string]installedProvider, target string, operatio
 				continue
 			}
 			for _, c := range rec.Capabilities {
-				if !allowedInstalled(rec.Config.Providers[n], c.ID) {
+				if !allowedInstalled(rec.Config.Providers[n], c.ID) || c.UnavailableCode != "" {
 					continue
 				}
 				id := n + "." + c.ID
@@ -413,9 +441,12 @@ func refreshInstalledCatalog(ctx context.Context, o *options, rec installedProvi
 	}
 	a, _ := json.Marshal(live.Config)
 	b, _ := json.Marshal(rec.Config)
-	if live.Source != rec.Source || !bytes.Equal(a, b) {
+	if live.Source != rec.Source || live.bundle != rec.bundle || !bytes.Equal(a, b) {
 		return nil
 	}
 	live.Capabilities = rec.Capabilities
+	if live.bundle != "" {
+		return refreshBundleOpenAPICatalog(o, dir, live)
+	}
 	return saveInstalled(o, live)
 }

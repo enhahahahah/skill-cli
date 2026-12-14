@@ -23,9 +23,12 @@ type operation struct {
 	method, path string
 	op           *openapi3.Operation
 	params       openapi3.Parameters
+	serverURL    string
+	routeErr     error
 }
 type openAPIProvider struct {
 	cfg             ProviderConfig
+	rawURL          string
 	ops             map[string]operation
 	limit           int64
 	definitions     openapi3.Schemas
@@ -48,6 +51,9 @@ func (r *Runtime) resolvedOpenAPIConfig(ctx context.Context, name string) (Provi
 	api, ok := raw.(*openAPIProvider)
 	if !ok {
 		return ProviderConfig{}, InvalidArgument("provider has no OpenAPI business address")
+	}
+	if api.rawURL == "" {
+		return ProviderConfig{}, openAPIURLRequired()
 	}
 	return api.cfg, nil
 }
@@ -100,51 +106,18 @@ func newOpenAPI(ctx context.Context, c ProviderConfig, limit int64) (provider Pr
 	if doc.JSONSchemaDialect != "" && doc.JSONSchemaDialect != "https://spec.openapis.org/oas/3.1/dialect/base" && doc.JSONSchemaDialect != "https://json-schema.org/draft/2020-12/schema" {
 		return nil, errors.New("unsupported OpenAPI JSON Schema dialect")
 	}
-	if c.URL == "" {
-		for _, server := range doc.Servers {
-			if server == nil || strings.TrimSpace(server.URL) == "" {
-				continue
-			}
-			address := server.URL
-			for key, variable := range server.Variables {
-				if variable != nil {
-					address = strings.ReplaceAll(address, "{"+key+"}", variable.Default)
-				}
-			}
-			if strings.ContainsAny(address, "{}") {
-				continue
-			}
-			u, e := url.Parse(address)
-			if e != nil {
-				continue
-			}
-			if !u.IsAbs() {
-				baseURL := c.Spec
-				if !isHTTP(baseURL) {
-					baseURL = c.SpecBaseURL
-				}
-				if !isHTTP(baseURL) {
-					continue
-				}
-				base, e := url.Parse(baseURL)
-				if e != nil {
-					continue
-				}
-				u = base.ResolveReference(u)
-			}
-			if validateURL(u.String()) == nil {
-				c.URL = u.String()
-				break
-			}
-		}
-		if c.URL == "" {
-			return nil, NewFault("OPENAPI_URL_REQUIRED", "no usable servers entry", "Supply --url when importing, or set the provider url.", nil)
-		}
+	rootURL := c.URL
+	if rootURL == "" {
+		rootURL = resolveOpenAPIServer(c, doc.Servers)
+	} else if !validOpenAPIServer(rootURL) {
+		return nil, NewFault("CONFIG_ERROR", "invalid OpenAPI business URL", "Use HTTP(S) without credentials, query or fragment.", nil)
 	}
-	if err = validateURL(c.URL); err != nil {
-		return nil, err
+	p := &openAPIProvider{cfg: c, rawURL: rootURL, ops: map[string]operation{}, limit: limit, security: doc.Security, jsonSchema2020: strings.HasPrefix(doc.OpenAPI, "3.1.") || strings.HasPrefix(doc.OpenAPI, "3.2.")}
+	p.cfg.URL = rootURL
+	origin := openAPIServerOrigin(rootURL)
+	if doc.Paths == nil && rootURL == "" {
+		return nil, openAPIURLRequired()
 	}
-	p := &openAPIProvider{cfg: c, ops: map[string]operation{}, limit: limit, security: doc.Security, jsonSchema2020: strings.HasPrefix(doc.OpenAPI, "3.1.") || strings.HasPrefix(doc.OpenAPI, "3.2.")}
 	if doc.Components != nil {
 		p.definitions = doc.Components.Schemas
 		p.securitySchemes = doc.Components.SecuritySchemes
@@ -157,9 +130,6 @@ func newOpenAPI(ctx context.Context, c ProviderConfig, limit int64) (provider Pr
 		return p, nil
 	}
 	for path, item := range doc.Paths.Map() {
-		if len(item.Servers) > 0 {
-			return nil, errors.New("path-level servers are unsupported; configure a separate provider")
-		}
 		for method, op := range item.Operations() {
 			id := op.OperationID
 			if id == "" {
@@ -167,6 +137,25 @@ func newOpenAPI(ctx context.Context, c ProviderConfig, limit int64) (provider Pr
 			}
 			if _, ok := p.ops[id]; ok {
 				return nil, fmt.Errorf("duplicate operation ID: %s", id)
+			}
+			var operationServers openapi3.Servers
+			if op.Servers != nil {
+				operationServers = *op.Servers
+			}
+			serverURL, routeErr := openAPIOperationServer(c, rootURL, item.Servers, operationServers)
+			serverOrigin := openAPIServerOrigin(serverURL)
+			if routeErr != nil && rootURL == "" {
+				return nil, routeErr
+			}
+			if routeErr == nil && origin == "" {
+				// A rootless spec may provide business URLs at lower levels.
+				// Pin their common origin without choosing an arbitrary raw base.
+				origin, p.cfg.URL = serverOrigin, serverOrigin
+			} else if routeErr == nil && serverOrigin != origin {
+				routeErr = openAPIServerOriginMismatch()
+				if rootURL == "" {
+					return nil, routeErr
+				}
 			}
 			// Operation-level parameters override path-level parameters by (in,name).
 			params := openapi3.Parameters{}
@@ -196,8 +185,11 @@ func newOpenAPI(ctx context.Context, c ProviderConfig, limit int64) (provider Pr
 				}
 				names[name] = true
 			}
-			p.ops[id] = operation{method, path, op, params}
+			p.ops[id] = operation{method: method, path: path, op: op, params: params, serverURL: serverURL, routeErr: routeErr}
 		}
+	}
+	if p.cfg.URL == "" {
+		return nil, openAPIURLRequired()
 	}
 	for id, rule := range c.Execution {
 		op, ok := p.ops[id]
@@ -296,12 +288,24 @@ func (p *openAPIProvider) Discover(context.Context) ([]Capability, error) {
 		if description == "" {
 			description = o.op.Description
 		}
-		out = append(out, Capability{ID: id, Description: description, Protocol: "openapi", Annotations: map[string]any{"method": o.method, "path": o.path, "readOnly": o.method == "GET" || o.method == "HEAD"}})
+		cap := Capability{ID: id, Description: description, Protocol: "openapi", Annotations: map[string]any{"method": o.method, "path": o.path, "readOnly": o.method == "GET" || o.method == "HEAD"}}
+		if o.routeErr != nil {
+			cap.UnavailableCode, _ = ErrorDetails(o.routeErr)
+		}
+		out = append(out, cap)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out, nil
 }
-func (p *openAPIProvider) Describe(_ context.Context, id string) (Capability, error) {
+
+type describeLocationsKey struct{}
+
+// WithDescribeLocations requests argument locations for the compact CLI view.
+func WithDescribeLocations(ctx context.Context) context.Context {
+	return context.WithValue(ctx, describeLocationsKey{}, true)
+}
+
+func (p *openAPIProvider) Describe(ctx context.Context, id string) (Capability, error) {
 	o, ok := p.ops[id]
 	if !ok {
 		return Capability{}, NewFault("NOT_FOUND", fmt.Sprintf("unknown operation %q", id), "List the provider to discover exact operation IDs.", ErrOperationNotFound)
@@ -314,6 +318,16 @@ func (p *openAPIProvider) Describe(_ context.Context, id string) (Capability, er
 		description += o.op.Description
 	}
 	annotations := map[string]any{"method": o.method, "path": o.path}
+	if ctx.Value(describeLocationsKey{}) == true {
+		locations := make(map[string]string, len(o.params)+1)
+		for _, param := range o.params {
+			locations[param.Value.Name] = param.Value.In
+		}
+		if o.op.RequestBody != nil {
+			locations["body"] = "body"
+		}
+		annotations["parameterLocations"] = locations
+	}
 	upload := describeUpload(o, p.definitions, true)
 	if len(upload) > 0 {
 		annotations["requestBodyContractHash"] = "sha256:" + p.specDigest
@@ -327,6 +341,9 @@ func (p *openAPIProvider) Describe(_ context.Context, id string) (Capability, er
 		}
 	}
 	result := Capability{ID: id, Description: description, Protocol: "openapi", InputSchema: schemaFor(o, p.definitions), Annotations: annotations}
+	if o.routeErr != nil {
+		result.UnavailableCode, _ = ErrorDetails(o.routeErr)
+	}
 	if requirements := p.authRequirements(o); requirements != nil || len(p.cfg.AuthBindings) > 0 {
 		if requirements == nil {
 			requirements = openapi3.SecurityRequirements{}
@@ -385,9 +402,11 @@ func (p *openAPIProvider) prepareRequestWithUpload(ctx context.Context, id strin
 	if !ok {
 		return nil, NewFault("NOT_FOUND", fmt.Sprintf("unknown operation %q", id), "List the provider to discover exact operation IDs.", ErrOperationNotFound)
 	}
-	if o.op.Servers != nil && len(*o.op.Servers) > 0 {
-		return nil, errors.New("operation-level servers are unsupported; configure a separate provider")
+	if o.routeErr != nil {
+		return nil, o.routeErr
 	}
+	requestConfig := p.cfg
+	requestConfig.URL = o.serverURL
 	if len(p.cfg.AuthBindings) > 0 {
 		plan, err := p.authPlan(p.authRequirements(o))
 		if err != nil {
@@ -487,7 +506,7 @@ func (p *openAPIProvider) prepareRequestWithUpload(ctx context.Context, id strin
 		path += "?" + strings.Join(query, "&")
 	}
 	if upload != nil {
-		req, err := buildHTTPRequest(ctx, p.cfg, o.method, path, nil, headers, nil, p.limit)
+		req, err := buildHTTPRequest(ctx, requestConfig, o.method, path, nil, headers, nil, p.limit)
 		if err != nil {
 			return nil, err
 		}
@@ -500,9 +519,9 @@ func (p *openAPIProvider) prepareRequestWithUpload(ctx context.Context, id strin
 		return req, nil
 	}
 	if contentType == "application/json" {
-		return buildHTTPRequest(ctx, p.cfg, o.method, path, body, headers, nil, p.limit)
+		return buildHTTPRequest(ctx, requestConfig, o.method, path, body, headers, nil, p.limit)
 	}
-	req, err := buildHTTPRequest(ctx, p.cfg, o.method, path, nil, headers, nil, p.limit)
+	req, err := buildHTTPRequest(ctx, requestConfig, o.method, path, nil, headers, nil, p.limit)
 	if err != nil {
 		return nil, err
 	}

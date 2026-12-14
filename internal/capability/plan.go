@@ -35,7 +35,11 @@ func (r *Runtime) contractHash(name string, cap Capability, providers ...Provide
 		}
 		defer release()
 		if api, ok := raw.(*openAPIProvider); ok {
-			cfg.URL = api.cfg.URL
+			_, operationID, err := splitID(cap.ID)
+			if err != nil {
+				return "", err
+			}
+			cfg.URL = api.ops[operationID].serverURL
 		}
 	}
 	// Normalize nested structs/maps through JSON so field order on a cached

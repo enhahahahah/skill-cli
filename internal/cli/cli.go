@@ -37,6 +37,7 @@ type options struct {
 	invocationID, approvalCredential string
 	taskRecoveryID                   string
 	tasksEnabled                     bool
+	describeCompact                  bool
 	taskOptions                      taskqueue.Options
 	sourceAccess                     *hostutil.SourceAccess
 
@@ -298,7 +299,7 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 	var match string
 	var full bool
 	var bestEffort bool
-	var providersOnly, searchRefresh bool
+	var providersOnly, searchRefresh, searchReadOnly bool
 	search.Flags().StringVar(&o.catalogCursor, "cursor", "", "Remote catalog continuation cursor")
 	search.Flags().StringVar(&provider, "provider", "", "Search only this provider")
 	search.Flags().IntVar(&limit, "limit", 10, "Maximum returned operations (0 returns all)")
@@ -307,16 +308,24 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 	search.Flags().BoolVar(&bestEffort, "best-effort", false, "Return data.items plus completeness and failed-provider codes when discovery is partial")
 	search.Flags().BoolVar(&providersOnly, "providers", false, "Search configured provider/skill descriptions without opening any server")
 	search.Flags().BoolVar(&searchRefresh, "refresh", false, "Bypass catalog cache; reload an OpenAPI spec")
+	search.Flags().BoolVar(&searchReadOnly, "read-only", false, "Search only operation IDs classified as read-only in trusted local config")
 	search.MarkFlagsMutuallyExclusive("providers", "best-effort")
 	search.MarkFlagsMutuallyExclusive("providers", "refresh")
+	search.MarkFlagsMutuallyExclusive("providers", "read-only")
 	search.RunE = func(c *cobra.Command, a []string) error {
-		return execute(c, o, capability.Request{Action: "search", Target: provider, Query: a[0], Limit: limit, Match: match, Full: full, BestEffort: bestEffort, ProvidersOnly: providersOnly, Refresh: searchRefresh})
+		return execute(c, o, capability.Request{Action: "search", Target: provider, Query: a[0], Limit: limit, Match: match, Full: full, BestEffort: bestEffort, ProvidersOnly: providersOnly, Refresh: searchRefresh, ReadOnly: searchReadOnly})
 	}
 	var describeRefresh bool
 	describe := &cobra.Command{Use: "describe [provider[.operation]]", Short: "Inspect safe configuration metadata, a provider brief or one operation schema", Args: cobra.MaximumNArgs(1), RunE: func(c *cobra.Command, a []string) error {
 		target := ""
 		if len(a) > 0 {
 			target = a[0]
+		}
+		if o.describeCompact {
+			provider, operation, _ := strings.Cut(target, ".")
+			if o.gateway != "" || o.catalogURL != "" || provider == "" || operation == "" {
+				return capability.InvalidArgument("--compact requires a native describe provider.operation command")
+			}
 		}
 		if o.catalogURL == "" && o.gateway == "" && !strings.Contains(target, ".") {
 			return describeConfiguration(c, o, target, describeRefresh)
@@ -327,6 +336,7 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 		return execute(c, o, capability.Request{Action: "describe", Target: target, Refresh: describeRefresh})
 	}}
 	describe.Flags().BoolVar(&describeRefresh, "refresh", false, "Bypass catalog cache; reload an OpenAPI spec")
+	describe.Flags().BoolVar(&o.describeCompact, "compact", false, "Summarize one operation's inputs and authentication")
 	call := unifiedCallCommand(o)
 	serve := &cobra.Command{Use: "serve", Short: "Run a loopback gateway retaining MCP sessions (single principal)", Args: cobra.NoArgs}
 	var listen string
@@ -343,6 +353,7 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 	root.AddCommand(&cobra.Command{Use: "version", Short: "Print CLI version and platform as JSON", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error { return printResult(c, o, versionInfo(), nil) }})
 	root.AddCommand(resultCommand(o))
 	root.AddCommand(taskCommand(o))
+	root.AddCommand(mcpResourceCommand(o))
 	root.AddCommand(localTaskWorkerCommand(o))
 	return root
 }
@@ -413,9 +424,17 @@ func execute(c *cobra.Command, o *options, req capability.Request) (result error
 	} else if o.gateway != "" {
 		data, err = remote(ctx, o, req)
 	} else {
+		if req.Action == "describe" && o.describeCompact {
+			ctx = capability.WithDescribeLocations(ctx)
+		}
 		data, err = executeLocal(ctx, o, req)
 		if data == nil && err != nil {
 			data = configurationSelectionCandidates(o, err)
+		}
+		if err == nil && req.Action == "describe" && o.describeCompact {
+			if description, ok := data.(operationDescription); ok {
+				data = compactOperation(description.Capability)
+			}
 		}
 	}
 	return printResult(c, o, data, err)

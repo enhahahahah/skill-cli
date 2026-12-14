@@ -163,6 +163,9 @@ func catalogClient(ctx context.Context, o *options) (*catalog.Client, error) {
 }
 
 func executeCatalog(ctx context.Context, o *options, req capability.Request) (any, error) {
+	if req.ReadOnly {
+		return nil, capability.InvalidArgument("--read-only requires trusted local configuration; remote catalogs do not support it")
+	}
 	if req.Paginate {
 		return nil, capability.InvalidArgument("HTTP/OpenAPI pagination applies to native config or local runtime gateway, not remote catalog invocation")
 	}

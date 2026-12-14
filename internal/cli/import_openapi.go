@@ -23,6 +23,7 @@ func openAPIImportCommand(o *options) *cobra.Command {
 		ctx, cancel := context.WithTimeout(c.Context(), o.timeout)
 		defer cancel()
 		c.SetContext(ctx)
+		cached, nested := ctx.Value(importSourceKey{}).(importSource)
 		if out == "" {
 			return capability.InvalidArgument("import requires --out FILE")
 		}
@@ -64,7 +65,7 @@ func openAPIImportCommand(o *options) *cobra.Command {
 			if e != nil {
 				return e
 			}
-			if cached, ok := c.Context().Value(importSourceKey{}).(importSource); ok && cached.source == source {
+			if nested && cached.source == source {
 				data = cached.data
 			} else if strings.Contains(source, "://") {
 				data, e = hostutil.Fetch(c.Context(), source, o.maxBytes)
@@ -139,6 +140,9 @@ func openAPIImportCommand(o *options) *cobra.Command {
 			return err
 		}
 		if e != nil {
+			if nested {
+				return privateError(e)
+			}
 			return printResult(c, o, nil, privateError(e))
 		}
 		vp := validated.Providers[a[0]]
@@ -148,6 +152,9 @@ func openAPIImportCommand(o *options) *cobra.Command {
 		defer runtime.Close()
 		ops, e := runtime.Execute(ctx, capability.Request{Action: "list", Target: a[0]})
 		if e != nil {
+			if nested {
+				return privateError(e)
+			}
 			return printResult(c, o, nil, privateError(e))
 		}
 		if newSpec {
@@ -167,6 +174,9 @@ func openAPIImportCommand(o *options) *cobra.Command {
 			return e
 		}
 		e = hostutil.AtomicWrite(out, b, 0600)
+		if nested {
+			return e
+		}
 		caps, _ := ops.([]capability.Capability)
 		receipt := importReceipt(a[0], "openapi", len(caps), "exported", caps)
 		withExportDestination(receipt, out)

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/wolvever/skill-cli/internal/credentials"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -22,6 +23,7 @@ type Capability struct {
 	InputSchema        any                      `json:"inputSchema,omitempty"`
 	OutputSchema       any                      `json:"outputSchema,omitempty"`
 	Annotations        any                      `json:"annotations,omitempty"`
+	UnavailableCode    string                   `json:"unavailableCode,omitempty"`
 }
 type Provider interface {
 	Discover(context.Context) ([]Capability, error)
@@ -258,6 +260,7 @@ type Request struct {
 	BestEffort       bool                `json:"bestEffort,omitempty"`
 	Refresh          bool                `json:"refresh,omitempty"`
 	ProvidersOnly    bool                `json:"providersOnly,omitempty"`
+	ReadOnly         bool                `json:"readOnly,omitempty"`
 	AllTools         bool                `json:"allTools,omitempty"`
 	ExpectedContract string              `json:"expectedContract,omitempty"`
 	HTTPQuery        map[string][]string `json:"httpQuery,omitempty"`
@@ -303,6 +306,9 @@ func (r *Runtime) Execute(ctx context.Context, req Request) (data any, err error
 	}
 	if req.ProvidersOnly && (req.Action != "search" || req.BestEffort || req.Refresh) {
 		return nil, InvalidArgument("providersOnly requires search and cannot combine with bestEffort or refresh")
+	}
+	if req.ReadOnly && (req.Action != "search" || req.ProvidersOnly) {
+		return nil, InvalidArgument("readOnly requires a search for operations")
 	}
 	if req.Refresh && req.Action != "list" && req.Action != "search" && req.Action != "describe" && req.Action != "validate" && req.Action != "plan" {
 		return nil, InvalidArgument("refresh applies to metadata discovery only")
@@ -353,10 +359,17 @@ func (r *Runtime) Execute(ctx context.Context, req Request) (data any, err error
 			}
 			sort.Strings(names)
 		}
+		if req.ReadOnly {
+			names = slices.DeleteFunc(names, func(name string) bool {
+				provider, ok := r.config.Providers[name]
+				return ok && (provider.CatalogSource != "" || len(provider.ReadOnly) == 0)
+			})
+		}
 		out := []Capability{}
 		failures := []DiscoveryFailure{}
 		for i, result := range r.discoverProviders(ctx, names, req.Refresh) {
 			name := names[i]
+			provider := r.config.Providers[name]
 			caps, err := result.caps, result.err
 			if err != nil {
 				if req.BestEffort {
@@ -367,7 +380,10 @@ func (r *Runtime) Execute(ctx context.Context, req Request) (data any, err error
 				return nil, fmt.Errorf("%s discovery failed: %w", name, err)
 			}
 			for _, c := range caps {
-				if !permitted(r.config.Providers[name], c.ID) {
+				if !permitted(provider, c.ID) || req.ReadOnly && !provider.TrustedReadOnly(c.ID) {
+					continue
+				}
+				if req.Action == "search" && c.UnavailableCode != "" {
 					continue
 				}
 				c.ID = name + "." + c.ID

@@ -228,6 +228,7 @@
 </svg><button class="zoom" type="button">放大图示</button></figure>
 <p>import SOURCE 自动识别支持的定义，--name 明确稳定名称，--type 明确格式。默认安装当前 profile；--out FILE 导出隔离配置，不修改已安装注册表。重名替换需确认，失败保留可用版本。</p>
 <p>OpenAPI/Swagger 由 kin-openapi 解析和规范化。外部引用禁用；内部引用经过同一 schema 校验路径。下载来源与业务 servers 是独立地址：来源认证仅用于固定来源，业务鉴权仅用于最终业务请求，禁止重定向/跨来源秘密转发。</p>
+<p>JSON 文档先用 JSON 解码，YAML 使用对应解析器。<code>--url</code> 显式设置业务地址。省略时按操作、路径、根级 <code>servers</code> 的顺序选择，并将请求限制在 Provider 的业务来源内。调用契约摘要包含有效业务地址。MCP 配置文件可从本地的 <code>mcpServers</code> 按名称选择一个 HTTPS 服务，先保存定义，再单独验证连接。</p>
 <p>规范快照按内容摘要保存。Skill Conf 导入把完整配置、来源、快照映射和可缓存的发现结果提交为一条安装记录，所有 Provider 检查通过后一次性发布。配置中的原始 spec URL 保持可追踪，运行时映射到已安装的本地快照，并按原 spec URL 解析相对 servers。</p>
 <p>默认发现汇总当前 profile 内的安装记录，显式 --conf NAME 仅选择一个安装配置。重名检查与提交在同一把安装锁下完成，避免已有目标改指向。update 分别检查配置和各 spec 的 ETag，配置 revision 未改变时也检查 spec。update --force 重新下载和校验；失败保留对应安装记录。upgrade 负责 CLI 二进制。</p>
 <h3 id="_2">注册表与磁盘布局</h3>
@@ -273,6 +274,7 @@ OS 凭据服务（可选）         # config secret-store keyring 之后的 Keyr
 </svg><button class="zoom" type="button">放大图示</button></figure>
 <p>先找 Provider 摘要，再找少量 Capability，最后 describe 一个候选。模型不需要加载全部 schema；索引读取完整目录与向模型输出全文是两件事。</p>
 <p>BM25 由 Go 代码实现，不使用外部搜索库。名称、说明、参数名与可信 skill frontmatter 参与有权重的文档排序；英文标识符拆分，中文增加有界 Han 片段并检查足够重叠，避免单字泛匹配。术语别名有大小/数量上限、单次定向展开、不递归，不是自动翻译或语义推理。</p>
+<p>具有明确读写意图的查询会调整候选顺序。显式 <code>--read-only</code> 只接受可信本机配置中列出的操作，且仍受操作白名单限制。完整 <code>describe</code> 保留契约及校验信息，<code>--compact</code> 输出有界参数和鉴权摘要。</p>
 <p>查询只返回有界候选；完整 schema 在 describe 才输出。提供方/操作拼错返回有限建议，不能自动选择相似工具执行。对实时来源的 best-effort 保留 complete/failures，失败与“没有匹配”必须区别。</p>
 <p>离线目录提升重复命令的启动体验，但不是服务健康证明。显式 refresh 失败保留错误，不把旧版本标成新验证成功。执行需继续检查真实授权及 schema/契约。</p>
 </section><section><h2 id="6">6. 统一调用与协议执行</h2>
@@ -309,6 +311,7 @@ OS 凭据服务（可选）         # config secret-store keyring 之后的 Keyr
 </svg><button class="zoom" type="button">放大图示</button></figure>
 <h3 id="_3">命令路由</h3>
 <p>call provider.operation 按 schema 执行。call provider /path 或完整 HTTP URL 执行 raw HTTP。普通调用输出一条 JSON 信封，显式传入 <code>-N</code> 时实时输出 HTTP 响应。完整 URL 使用无凭据临时定义。</p>
+<p>MCP Resources 使用已选 Provider 的会话。可信本机配置通过 <code>allow_resources</code> 指定 URI。列表保留服务器分页游标，读取时把 URI 交给 MCP 服务。读取结果仍使用统一输出信封和字节限制。</p>
 <p>raw 没有操作 schema，但仍受目的地址、路径、Header、大小和凭据来源检查。提供方非空 allow 禁止 raw，不能绕过操作白名单。未知 schema ID 不自动降级成 URL/HTTP。普通 Header 不能覆盖鉴权、Cookie、Host、framing。</p>
 <h3 id="dry-run">dry-run 和漂移</h3>
 <p>schema dry-run 校验输入并返回 contractHash/完整契约/invoked:false；expect-contract 在执行前检查一致性。MCP 可以为检查建立连接或启动 stdio，不发业务调用。raw dry-run 只验证路由/文件/输入等约束，没有 schema 契约，不发 HTTP、不发布文件。</p>
@@ -362,7 +365,7 @@ task start → 一次性 worker ───────┤
 </code></pre>
 <p>本机 <code>task start</code> 将解析后的 Request 经匿名管道交给相同版本的 CLI 子进程。父进程收到启动确认后允许执行。worker 取得任务锁并写入执行状态，再进入 Runtime。worker 持有任务记录的独占锁直到结束。等待进程不发送业务请求。它读取任务记录，在 worker 意外退出时恢复已保存的终态，或区分执行前终止和执行后结果未确认。短等待返回当前状态，取消通过同目录的标记通知 worker。</p>
 <p>每个任务在本机 profile 下使用独立目录。状态和结果以原子写入方式保存。输入经管道传输。worker 复用本机配置、环境和凭据解析。最终业务结果可能有敏感信息，目录由系统文件权限保护。操作系统关闭整个进程树时，worker 也可能退出。它不会重新提交已发出的业务操作。</p>
-<p>OpenAPI 媒体声明可以识别 SSE。业务完成条件、音频编码和任务状态值由可信本地 Skill Conf 的 <code>providers.&lt;name&gt;.execution.&lt;operationId&gt;</code> 声明。普通导入使用规范本身；需要处理长任务时在本机添加规则。远程配置和目录响应不能启用这些本机规则。</p>
+<p>OpenAPI 媒体声明可以识别 SSE。业务完成条件、音频编码和任务状态值由可信本地 Skill Conf 的 <code>providers.&lt;name&gt;.execution.&lt;operationId&gt;</code> 声明。普通导入使用规范本身；需要处理长任务时在本机添加规则。远程配置和目录响应不能启用这些本机规则；例外是平台通过环境变量 <code>SKILL_CLI_CATALOG_URL</code> 指定的目录：从该地址（含其子路径）下载的配置可以声明 <code>execution</code>，其余远程限制不变。未设置该变量或下载地址不在其之下时，带 <code>execution</code> 的远程配置返回 <code>CONFIG_ERROR</code>。</p>
 <table>
 <thead>
 <tr>

@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -19,7 +18,6 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/wolvever/skill-cli/internal/capability"
 	"github.com/wolvever/skill-cli/internal/hostutil"
-	"go.yaml.in/yaml/v4"
 )
 
 type importSourceKey struct{}
@@ -45,10 +43,14 @@ func inferredName(title, source string) string {
 }
 
 func unifiedImportCommand(o *options) *cobra.Command {
-	var name, kind, out, spec, endpoint, transport string
+	var name, kind, out, spec, endpoint, transport, entry string
 	var replace, reference, clearURL bool
 	cmd := &cobra.Command{Use: "import <source>", Short: "Install a configuration, OpenAPI spec or service endpoint into the selected profile", Args: cobra.ExactArgs(1)}
 	cmd.RunE = func(c *cobra.Command, args []string) error {
+		selectedEntry := c.Flags().Changed("entry")
+		if selectedEntry && (spec != "" || endpoint != "" || clearURL || reference || c.Flags().Changed("transport") || kind != "" && strings.TrimPrefix(kind, "ype=") != "mcp") {
+			return capability.InvalidArgument("--entry selects an MCP endpoint from a file; omit spec, URL, transport and reference overrides")
+		}
 		// Existing explicit imports remain usable, but are not the normal installation path.
 		legacyNamed := false
 		if out != "" && (endpoint != "" || clearURL) {
@@ -86,16 +88,23 @@ func unifiedImportCommand(o *options) *cobra.Command {
 		if err != nil {
 			return err
 		}
+		if selectedEntry {
+			if strings.HasPrefix(filepath.ToSlash(out), "//") {
+				return capability.InvalidArgument("MCP configuration export requires a local file")
+			}
+			source, transport, err = readMCPConfigEntry(source, entry, o.maxBytes)
+			if err != nil {
+				return err
+			}
+			kind = "mcp"
+			if name == "" {
+				name = entry
+			}
+		}
 		kind = strings.TrimPrefix(kind, "ype=")
 		var data []byte
 		var sourceETag string
-		var meta struct {
-			OpenAPI string `yaml:"openapi"`
-			Swagger string `yaml:"swagger"`
-			Info    struct {
-				Title string `yaml:"title"`
-			} `yaml:"info"`
-		}
+		var meta capability.OpenAPIMetadata
 		remote := strings.HasPrefix(source, "https://") || strings.HasPrefix(source, "http://")
 
 		if kind == "" || kind == "openapi" || kind == "config" {
@@ -116,7 +125,7 @@ func unifiedImportCommand(o *options) *cobra.Command {
 				if kind == "config" {
 					return bundleSourceError(err)
 				}
-				if !remote || !errors.As(err, &httpErr) || (httpErr.Status != 400 && httpErr.Status != 404 && httpErr.Status != 405) {
+				if kind != "" || !remote || !errors.As(err, &httpErr) || (httpErr.Status != 400 && httpErr.Status != 404 && httpErr.Status != 405) {
 					return err
 				}
 			}
@@ -134,9 +143,12 @@ func unifiedImportCommand(o *options) *cobra.Command {
 						return installBundle(c, ctx, o, source, hostutil.SourceVersion{Data: data, ETag: sourceETag}, name, out, replace, reference)
 					}
 				}
-				err = yaml.Unmarshal(data, &meta)
+				meta, err = capability.InspectOpenAPI(data)
 				if err != nil {
-					return capability.InvalidArgument("invalid source document; specify --type mcp only for a confirmed MCP endpoint")
+					if hostutil.HasSourceBinding(ctx, source) {
+						err = capability.NewFault("OPENAPI_PARSE_ERROR", "private source document could not be parsed", "Check the source binding and definition. Private response details are omitted.", nil)
+					}
+					return printResult(c, o, nil, err)
 				}
 			}
 			if kind == "openapi" && (err != nil || meta.OpenAPI == "" && meta.Swagger == "") {
@@ -168,7 +180,7 @@ func unifiedImportCommand(o *options) *cobra.Command {
 			return err
 		}
 		hasSourceName := false
-		if !c.Flags().Changed("name") {
+		if !c.Flags().Changed("name") && !selectedEntry {
 			for n, rec := range records {
 				if rec.Source == source {
 					if hasSourceName {
@@ -185,6 +197,12 @@ func unifiedImportCommand(o *options) *cobra.Command {
 				return capability.NewFault("NAME_CONFLICT", "provider already belongs to an installed configuration", "Supply another --name.", nil)
 			}
 			if rec.Source == source {
+				if selectedEntry {
+					if err := checkMCPEntryReplacement(rec.Config.Providers[name], source, transport); err != nil {
+						return err
+					}
+					return printResult(c, o, mcpEntryReceipt(name, "installed", ""), nil)
+				}
 				return printResult(c, o, importReceipt(name, kind, len(rec.Capabilities), "installed", rec.Capabilities), nil)
 			}
 			return capability.NewFault("NAME_CONFLICT", "provider name is already installed from another source", "Supply --name with a distinct name; no installation was changed.", nil)
@@ -225,9 +243,8 @@ func unifiedImportCommand(o *options) *cobra.Command {
 			}
 			inner := openAPIImportCommand(o)
 			inner.SetContext(context.WithValue(ctx, importSourceKey{}, importSource{source, data}))
-			var b bytes.Buffer
-			inner.SetOut(&b)
-			inner.SetErr(c.ErrOrStderr())
+			inner.SilenceErrors = true
+			inner.SilenceUsage = true
 			a := []string{name, "--spec", source, "--out", dest}
 			if replace {
 				a = append(a, "--replace")
@@ -243,7 +260,7 @@ func unifiedImportCommand(o *options) *cobra.Command {
 			}
 			inner.SetArgs(a)
 			if err = inner.Execute(); err != nil {
-				return err
+				return printResult(c, o, nil, err)
 			}
 			cfg, err = capability.LoadConfigContext(ctx, dest)
 			if err != nil {
@@ -281,7 +298,7 @@ func unifiedImportCommand(o *options) *cobra.Command {
 				}
 			}
 			cfg.Providers[name] = p
-			if kind == "mcp" {
+			if kind == "mcp" && !selectedEntry {
 				r := newRuntime(cfg, o)
 				caps, err = r.ExportCatalog(ctx, name)
 				serverName := r.ServerName(ctx, name)
@@ -306,8 +323,16 @@ func unifiedImportCommand(o *options) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				if _, ok := existing.Providers[name]; ok && !replace {
-					return capability.InvalidArgument("provider already exists; use --replace")
+				if prior, ok := existing.Providers[name]; ok {
+					if !replace {
+						return capability.InvalidArgument("provider already exists; use --replace")
+					}
+					if selectedEntry {
+						if err := checkMCPEntryReplacement(prior, source, transport); err != nil {
+							return err
+						}
+						cfg.Providers[name] = prior
+					}
 				}
 				existing.Providers[name] = cfg.Providers[name]
 				b, err := json.MarshalIndent(snapshotConfig(existing), "", "  ")
@@ -348,7 +373,15 @@ func unifiedImportCommand(o *options) *cobra.Command {
 				if old.bundle != "" {
 					return capability.NewFault("NAME_CONFLICT", "provider already belongs to an installed configuration", "Supply another --name.", nil)
 				}
+				if selectedEntry {
+					if err := checkMCPEntryReplacement(old.Config.Providers[name], source, transport); err != nil {
+						return err
+					}
+				}
 				if !replace {
+					if selectedEntry {
+						return printResult(c, o, mcpEntryReceipt(name, "installed", ""), nil)
+					}
 					return printResult(c, o, importReceipt(name, kind, len(old.Capabilities), "installed", old.Capabilities), nil)
 				}
 				previous := old.Config.Providers[name]
@@ -363,13 +396,15 @@ func unifiedImportCommand(o *options) *cobra.Command {
 				cfg.Providers[name] = previous
 				cfg.Credentials = old.Config.Credentials
 			}
-			filtered := []capability.Capability{}
-			for _, cap := range caps {
-				if allowedInstalled(cfg.Providers[name], cap.ID) {
-					filtered = append(filtered, cap)
+			if !selectedEntry {
+				filtered := []capability.Capability{}
+				for _, cap := range caps {
+					if allowedInstalled(cfg.Providers[name], cap.ID) {
+						filtered = append(filtered, cap)
+					}
 				}
+				caps = filtered
 			}
-			caps = filtered
 			if cfg.Name == "" {
 				cfg.Name, cfg.Revision = name, 1
 			}
@@ -400,6 +435,9 @@ func unifiedImportCommand(o *options) *cobra.Command {
 		if out != "" {
 			state = "exported"
 		}
+		if selectedEntry {
+			return printResult(c, o, mcpEntryReceipt(name, state, out), nil)
+		}
 		receipt := importReceipt(name, kind, len(caps), state, caps)
 		if out != "" {
 			withExportDestination(receipt, out)
@@ -407,6 +445,7 @@ func unifiedImportCommand(o *options) *cobra.Command {
 		return printResult(c, o, receipt, nil)
 	}
 	cmd.Flags().StringVar(&name, "name", "", "Override the inferred provider name")
+	cmd.Flags().StringVar(&entry, "entry", "", "Select one remote MCP server from a local mcpServers JSON file")
 	cmd.Flags().StringVarP(&kind, "type", "t", "", "Optional type override: config, openapi, mcp or http")
 	cmd.Flags().StringVar(&out, "out", "", "Export configuration instead of installing into the profile")
 	cmd.Flags().BoolVar(&replace, "replace", false, "Replace the installed definition after validation")
@@ -419,12 +458,20 @@ func unifiedImportCommand(o *options) *cobra.Command {
 }
 func importReceipt(name, kind string, count int, state string, caps []capability.Capability) map[string]any {
 	next := []string{"skill-cli list " + name, "skill-cli search \"task description\" --provider " + name}
-	if len(caps) > 0 {
-		next = append(next, "skill-cli describe "+name+"."+strings.TrimPrefix(caps[0].ID, name+"."))
-	} else {
-		next = append(next, "skill-cli describe "+name)
+	describe := name
+	unavailable := 0
+	for _, cap := range caps {
+		if cap.UnavailableCode != "" {
+			unavailable++
+		} else if id := strings.TrimPrefix(cap.ID, name+"."); describe == name && capability.ValidConfigName(id) {
+			describe = name + "." + id
+		}
 	}
-	return map[string]any{"provider": name, "type": kind, "operation_count": count, "state": state, "next": next}
+	receipt := map[string]any{"provider": name, "type": kind, "operation_count": count, "state": state, "next": append(next, "skill-cli describe "+describe)}
+	if unavailable > 0 {
+		receipt["unavailable_operation_count"] = unavailable
+	}
+	return receipt
 }
 
 // Export paths are data, not shell fragments: argv works for every shell and
