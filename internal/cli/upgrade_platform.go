@@ -13,17 +13,29 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"path"
 	"strings"
 
 	"github.com/wolvever/skill-cli/internal/capability"
 )
 
-// platformManifestURL is the address of the platform release manifest that
-// upgrade reads: the latest skill-cli version and the archive that carries it.
-// The release is one archive for every environment, so the address is fixed
-// and no environment variable selects it.
-var platformManifestURL = "https://skill.miaoda.cn/api/v1/skill-cli/latest"
+const (
+	updateURLEnv     = "SKILL_CLI_UPDATE_URL"
+	defaultUpdateURL = "https://skill.miaoda.cn/api/v1/skill-cli/latest"
+)
+
+// The release manifest is independent of the configured skill catalog.
+func upgradeManifestURL() (string, error) {
+	raw := strings.TrimSpace(os.Getenv(updateURLEnv))
+	if raw == "" {
+		return defaultUpdateURL, nil
+	}
+	if platformURL(raw) != nil {
+		return "", capability.InvalidArgument(updateURLEnv + " must be an HTTP(S) URL without credentials or fragment")
+	}
+	return raw, nil
+}
 
 const (
 	maxReleaseManifest = 1 << 20

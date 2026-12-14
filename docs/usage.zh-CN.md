@@ -801,7 +801,7 @@ skill-cli upgrade --check
 skill-cli upgrade
 ```
 
-独立程序从固定的平台版本清单 https://skill.miaoda.cn/api/v1/skill-cli/latest 读取最新版本号和压缩包地址（只提供最新版本），下载后检查摘要、格式、架构、版本再替换，失败尝试恢复；Go/包管理器安装走原渠道，不后台强更。校验和不替代发布者签名。
+独立程序默认从 https://skill.miaoda.cn/api/v1/skill-cli/latest 读取最新版本号和压缩包地址。用 SKILL_CLI_UPDATE_URL 可指定其他版本清单地址；未设置或为空白时使用线上地址。SKILL_CLI_CATALOG_URL 不影响升级。压缩包只从 skill-cli.bj.bcebos.com 经 HTTPS 下载。升级器检查格式、架构和版本后再替换程序，失败时尝试恢复。通过 Go 或包管理器安装的程序请用原渠道升级。校验和不替代发布者签名。
 
 支持 MCP stdio/Streamable HTTP/旧 SSE 工具，OpenAPI 3.0/3.1/3.2 与规范化 Swagger 2.0 JSON/YAML。kin-openapi 解析内部引用、JSON body、query form/deepObject 平面参数、spaceDelimited/pipeDelimited 标量数组及 path/header simple。文件上传遵循对应媒体类型和绑定规则，外部引用、cookie 参数、未知 collectionFormat、自定义 dialect 和复杂嵌套 URL 序列化会返回错误。
 
