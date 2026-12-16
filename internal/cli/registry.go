@@ -35,7 +35,7 @@ type installedProvider struct {
 func registryDir(o *options) (string, error) {
 	p, err := settingsPath()
 	if err != nil {
-		return "", err
+		return "", settingsReadError(err)
 	}
 	id := o.profileID
 	if id == "" {
@@ -82,7 +82,7 @@ func readSingleProviders(o *options) (map[string]installedProvider, error) {
 		return map[string]installedProvider{}, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, localConfigFailure("cannot list installed providers", configReadHint, err)
 	}
 	records := map[string]installedProvider{}
 	for _, entry := range entries {
@@ -91,12 +91,12 @@ func readSingleProviders(o *options) (map[string]installedProvider, error) {
 		}
 		file, err := os.Open(filepath.Join(dir, "providers", entry.Name()))
 		if err != nil {
-			return nil, err
+			return nil, localConfigFailure("cannot read installed provider", configReadHint, err)
 		}
 		data, err := io.ReadAll(io.LimitReader(file, (64<<20)+1))
 		file.Close()
 		if err != nil {
-			return nil, err
+			return nil, localConfigFailure("cannot read installed provider", configReadHint, err)
 		}
 		if len(data) > 64<<20 {
 			return nil, capability.InvalidArgument("installed catalog exceeds limit")
@@ -309,7 +309,7 @@ func saveInstalled(o *options, rec installedProvider) error {
 	}
 	dir = filepath.Join(dir, "providers")
 	if err = os.MkdirAll(dir, 0700); err != nil {
-		return err
+		return localConfigFailure("cannot create provider directory", configWriteHint, err)
 	}
 	if rec.Config.Providers[rec.Name].Type == "openapi" && rec.Capabilities != nil {
 		rec.OpenAPIRouteVersion = openAPIRouteCatalogVersion
@@ -318,7 +318,7 @@ func saveInstalled(o *options, rec installedProvider) error {
 	if err != nil {
 		return err
 	}
-	return hostutil.AtomicWrite(filepath.Join(dir, rec.Name+".json"), b, 0600)
+	return localConfigFailure("cannot save installed provider", configWriteHint, hostutil.AtomicWrite(filepath.Join(dir, rec.Name+".json"), b, 0600))
 }
 
 func missingTarget(records map[string]installedProvider, target string, operation bool, scope ...string) (any, error) {
@@ -425,7 +425,7 @@ func refreshInstalledCatalog(ctx context.Context, o *options, rec installedProvi
 	lock := flock.New(filepath.Join(dir, "install.lock"))
 	ok, err := lock.TryLockContext(ctx, 10*time.Millisecond)
 	if err != nil {
-		return err
+		return localConfigFailure("cannot lock installation registry", configWriteHint, err)
 	}
 	if !ok {
 		return capability.InvalidArgument("registry is busy")

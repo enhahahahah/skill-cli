@@ -134,7 +134,7 @@ func configSnapshot(o *options, out, digest *string) func(*cobra.Command, []stri
 		if e = localOutput(*out); e != nil {
 			return e
 		}
-		e = hostutil.AtomicWrite(*out, b, 0600)
+		e = localConfigFailure("cannot export configuration", configExportHint, hostutil.AtomicWrite(*out, b, 0600))
 		return printResult(c, o, map[string]any{"path": *out, "sha256": actual, "providers": len(cfg.Providers), "state": "saved"}, e)
 	}
 }
@@ -244,11 +244,11 @@ func importCommand(o *options, openapi bool) *cobra.Command {
 		cfg.Providers[a[0]] = p
 		// Validate names/bindings before connection, using exactly the output identity.
 		if e = os.MkdirAll(filepath.Dir(out), 0700); e != nil {
-			return e
+			return localConfigFailure("cannot export configuration", configExportHint, e)
 		}
 		tempCfg, e := os.CreateTemp(filepath.Dir(out), ".skill-cli-import-*.json")
 		if e != nil {
-			return e
+			return localConfigFailure("cannot export configuration", configExportHint, e)
 		}
 		tmp := tempCfg.Name()
 		defer os.Remove(tmp)
@@ -256,10 +256,10 @@ func importCommand(o *options, openapi bool) *cobra.Command {
 		_, e = tempCfg.Write(encoded)
 		ce := tempCfg.Close()
 		if e != nil {
-			return e
+			return localConfigFailure("cannot export configuration", configExportHint, e)
 		}
 		if ce != nil {
-			return ce
+			return localConfigFailure("cannot export configuration", configExportHint, ce)
 		}
 		validated, e := capability.LoadConfigContext(c.Context(), tmp)
 		if e != nil {
@@ -280,7 +280,7 @@ func importCommand(o *options, openapi bool) *cobra.Command {
 		if e != nil {
 			return e
 		}
-		e = hostutil.AtomicWrite(out, b, 0600)
+		e = localConfigFailure("cannot export configuration", configExportHint, hostutil.AtomicWrite(out, b, 0600))
 		caps, _ := ops.([]capability.Capability)
 		receipt := importReceipt(a[0], "mcp", len(caps), "exported", caps)
 		withExportDestination(receipt, out)

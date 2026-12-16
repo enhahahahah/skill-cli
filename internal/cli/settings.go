@@ -135,17 +135,17 @@ func readSettings() (settings, error) { s, _, e := readSelectedSettings(""); ret
 func editSettingsDocument(change func(*settingsDocument) error) error {
 	p, e := settingsPath()
 	if e != nil {
-		return e
+		return settingsReadError(e)
 	}
 	if e = os.MkdirAll(filepath.Dir(p), 0700); e != nil {
-		return e
+		return localConfigFailure("cannot create settings directory", configWriteHint, e)
 	}
 	lock := flock.New(p + ".lock")
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	ok, e := lock.TryLockContext(ctx, 10*time.Millisecond)
 	if e != nil {
-		return e
+		return localConfigFailure("cannot lock client settings", configWriteHint, e)
 	}
 	if !ok {
 		return errors.New("settings are being updated by another process")
@@ -153,7 +153,7 @@ func editSettingsDocument(change func(*settingsDocument) error) error {
 	defer lock.Close()
 	doc, e := readSettingsDocument()
 	if e != nil {
-		return e
+		return settingsReadError(e)
 	}
 	if e = change(&doc); e != nil {
 		return e
@@ -165,7 +165,7 @@ func editSettingsDocument(change func(*settingsDocument) error) error {
 	if len(b) > 1<<20 {
 		return errors.New("settings exceed 1 MiB")
 	}
-	return hostutil.AtomicWrite(p, b, 0600)
+	return localConfigFailure("cannot save client settings", configWriteHint, hostutil.AtomicWrite(p, b, 0600))
 }
 func editSelectedSettings(sel profileSelection, change func(*settings) error) error {
 	return editSettingsDocument(func(doc *settingsDocument) error {

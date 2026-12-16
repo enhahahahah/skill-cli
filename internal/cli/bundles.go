@@ -88,7 +88,7 @@ func readBundles(o *options) (map[string]installedBundle, error) {
 		return bundles, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, localConfigFailure("cannot list installed bundles", configReadHint, err)
 	}
 	for _, file := range files {
 		if file.IsDir() || !strings.HasSuffix(file.Name(), ".json") {
@@ -96,7 +96,7 @@ func readBundles(o *options) (map[string]installedBundle, error) {
 		}
 		data, err := readBundleFile(filepath.Join(dir, file.Name()), maxBundleBytes)
 		if err != nil {
-			return nil, err
+			return nil, localConfigFailure("cannot read installed bundle", configReadHint, err)
 		}
 		var b installedBundle
 		decoder := json.NewDecoder(bytes.NewReader(data))
@@ -205,7 +205,7 @@ func prepareBundle(ctx context.Context, o *options, b installedBundle, prior ins
 	}
 	stage, err := os.MkdirTemp("", "skill-cli-bundle-stage-")
 	if err != nil {
-		return b, cfg, err
+		return b, cfg, localConfigFailure("cannot create temporary specification directory", configTempHint, err)
 	}
 	defer os.RemoveAll(stage)
 	if b.Reference {
@@ -226,9 +226,9 @@ func prepareBundle(ctx context.Context, o *options, b installedBundle, prior ins
 			staged.Providers[name] = bundleSnapshotProvider(p, stage, snap)
 			continue
 		}
-		snap, size, err := fetchBundleSpec(ctx, min(o.maxBytes, remaining), p, dir, stage, prior.Specs[p.Spec], force)
+		snap, size, err := fetchBundleSpec(ctx, min(o.maxBytes, remaining), name, p, dir, stage, prior.Specs[p.Spec], force)
 		if err != nil {
-			return b, cfg, bundleProviderFailure("spec download or verification failed", name, err)
+			return b, cfg, err
 		}
 		remaining -= size
 		b.Specs[p.Spec] = snap
@@ -266,7 +266,7 @@ func prepareBundle(ctx context.Context, o *options, b installedBundle, prior ins
 		}
 		snap := b.Specs[p.Spec]
 		if err := promoteBundleSpec(dir, stage, snap, o.maxBytes); err != nil {
-			return b, cfg, bundleProviderFailure("could not save validated specification", name, err)
+			return b, cfg, localConfigFailure("could not save validated specification for provider "+name, configWriteHint, err)
 		}
 		staged.Providers[name] = bundleSnapshotProvider(p, dir, snap)
 	}
@@ -289,7 +289,7 @@ func bundleSnapshotProvider(p capability.ProviderConfig, dir string, snap bundle
 	return p
 }
 
-func fetchBundleSpec(ctx context.Context, limit int64, p capability.ProviderConfig, cacheDir, stageDir string, old bundleSpec, force bool) (bundleSpec, int64, error) {
+func fetchBundleSpec(ctx context.Context, limit int64, name string, p capability.ProviderConfig, cacheDir, stageDir string, old bundleSpec, force bool) (bundleSpec, int64, error) {
 	if limit <= 0 {
 		return bundleSpec{}, 0, capability.InvalidArgument("configuration specifications exceed aggregate byte limit")
 	}
@@ -304,7 +304,7 @@ func fetchBundleSpec(ctx context.Context, limit int64, p capability.ProviderConf
 		}
 		got, err := hostutil.FetchVersionedSource(ctx, p.Spec, limit, p.CatalogSource, tag)
 		if err != nil {
-			return bundleSpec{}, 0, err
+			return bundleSpec{}, 0, bundleProviderFailure("spec download or verification failed", name, err)
 		}
 		if !got.NotModified {
 			data, tag = got.Data, got.ETag
@@ -313,12 +313,12 @@ func fetchBundleSpec(ctx context.Context, limit int64, p capability.ProviderConf
 		var err error
 		data, err = readBundleFile(p.Spec, limit)
 		if err != nil {
-			return bundleSpec{}, 0, err
+			return bundleSpec{}, 0, localConfigFailure("cannot read specification for provider "+name, configReadHint, err)
 		}
 	}
 	digest := bundleDigest(data)
 	if err := writeBundleSpec(stageDir, digest, data); err != nil {
-		return bundleSpec{}, 0, err
+		return bundleSpec{}, 0, localConfigFailure("cannot stage specification for provider "+name, configTempHint, err)
 	}
 	return bundleSpec{Digest: digest, ETag: tag}, int64(len(data)), nil
 }
@@ -352,12 +352,12 @@ func commitBundle(ctx context.Context, o *options, b installedBundle, prior *ins
 	}
 	metaDir := filepath.Join(dir, "bundles")
 	if err = os.MkdirAll(metaDir, 0700); err != nil {
-		return err
+		return localConfigFailure("cannot create bundle directory", configWriteHint, err)
 	}
 	lock := flock.New(filepath.Join(dir, "install.lock"))
 	locked, err := lock.TryLockContext(ctx, 20*time.Millisecond)
 	if err != nil {
-		return err
+		return localConfigFailure("cannot lock installation registry", configWriteHint, err)
 	}
 	if !locked {
 		return capability.InvalidArgument("registry installation is busy")
@@ -428,7 +428,7 @@ func saveBundleRecord(dir string, b installedBundle) error {
 	if len(data) > maxBundleBytes {
 		return capability.InvalidArgument("installed configuration exceeds byte limit")
 	}
-	return hostutil.AtomicWrite(filepath.Join(dir, bundleFilename(b.Name)), data, 0600)
+	return localConfigFailure("cannot save installed bundle", configWriteHint, hostutil.AtomicWrite(filepath.Join(dir, bundleFilename(b.Name)), data, 0600))
 }
 
 // The caller holds the same registry lock used for bundle installation.
@@ -474,7 +474,7 @@ func installBundle(c *cobra.Command, ctx context.Context, o *options, source str
 		if _, err := os.Lstat(out); err == nil {
 			return capability.InvalidArgument("configuration output already exists; use --replace")
 		} else if !errors.Is(err, os.ErrNotExist) {
-			return err
+			return localConfigFailure("cannot export configuration", configExportHint, err)
 		}
 	}
 	bundles, err := readBundles(o)
@@ -534,7 +534,7 @@ func exportBundleConfig(o *options, out string, cfg capability.Config, b install
 	}
 	dir := filepath.Dir(out)
 	if err := os.MkdirAll(dir, 0700); err != nil {
-		return err
+		return localConfigFailure("cannot export configuration", configExportHint, err)
 	}
 	if !b.Reference {
 		for name, p := range cfg.Providers {
@@ -543,15 +543,15 @@ func exportBundleConfig(o *options, out string, cfg capability.Config, b install
 			}
 			raw, err := readBundleFile(p.Spec, o.maxBytes)
 			if err != nil {
-				return err
+				return localConfigFailure("cannot read specification for export", configReadHint, err)
 			}
 			rel := filepath.Join(".skill-cli-specs", bundleDigest(raw)+".json")
 			path := filepath.Join(dir, rel)
 			if err = os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-				return err
+				return localConfigFailure("cannot create specification directory", configExportHint, err)
 			}
 			if err = hostutil.AtomicWrite(path, raw, 0600); err != nil {
-				return err
+				return localConfigFailure("cannot export specification", configExportHint, err)
 			}
 			p.Spec = rel
 			cfg.Providers[name] = p
@@ -561,5 +561,5 @@ func exportBundleConfig(o *options, out string, cfg capability.Config, b install
 	if err != nil {
 		return err
 	}
-	return outputs.WriteFile(out, data, replace)
+	return localConfigFailure("cannot export configuration", configExportHint, outputs.WriteFile(out, data, replace))
 }

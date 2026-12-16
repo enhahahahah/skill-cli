@@ -140,7 +140,7 @@ func updateSingleProvider(ctx context.Context, o *options, old installedProvider
 		validate.Spec = old.Source
 		stage, err = os.MkdirTemp("", "skill-cli-provider-stage-")
 		if err != nil {
-			return false, err
+			return false, localConfigFailure("cannot create temporary specification directory", configTempHint, err)
 		}
 		defer os.RemoveAll(stage)
 		oldSpec := bundleSpec{}
@@ -148,9 +148,9 @@ func updateSingleProvider(ctx context.Context, o *options, old installedProvider
 			base := filepath.Base(p.Spec)
 			oldSpec = bundleSpec{Digest: strings.TrimSuffix(base, ".json"), ETag: old.SourceETag}
 		}
-		snap, _, err = fetchBundleSpec(ctx, o.maxBytes, validate, dir, stage, oldSpec, force)
+		snap, _, err = fetchBundleSpec(ctx, o.maxBytes, old.Name, validate, dir, stage, oldSpec, force)
 		if err != nil {
-			return false, bundleProviderFailure("spec download or verification failed", old.Name, err)
+			return false, err
 		}
 		next.SourceETag = snap.ETag
 		validate = bundleSnapshotProvider(validate, stage, snap)
@@ -185,7 +185,7 @@ func updateSingleProvider(ctx context.Context, o *options, old installedProvider
 	}
 	if p.Type == "openapi" && p.Spec != old.Source {
 		if err := promoteBundleSpec(dir, stage, snap, o.maxBytes); err != nil {
-			return false, bundleProviderFailure("could not save validated specification", old.Name, err)
+			return false, localConfigFailure("could not save validated specification for provider "+old.Name, configWriteHint, err)
 		}
 	}
 	previous, err := json.Marshal(old)
@@ -202,7 +202,7 @@ func updateSingleProvider(ctx context.Context, o *options, old installedProvider
 	lock := flock.New(filepath.Join(dir, "install.lock"))
 	ok, err := lock.TryLockContext(ctx, 20*time.Millisecond)
 	if err != nil {
-		return false, err
+		return false, localConfigFailure("cannot lock installation registry", configWriteHint, err)
 	}
 	if !ok {
 		return false, capability.InvalidArgument("registry installation is busy")

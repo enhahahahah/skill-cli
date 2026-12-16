@@ -76,6 +76,7 @@ func openAPIImportCommand(o *options) *cobra.Command {
 					data, e = io.ReadAll(io.LimitReader(f, o.maxBytes+1))
 					_ = f.Close()
 				}
+				e = localConfigFailure("cannot read OpenAPI specification", configReadHint, e)
 			}
 			if e != nil {
 				return e
@@ -100,21 +101,21 @@ func openAPIImportCommand(o *options) *cobra.Command {
 			// download can change the definition between validation and publication.
 			temp, e := os.MkdirTemp("", "skill-cli-spec-*")
 			if e != nil {
-				return e
+				return localConfigFailure("cannot create temporary specification directory", configTempHint, e)
 			}
 			defer os.RemoveAll(temp)
 			p.Spec = filepath.Join(temp, "spec.json")
 			if e = os.WriteFile(p.Spec, data, 0600); e != nil {
-				return e
+				return localConfigFailure("cannot stage OpenAPI specification", configTempHint, e)
 			}
 		}
 		cfg.Providers[a[0]] = p
 		if e = os.MkdirAll(filepath.Dir(out), 0700); e != nil {
-			return e
+			return localConfigFailure("cannot export configuration", configExportHint, e)
 		}
 		f, e := os.CreateTemp(filepath.Dir(out), ".skill-cli-import-*.json")
 		if e != nil {
-			return e
+			return localConfigFailure("cannot export configuration", configExportHint, e)
 		}
 		tmp := f.Name()
 		defer os.Remove(tmp)
@@ -127,7 +128,7 @@ func openAPIImportCommand(o *options) *cobra.Command {
 			e = ce
 		}
 		if e != nil {
-			return e
+			return localConfigFailure("cannot export configuration", configExportHint, e)
 		}
 		validated, e := capability.LoadConfigContext(c.Context(), tmp)
 		privateError := func(err error) error {
@@ -160,7 +161,7 @@ func openAPIImportCommand(o *options) *cobra.Command {
 		if newSpec {
 			if !reference {
 				if e = hostutil.AtomicWrite(snapshot, data, 0600); e != nil {
-					return e
+					return localConfigFailure("cannot export specification", configExportHint, e)
 				}
 			}
 			p.Spec = finalSpec
@@ -173,7 +174,7 @@ func openAPIImportCommand(o *options) *cobra.Command {
 		if e != nil {
 			return e
 		}
-		e = hostutil.AtomicWrite(out, b, 0600)
+		e = localConfigFailure("cannot export configuration", configExportHint, hostutil.AtomicWrite(out, b, 0600))
 		if nested {
 			return e
 		}

@@ -2,10 +2,8 @@ package cli
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/url"
 	"os"
@@ -119,6 +117,7 @@ func unifiedImportCommand(o *options) *cobra.Command {
 					data, err = io.ReadAll(io.LimitReader(f, o.maxBytes+1))
 					f.Close()
 				}
+				err = localConfigFailure("cannot read import source", configReadHint, err)
 			}
 			if err != nil {
 				var httpErr *hostutil.SourceHTTPError
@@ -212,12 +211,12 @@ func unifiedImportCommand(o *options) *cobra.Command {
 			return err
 		}
 		if err = os.MkdirAll(base, 0700); err != nil {
-			return err
+			return localConfigFailure("cannot create profile directory", configWriteHint, err)
 		}
 		lock := flock.New(filepath.Join(base, "install.lock"))
 		locked, err := lock.TryLockContext(ctx, 10*time.Millisecond)
 		if err != nil {
-			return err
+			return localConfigFailure("cannot lock installation registry", configWriteHint, err)
 		}
 		if !locked {
 			return capability.InvalidArgument("registry installation is busy")
@@ -225,7 +224,7 @@ func unifiedImportCommand(o *options) *cobra.Command {
 		defer lock.Close()
 		stage, err := os.MkdirTemp(base, ".install-")
 		if err != nil {
-			return err
+			return localConfigFailure("cannot create installation directory", configWriteHint, err)
 		}
 		defer os.RemoveAll(stage)
 		cfg := capability.Config{SchemaVersion: 1, Providers: map[string]capability.ProviderConfig{}}
@@ -235,7 +234,7 @@ func unifiedImportCommand(o *options) *cobra.Command {
 			if old, ok := records[name]; ok && out == "" {
 				b, _ := json.Marshal(old.Config)
 				if e := os.WriteFile(dest, b, 0600); e != nil {
-					return e
+					return localConfigFailure("cannot write temporary configuration", configWriteHint, e)
 				}
 			}
 			if out != "" {
@@ -276,17 +275,13 @@ func unifiedImportCommand(o *options) *cobra.Command {
 				p := cfg.Providers[name]
 				content, err := os.ReadFile(p.Spec)
 				if err != nil {
-					return err
+					return localConfigFailure("cannot read staged specification", configReadHint, err)
 				}
-				digest := sha256.Sum256(content)
-				path := filepath.Join(base, "specs", fmt.Sprintf("%x.json", digest))
-				if err = os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-					return err
+				digest := bundleDigest(content)
+				if err = writeBundleSpec(base, digest, content); err != nil {
+					return localConfigFailure("could not save validated specification for provider "+name, configWriteHint, err)
 				}
-				if err = hostutil.AtomicWrite(path, content, 0600); err != nil {
-					return err
-				}
-				p.Spec = path
+				p.Spec = bundleSpecPath(base, digest)
 				cfg.Providers[name] = p
 			}
 		} else {
@@ -340,10 +335,10 @@ func unifiedImportCommand(o *options) *cobra.Command {
 					return err
 				}
 				if err = os.MkdirAll(filepath.Dir(out), 0700); err != nil {
-					return err
+					return localConfigFailure("cannot export configuration", configExportHint, err)
 				}
 				if err = hostutil.AtomicWrite(out, b, 0600); err != nil {
-					return err
+					return localConfigFailure("cannot export configuration", configExportHint, err)
 				}
 			}
 		}
@@ -414,7 +409,7 @@ func unifiedImportCommand(o *options) *cobra.Command {
 			}
 			finalPath := filepath.Join(stage, "final.json")
 			if err = os.WriteFile(finalPath, finalBytes, 0600); err != nil {
-				return err
+				return localConfigFailure("cannot write temporary configuration", configWriteHint, err)
 			}
 			cfg, err = capability.LoadConfigContext(ctx, finalPath)
 			if err != nil {

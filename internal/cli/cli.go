@@ -179,7 +179,7 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 			o.profileID = selected.ID
 		}
 		if err != nil && (c.Flags().Changed("profile") || (c.Name() != "version" && c.Name() != "upgrade")) {
-			return capability.NewFault("CONFIG_ERROR", "cannot read client settings", "Check the settings.json in SKILL_CLI_HOME or the OS user config directory.", nil)
+			return settingsReadError(err)
 		}
 		sourceBindings := s.SourceAuth
 		// These local-only commands must remain usable to inspect/repair settings.
