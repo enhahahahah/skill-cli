@@ -41,13 +41,17 @@ func TestLocalConfigSettingsErrors(t *testing.T) {
 	if code != "CONFIG_ERROR" || !strings.Contains(hint, "settings.json") || !strings.Contains(err.Error(), `json: unknown field "unexpected"`) || strings.Contains(err.Error(), "private-value") {
 		t.Fatalf("%s: %v (%s)", code, err, hint)
 	}
-	home = t.TempDir()
-	t.Setenv("SKILL_CLI_HOME", home)
-	if err := os.Mkdir(filepath.Join(home, "settings.json.lock"), 0700); err != nil {
+	home = filepath.Join(t.TempDir(), "not-a-directory")
+	if err := os.WriteFile(home, []byte("blocker"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	out := registryRun(t, false, "config", "set", "no_proxy", "localhost")
-	requireConfText(t, out, `"code":"CONFIG_ERROR"`, "cannot lock client settings:")
+	t.Setenv("SKILL_CLI_HOME", home)
+	err = editSettingsDocument(func(*settingsDocument) error { return nil })
+	code, hint = capability.ErrorDetails(err)
+	var pathErr *os.PathError
+	if code != "CONFIG_ERROR" || !errors.As(err, &pathErr) || !strings.Contains(err.Error(), "cannot create settings directory:") || !strings.Contains(err.Error(), pathErr.Error()) || !strings.Contains(hint, "SKILL_CLI_HOME") {
+		t.Fatalf("%s: %v (%s)", code, err, hint)
+	}
 }
 
 func TestLocalConfigSpecImportAndUpdate(t *testing.T) {
