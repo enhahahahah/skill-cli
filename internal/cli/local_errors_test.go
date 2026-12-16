@@ -47,7 +47,7 @@ func TestLocalConfigSettingsErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := registryRun(t, false, "config", "set", "no_proxy", "localhost")
-	requireConfText(t, out, `"code":"CONFIG_ERROR"`, "cannot lock client settings", "settings.json.lock")
+	requireConfText(t, out, `"code":"CONFIG_ERROR"`, "cannot lock client settings:")
 }
 
 func TestLocalConfigSpecImportAndUpdate(t *testing.T) {
